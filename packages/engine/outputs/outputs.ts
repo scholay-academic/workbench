@@ -15,6 +15,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { officeDirs, venvPython } from "../kernel/platform.ts";
+import { versionLineOf } from "../../core/platform.ts";
 import yaml from "js-yaml";
 import { latexCitations, latexFootnoteNotes, markdownCitations } from "../../core/citations.ts";
 import { bibEntries } from "../../core/citation-check.ts";
@@ -155,7 +156,7 @@ export class Outputs {
         v = await exec(file, [flag], { timeout: 30_000, maxBuffer: 4_000_000 }).then(
           (r) => `${r.stdout}\n${r.stderr}`,
           (e: any) => `${e.stdout ?? ""}\n${e.stderr ?? ""}`,
-        ).then((t) => t.split("\n").map((l) => l.trim()).find(Boolean) ?? "");
+        ).then(versionLineOf);
         this.versionCache.set(key, v ?? "");
       }
       if (v) out[name] = v;

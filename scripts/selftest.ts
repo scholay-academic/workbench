@@ -31,11 +31,14 @@ import { connect, engineLogPath, readLock } from "../apps/cli/engine.ts";
 import { connectWebSocket } from "../packages/protocol/websocket.ts";
 import type { EngineClient } from "../packages/protocol/client.ts";
 import { findProgram, here, officeDirs, pythonNames } from "../packages/engine/kernel/platform.ts";
-import { sandboxOf } from "../packages/core/platform.ts";
+import { sandboxOf, versionLineOf } from "../packages/core/platform.ts";
 
 const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const args = process.argv.slice(2);
-const outDir = path.resolve(args.includes("--out") ? args[args.indexOf("--out") + 1] : (process.env.INIT_CWD ?? process.cwd()));
+// The report's folder: --out, or a bare folder name (PowerShell drops the "--" in `npm run selftest -- --out x`, and npm
+// then keeps "x" alone), or the folder npm was run from.
+const positional = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--out");
+const outDir = path.resolve(process.env.INIT_CWD ?? process.cwd(), args.includes("--out") ? args[args.indexOf("--out") + 1] : (positional ?? "."));
 const skipProbes = args.includes("--skip-probes");
 const started = Date.now();
 
@@ -114,6 +117,19 @@ async function step(id: string, title: string, fn: (lines: string[]) => Promise<
   say(`   -> ${s.status} (${(s.ms / 1000).toFixed(1)} s)${s.error ? `\n   ${s.error.split("\n").join("\n   ")}` : ""}`);
   steps.push(s);
   return s;
+}
+
+/** The first file under a folder that a test picks, depth first. */
+async function findFile(dir: string, pick: (p: string) => boolean): Promise<string | null> {
+  for (const e of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const p = path.join(dir, e.name);
+    if (e.isFile() && pick(p)) return p;
+    if (e.isDirectory()) {
+      const found = await findFile(p, pick);
+      if (found) return found;
+    }
+  }
+  return null;
 }
 
 function check(ok: unknown, what: string): asserts ok {
@@ -268,7 +284,7 @@ async function main() {
             const program = name === "soffice" ? findProgram(name, officeDirs()) : findProgram(name);
             if (!program) continue;
             const r = await runProgram(program, a, { timeoutMs: 60_000 });
-            entry.versions[name] = { path: program, line: (r.stdout + "\n" + r.stderr).split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? `(nothing printed, exit ${r.code}${r.error ? `, ${r.error}` : ""})` };
+            entry.versions[name] = { path: program, line: versionLineOf(r.stdout + "\n" + r.stderr) || `(nothing printed, exit ${r.code}${r.error ? `, ${r.error}` : ""})` };
           }
           if (t.id === "tex") {
             const line = entry.versions.xelatex?.line ?? "";
@@ -402,7 +418,9 @@ async function main() {
           const tail = String(log.text).split(/\r?\n/).slice(-40);
           lines.push("end of the build's log:", ...tail.map((l) => `| ${l}`));
           // The paper template names fonts macOS ships; where one is missing XeLaTeX stops, a known limit (ROADMAP).
-          const font = /fontspec Error: The font "([^"]+)" cannot be found/.exec(String(log.text))?.[1];
+          // outputs.log gives the end of the log; the whole one is read from this run's own temporary data folder.
+          const whole = await findFile(dataDir, (p) => path.basename(p) === "log.txt" && path.basename(path.dirname(p)) === b.id).then((p) => (p ? fsp.readFile(p, "utf8") : ""));
+          const font = /fontspec Error: The font "([^"]+)" cannot be found/.exec(`${whole}\n${log.text}`)?.[1];
           const templateFonts = ["Times New Roman", "Songti SC", "Heiti SC", "Kaiti SC", "Thonburi", "Lao MN", "Hiragino Mincho ProN"];
           if (purpose === "review-copy" && font && templateFonts.includes(font)) {
             notes.push(`Known limit: the paper template (scholay-paper) names fonts macOS ships; "${font}" is not installed here, so XeLaTeX stopped. The LaTeX paper of the probe step is built without them.`);
@@ -564,7 +582,7 @@ function report() {
   for (const s of steps) {
     md.push(`## ${s.title}`, "", `Result: **${s.status}**, ${(s.ms / 1000).toFixed(1)} s.`, "");
     if (s.lines.length) md.push("```text", ...s.lines, "```", "");
-    if (s.error) md.push("Error:", "", "```text", s.error, "```", "");
+    if (s.error) md.push(s.status === "limit" ? "Reason:" : "Error:", "", "```text", s.error, "```", "");
     if (s.id === "probes" && Array.isArray(s.data)) {
       md.push("| File | Test | Result | Time | Reason or error |", "| --- | --- | --- | --- | --- |");
       for (const r of s.data as TestResult[])

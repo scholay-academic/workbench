@@ -31,6 +31,7 @@ import {
   userNamespaceBlockOf,
   namespaceRefusalIn,
   unixSocketFilterOf,
+  versionLineOf,
   type Place,
 } from "../../packages/core/platform.ts";
 
@@ -213,4 +214,11 @@ test("the Windows helper: its arguments, the committed file's digest, its refusa
     { what: "read", target: "C:\\a b\\s.txt", allowed: false, error: "5" },
     { what: "write", target: "C:\\st\\m.txt", allowed: true },
   ]);
+});
+
+test("a program's version line is past TeX Live's notes on Windows' console code pages", () => {
+  const latexmk = "Initial Win CP for (console input, console output, system): (CP437, CP437, CP1252)\r\nLatexmk, John Collins, 15 June 2025. Version 4.87\r\nReverting Windows console CPs to (in,out) = (437,437)\r\n";
+  assert.equal(versionLineOf(latexmk), "Latexmk, John Collins, 15 June 2025. Version 4.87");
+  assert.equal(versionLineOf("\n  pandoc 3.14\nFeatures: +server\n"), "pandoc 3.14");
+  assert.equal(versionLineOf(""), "");
 });

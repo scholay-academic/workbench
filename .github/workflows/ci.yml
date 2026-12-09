@@ -92,6 +92,9 @@ jobs:
           & C:\texlive\bin\windows\tlmgr.bat install xetex latexmk
           # TeX Live's own Perl, which runs latexmk; without it a Perl on PATH (Git's, which cannot run in an AppContainer) is taken.
           & C:\texlive\bin\windows\tlmgr.bat install tlperl.windows
+          # What Pandoc's LaTeX template and the paper template load, for the self-test's PDF of a Markdown paper
+          # (scheme-basic has none of them); it then stops only at a font the template names that Windows lacks.
+          & C:\texlive\bin\windows\tlmgr.bat install xcolor geometry setspace footnotehyper bookmark xurl booktabs etoolbox unicode-math fontspec lm lm-math parskip upquote microtype xecjk caption float
           "C:\texlive\bin\windows" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       # Ubuntu 24.04's Pandoc is 3.1.3, which writes a link to an anchor as \hypertarget and \hyperlink where
       # later versions write \label and \hyperref; the PDF's link goes to the same place either way. XeLaTeX sets

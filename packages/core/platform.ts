@@ -393,3 +393,16 @@ export function sddlAccessOf(sddl: string, account?: string): { inherits: boolea
  * whatever its list says, as root does on macOS and Linux (the system itself and Administrators).
  */
 export const keptAccountsOf = (account: string) => [account, "S-1-5-18", "S-1-5-32-544"];
+
+/**
+ * The line a program's `--version` (or `-v`) output names its version in: the first line that says something, past
+ * the notes TeX Live's wrapper on Windows prints first about the console's code pages ("Initial Win CP for …").
+ */
+export function versionLineOf(printed: string): string {
+  return (
+    printed
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l && !/^(Initial Win CP for|Reverting Windows console CPs)/.test(l)) ?? ""
+  );
+}
