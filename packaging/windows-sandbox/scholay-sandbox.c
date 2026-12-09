@@ -784,7 +784,7 @@ static void openFoldersAbove(HANDLE token, const wchar_t *root, PSID capability)
     if (closed(above[k])) {
       fact(L"tool", L"%ls", shown(root));
       fact(L"folder", L"%ls", shown(above[k]));
-      refuse(L"inside-closed", L"%ls is installed inside %ls, which must stay closed to the sandbox, and it needs the folders above it listed; install it outside your own folder (TeX Live's default, C:\\texlive, is)", shown(root), shown(above[k]));
+      refuse(L"inside-closed", L"%ls is installed inside %ls, which must stay closed to the sandbox, and it needs the folders above it listed; install it outside your own folder (TeX Live's default, C:\\texlive, is outside it)", shown(root), shown(above[k]));
     }
   for (int k = 0; k < n; k++) {
     int missing = 0;
@@ -1203,7 +1203,7 @@ static int run(int argc, wchar_t **argv) {
         if (closed(above[j])) {
           fact(L"tool", L"%ls", shown(reads[k]));
           fact(L"folder", L"%ls", shown(above[j]));
-          refuse(L"inside-closed", L"%ls is installed inside %ls, which must stay closed to the sandbox, and it needs the folders above it listed; install it outside your own folder (TeX Live's default, C:\\texlive, is)", shown(reads[k]), shown(above[j]));
+          refuse(L"inside-closed", L"%ls is installed inside %ls, which must stay closed to the sandbox, and it needs the folders above it listed; install it outside your own folder (TeX Live's default, C:\\texlive, is outside it)", shown(reads[k]), shown(above[j]));
         }
     }
   }

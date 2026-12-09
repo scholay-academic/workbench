@@ -156,7 +156,7 @@ if buf:
         name = ctypes.create_unicode_buffer(64)
         n = w.DWORD(64)
         a.LookupPrivilegeNameW(None, at, name, ctypes.byref(n))
-        privileges.append([name.value, w.DWORD.from_address(at + 8).value])
+        privileges.append([name.value, w.DWORD.from_address(at + 8).value, w.DWORD.from_address(at).value])
 r["privileges"] = privileges
 buf = info(25)
 if buf:
@@ -188,6 +188,9 @@ with open(sys.argv[2], "w") as f:
     json.dump(r, f)
 `;
 
+/** Windows' fixed numbers (LUIDs) of the privileges that read past an access list or act as another; a Less Privileged
+ * AppContainer cannot look a privilege's name up, so its privileges are told by number. */
+const dangerousLuids: Record<number, string> = { 2: "SeCreateTokenPrivilege", 3: "SeAssignPrimaryTokenPrivilege", 7: "SeTcbPrivilege", 8: "SeSecurityPrivilege", 9: "SeTakeOwnershipPrivilege", 10: "SeLoadDriverPrivilege", 17: "SeBackupPrivilege", 18: "SeRestorePrivilege", 20: "SeDebugPrivilege", 28: "SeManageVolumePrivilege", 29: "SeImpersonatePrivilege", 35: "SeCreateSymbolicLinkPrivilege" };
 const dangerous = ["SeBackupPrivilege", "SeRestorePrivilege", "SeDebugPrivilege", "SeTakeOwnershipPrivilege", "SeImpersonatePrivilege", "SeCreateSymbolicLinkPrivilege", "SeManageVolumePrivilege", "SeLoadDriverPrivilege", "SeTcbPrivilege", "SeAssignPrimaryTokenPrivilege", "SeCreateTokenPrivilege", "SeSecurityPrivilege"];
 
 test("on Windows, a program in the sandbox holds no privilege that reads past an access list, and runs at low integrity in its container", { skip: withPython }, async (t) => {
@@ -214,8 +217,12 @@ test("on Windows, a program in the sandbox holds no privilege that reads past an
     const said = JSON.parse(await fs.readFile(path.join(p.stage, "token.json"), "utf8").catch(() => "null"));
     assert.ok(said, `the probe did not run in the sandbox (exit ${r.code}): ${await fs.readFile(p.log, "utf8")}`);
     t.diagnostic(`in the sandbox: ${JSON.stringify(said)}`);
-    const held = (said.privileges as [string, number][]).map((x) => x[0]);
-    for (const name of dangerous) assert.ok(!held.includes(name), `the sandboxed token holds ${name}`);
+    const held = said.privileges as [string, number, number][];
+    assert.ok(held.length > 0, "the probe read no privilege at all");
+    for (const [name, , luid] of held) {
+      assert.ok(!dangerous.includes(name), `the sandboxed token holds ${name}`);
+      assert.ok(!(luid in dangerousLuids), `the sandboxed token holds ${dangerousLuids[luid]}`);
+    }
     assert.equal(said.integrity, "S-1-16-4096", "the program does not run at low integrity");
     assert.equal(said.appcontainer, 1, "the program's token is not an AppContainer's");
     assert.match(said.package ?? "", /^S-1-15-2-/);
@@ -486,7 +493,10 @@ test("on Windows, a program in the sandbox writes nothing outside staging and re
     const readableHome = (said.readable as string[]).filter((f) => under(f, home));
     t.diagnostic(`readable under the person's folder: ${JSON.stringify(readableHome.slice(0, 200))}`);
     t.diagnostic(`readable elsewhere (first 100): ${JSON.stringify((said.readable as string[]).filter((f) => !under(f, home)).slice(0, 100))}`);
-    assert.deepEqual((said.writable as string[]).filter((d) => !stagingOrOwn(d)), [], "a folder outside staging can be written from inside the sandbox");
+    // Windows Error Reporting's own queue, which Windows lets every process write a report to, a Less Privileged
+    // AppContainer's included (documented in docs/design/sandbox-backends.md); nothing else.
+    const errorReports = (d: string) => /^C:\\ProgramData\\Microsoft\\Windows\\WER\\(ReportArchive|ReportQueue|Temp)$/i.test(d);
+    assert.deepEqual((said.writable as string[]).filter((d) => !stagingOrOwn(d) && !errorReports(d)), [], "a folder outside staging can be written from inside the sandbox");
     // Windows opens the person's own fonts and app aliases to every app container, as it means to; nothing else.
     const meant = (f: string) => /\\AppData\\Local\\Microsoft\\Windows\\Fonts\\/i.test(f) || /\\AppData\\Local\\Microsoft\\WindowsApps\\/i.test(f);
     assert.deepEqual(readableHome.filter((f) => !meant(f) && !ownPackage(f)), [], "a file of the person's own folder can be read from inside the sandbox");
