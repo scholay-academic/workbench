@@ -90,6 +90,10 @@ typedef struct {
 } Capabilities;
 #define ATTRIBUTE_HANDLE_LIST 0x00020002
 #define ATTRIBUTE_SECURITY_CAPABILITIES 0x00020009
+/* PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY with PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT: a Less
+   Privileged AppContainer, which is not granted what ALL APPLICATION PACKAGES is. */
+#define ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY 0x0002000F
+#define ALL_APPLICATION_PACKAGES_OPT_OUT 1
 /* A reparse tag whose point stands for another name (a junction, a symbolic link): IsReparseTagNameSurrogate. */
 #define NAME_SURROGATE(tag) (((tag) & 0x20000000) != 0)
 
@@ -111,6 +115,8 @@ typedef LONG(NTAPI *CreateLowBoxFn)(PHANDLE, HANDLE, ACCESS_MASK, ObjectAttribut
 
 /** The capability every build's AppContainer holds, and which the tools' folders are granted to. */
 static const wchar_t *toolsCapability = L"scholayBuildTools";
+/** Windows' own capability for reading the system's registry, which a Less Privileged AppContainer otherwise cannot: programs read it to start. */
+static const wchar_t *registryCapability = L"registryRead";
 
 /* What has to be undone however the helper ends. */
 static const wchar_t *granted[MAX_PATHS];
@@ -1021,6 +1027,50 @@ static FARPROC api(const wchar_t *dll, const char *name) {
   return m ? GetProcAddress(m, name) : NULL;
 }
 
+/**
+ * A token to check access with as the program will have it: the token of cmd.exe started suspended in the container as
+ * a Less Privileged AppContainer with these capabilities, and ended at once, never having run. (NtCreateLowBoxToken
+ * makes no Less Privileged token.) The container must be registered. NULL where it cannot be made.
+ */
+static HANDLE lessPrivilegedChecker(PSID container, SID_AND_ATTRIBUTES *caps, DWORD count) {
+  wchar_t cmd[MAX_PATH + 16];
+  UINT n = GetSystemDirectoryW(cmd, MAX_PATH);
+  if (!n || n >= MAX_PATH) return NULL;
+  wcscat(cmd, L"\\cmd.exe");
+  SIZE_T size = 0;
+  InitializeProcThreadAttributeList(NULL, 2, 0, &size);
+  LPPROC_THREAD_ATTRIBUTE_LIST attributes = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, size);
+  if (!attributes) return NULL;
+  HANDLE out = NULL;
+  if (InitializeProcThreadAttributeList(attributes, 2, 0, &size)) {
+    Capabilities sc = {container, caps, count, 0};
+    DWORD optOut = ALL_APPLICATION_PACKAGES_OPT_OUT;
+    if (UpdateProcThreadAttribute(attributes, 0, ATTRIBUTE_SECURITY_CAPABILITIES, &sc, sizeof sc, NULL, NULL) &&
+        UpdateProcThreadAttribute(attributes, 0, ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY, &optOut, sizeof optOut, NULL, NULL)) {
+      STARTUPINFOEXW si;
+      ZeroMemory(&si, sizeof si);
+      si.StartupInfo.cb = sizeof si;
+      si.lpAttributeList = attributes;
+      PROCESS_INFORMATION pi;
+      ZeroMemory(&pi, sizeof pi);
+      wchar_t line[] = L"cmd.exe";
+      if (CreateProcessW(cmd, line, NULL, NULL, FALSE, CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, NULL, NULL, &si.StartupInfo, &pi)) {
+        HANDLE token = NULL;
+        if (OpenProcessToken(pi.hProcess, TOKEN_DUPLICATE | TOKEN_QUERY, &token)) {
+          if (!DuplicateTokenEx(token, TOKEN_QUERY | TOKEN_IMPERSONATE, NULL, SecurityIdentification, TokenImpersonation, &out)) out = NULL;
+          CloseHandle(token);
+        }
+        TerminateProcess(pi.hProcess, 1);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+      }
+    }
+    DeleteProcThreadAttributeList(attributes);
+  }
+  HeapFree(GetProcessHeap(), 0, attributes);
+  return out;
+}
+
 static int run(int argc, wchar_t **argv) {
   const wchar_t *reads[MAX_PATHS], *writes[MAX_PATHS], *denies[MAX_PATHS], *tops[MAX_PATHS];
   int nr = 0, nw = 0, nd = 0, nt = 0;
@@ -1087,18 +1137,57 @@ static int run(int argc, wchar_t **argv) {
   DWORD groupCount = 0, capabilityCount = 0;
   if (!deriveCapability(toolsCapability, &groupSids, &groupCount, &capabilitySids, &capabilityCount) || capabilityCount < 1)
     refuse(L"other", L"the sandbox's capability SID could not be made (error %lu)", GetLastError());
-  SID_AND_ATTRIBUTES capability = {capabilitySids[0], SE_GROUP_ENABLED};
+  PSID *registryGroups = NULL, *registrySids = NULL;
+  DWORD registryGroupCount = 0, registryCount = 0;
+  if (!deriveCapability(registryCapability, &registryGroups, &registryGroupCount, &registrySids, &registryCount) || registryCount < 1)
+    refuse(L"other", L"the sandbox's capability SID could not be made (error %lu)", GetLastError());
+  SID_AND_ATTRIBUTES caps[2] = {{capabilitySids[0], SE_GROUP_ENABLED}, {registrySids[0], SE_GROUP_ENABLED}};
 
-  // The token the program will have, made only to check access with before anything runs.
+  // A token as a full AppContainer's, made to check the closed folders with before anything runs: it is granted what
+  // ALL APPLICATION PACKAGES is besides what the program is, so it refuses more, never less.
   HANDLE self = NULL, lowbox = NULL, checker = NULL;
   if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &self)) refuse(L"other", L"the helper's own token could not be read (error %lu)", GetLastError());
   ObjectAttributes oa;
   ZeroMemory(&oa, sizeof oa);
   oa.Length = sizeof oa;
-  LONG status = createLowBox(&lowbox, self, TOKEN_ALL_ACCESS, &oa, package, 1, &capability, 0, NULL);
+  LONG status = createLowBox(&lowbox, self, TOKEN_ALL_ACCESS, &oa, package, 2, caps, 0, NULL);
   if (status < 0) refuse(L"other", L"an AppContainer token could not be made (status 0x%lx)", (unsigned long)status);
   if (!DuplicateTokenEx(lowbox, TOKEN_QUERY | TOKEN_IMPERSONATE, NULL, SecurityIdentification, TokenImpersonation, &checker))
     refuse(L"other", L"the AppContainer token could not be prepared for checking (error %lu)", GetLastError());
+
+  // Windows wants the container registered as a profile before a process starts in it (without one, process
+  // creation answers that a file is not found): it is registered for this run only, with a folder of its own
+  // that Windows makes the program's temporary folder, and both go when the program ends.
+  if (!createProfile) refuse(L"old-windows", L"this Windows cannot register an AppContainer");
+  PSID registered = NULL;
+  HRESULT made = createProfile(containerName, containerName, L"Scholay build", caps, 2, &registered);
+  if (FAILED(made)) refuse(L"other", L"the sandbox's container could not be registered (0x%lx)", (unsigned long)made);
+  profileMade = 1;
+  FreeSid(registered);
+  // Windows sets the program's TEMP and TMP to the profile's AC\Temp, which registering it does not make.
+  GetFolderFn folderOf = (GetFolderFn)api(L"userenv.dll", "GetAppContainerFolderPath");
+  LPWSTR sidString = NULL, folder = NULL;
+  if (!folderOf || !ConvertSidToStringSidW(package, &sidString) || FAILED(folderOf(sidString, &folder))) refuse(L"other", L"the sandbox's container folder could not be found");
+  wchar_t temp[LONG_PATH];
+  _snwprintf(temp, LONG_PATH - 1, L"%ls\\Temp", folder);
+  temp[LONG_PATH - 1] = 0;
+  if (!CreateDirectoryW(temp, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) refuse(L"other", L"the sandbox's temporary folder could not be made (error %lu)", GetLastError());
+  CoTaskMemFree(folder);
+  // Where the environment names its own LOCALAPPDATA (the engine names one in staging), Windows may build the
+  // folder from that instead: it is made there too, inside what the program may write already.
+  wchar_t local[LONG_PATH];
+  DWORD localLength = GetEnvironmentVariableW(L"LOCALAPPDATA", local, LONG_PATH);
+  if (localLength && localLength < LONG_PATH - 200) {
+    const wchar_t *parts[] = {L"\\Packages", L"\\", containerName, L"\\AC", L"\\Temp"};
+    for (int k = 0; k < 5; k++) {
+      wcscat(local, parts[k]);
+      if (k != 1) CreateDirectoryW(local, NULL);
+    }
+  }
+  LocalFree(sidString);
+  // The token the program will have, as a Less Privileged AppContainer: what it can read and write is checked with it.
+  HANDLE restricted = lessPrivilegedChecker(package, caps, 2);
+  if (!restricted) refuse(L"other", L"the sandbox's Less Privileged AppContainer could not be made (error %lu)", GetLastError());
 
   for (int k = 0; k < nt; k++) closedTops[closedTopCount++] = tops[k];
   for (int k = 0; k < nd; k++) closedTrees[closedTreeCount++] = denies[k];
@@ -1126,18 +1215,18 @@ static int run(int argc, wchar_t **argv) {
     granted[grantedCount++] = writes[k];
     r = setLabel(writes[k], L"S:(ML;OICI;NW;;;LW)");
     if (r != ERROR_SUCCESS) refuse(L"other", L"%ls could not be given a low integrity label (error %lu)", shown(writes[k]), r);
-    DWORD access = grantedTo(checker, writes[k], &missing);
+    DWORD access = grantedTo(restricted, writes[k], &missing);
     if ((access & (FILE_READ_DATA | FILE_WRITE_DATA)) != (FILE_READ_DATA | FILE_WRITE_DATA))
       refuse(L"other", L"%ls is still not writable in the sandbox (access 0x%lx)", shown(writes[k]), access);
   }
   // The tools' folders: readable through Scholay's capability; granted once where they are not.
   for (int k = 0; k < nr; k++) {
-    DWORD access = grantedTo(checker, reads[k], &missing);
+    DWORD access = grantedTo(restricted, reads[k], &missing);
     if (missing) continue;
-    if (listed[k]) openFoldersAbove(checker, reads[k], capabilitySids[0]);
+    if (listed[k]) openFoldersAbove(restricted, reads[k], capabilitySids[0]);
     if ((access & readBits) == readBits) continue;
-    DWORD r = grantTool(checker, reads[k], capabilitySids[0]);
-    access = grantedTo(checker, reads[k], &missing);
+    DWORD r = grantTool(restricted, reads[k], capabilitySids[0]);
+    access = grantedTo(restricted, reads[k], &missing);
     if (r != ERROR_SUCCESS || (access & readBits) != readBits) {
       fact(L"folder", L"%ls", shown(reads[k]));
       fact(L"error", L"%lu", r);
@@ -1199,11 +1288,16 @@ static int run(int argc, wchar_t **argv) {
   // Standard input is the null device; output and errors go where the helper's go. No other handle is inherited.
   HANDLE handles[3] = {inheritable(NULL), inheritable(GetStdHandle(STD_OUTPUT_HANDLE)), inheritable(GetStdHandle(STD_ERROR_HANDLE))};
   SIZE_T size = 0;
-  InitializeProcThreadAttributeList(NULL, 2, 0, &size);
+  InitializeProcThreadAttributeList(NULL, 3, 0, &size);
   LPPROC_THREAD_ATTRIBUTE_LIST attributes = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, size);
-  if (!attributes || !InitializeProcThreadAttributeList(attributes, 2, 0, &size)) refuse(L"other", L"the process attributes could not be made (error %lu)", GetLastError());
-  Capabilities capabilities = {package, &capability, 1, 0};
+  if (!attributes || !InitializeProcThreadAttributeList(attributes, 3, 0, &size)) refuse(L"other", L"the process attributes could not be made (error %lu)", GetLastError());
+  Capabilities capabilities = {package, caps, 2, 0};
+  // A Less Privileged AppContainer: not granted what ALL APPLICATION PACKAGES is (the print spooler, which sends to
+  // network printers; other brokers; Windows' own folders and keys opened to every app), only what ALL RESTRICTED
+  // APPLICATION PACKAGES, its own SID and its capabilities are.
+  DWORD optOut = ALL_APPLICATION_PACKAGES_OPT_OUT;
   if (!UpdateProcThreadAttribute(attributes, 0, ATTRIBUTE_SECURITY_CAPABILITIES, &capabilities, sizeof capabilities, NULL, NULL) ||
+      !UpdateProcThreadAttribute(attributes, 0, ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY, &optOut, sizeof optOut, NULL, NULL) ||
       !UpdateProcThreadAttribute(attributes, 0, ATTRIBUTE_HANDLE_LIST, handles, sizeof handles, NULL, NULL))
     refuse(L"other", L"the process attributes could not be set (error %lu)", GetLastError());
   STARTUPINFOEXW si;
@@ -1219,36 +1313,6 @@ static int run(int argc, wchar_t **argv) {
   PROCESS_INFORMATION pi;
   ZeroMemory(&pi, sizeof pi);
   DWORD flags = CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT;
-  // Windows wants the container registered as a profile before a process starts in it (without one, process
-  // creation answers that a file is not found): it is registered for this run only, with a folder of its own
-  // that Windows makes the program's temporary folder, and both go when the program ends.
-  if (!createProfile) refuse(L"old-windows", L"this Windows cannot register an AppContainer");
-  PSID registered = NULL;
-  HRESULT made = createProfile(containerName, containerName, L"Scholay build", &capability, 1, &registered);
-  if (FAILED(made)) refuse(L"other", L"the sandbox's container could not be registered (0x%lx)", (unsigned long)made);
-  profileMade = 1;
-  FreeSid(registered);
-  // Windows sets the program's TEMP and TMP to the profile's AC\Temp, which registering it does not make.
-  GetFolderFn folderOf = (GetFolderFn)api(L"userenv.dll", "GetAppContainerFolderPath");
-  LPWSTR sidString = NULL, folder = NULL;
-  if (!folderOf || !ConvertSidToStringSidW(package, &sidString) || FAILED(folderOf(sidString, &folder))) refuse(L"other", L"the sandbox's container folder could not be found");
-  wchar_t temp[LONG_PATH];
-  _snwprintf(temp, LONG_PATH - 1, L"%ls\\Temp", folder);
-  temp[LONG_PATH - 1] = 0;
-  if (!CreateDirectoryW(temp, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) refuse(L"other", L"the sandbox's temporary folder could not be made (error %lu)", GetLastError());
-  CoTaskMemFree(folder);
-  // Where the environment names its own LOCALAPPDATA (the engine names one in staging), Windows may build the
-  // folder from that instead: it is made there too, inside what the program may write already.
-  wchar_t local[LONG_PATH];
-  DWORD localLength = GetEnvironmentVariableW(L"LOCALAPPDATA", local, LONG_PATH);
-  if (localLength && localLength < LONG_PATH - 200) {
-    const wchar_t *parts[] = {L"\\Packages", L"\\", containerName, L"\\AC", L"\\Temp"};
-    for (int k = 0; k < 5; k++) {
-      wcscat(local, parts[k]);
-      if (k != 1) CreateDirectoryW(local, NULL);
-    }
-  }
-  LocalFree(sidString);
   if (!CreateProcessW(program, line, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi)) refuse(L"other", L"%ls could not be started in the sandbox (error %lu)", program, GetLastError());
   if (!AssignProcessToJobObject(job, pi.hProcess)) {
     DWORD e = GetLastError();
@@ -1343,19 +1407,26 @@ static int allow(int argc, wchar_t **argv) {
 static int grant(int argc, wchar_t **argv) {
   DeriveSidFn deriveSid = (DeriveSidFn)api(L"userenv.dll", "DeriveAppContainerSidFromAppContainerName");
   DeriveCapabilityFn deriveCapability = (DeriveCapabilityFn)api(L"kernelbase.dll", "DeriveCapabilitySidsFromName");
-  CreateLowBoxFn createLowBox = (CreateLowBoxFn)api(L"ntdll.dll", "NtCreateLowBoxToken");
-  PSID *groupSids = NULL, *capabilitySids = NULL, container = NULL;
-  DWORD groupCount = 0, capabilityCount = 0;
-  if (!deriveSid || !deriveCapability || !createLowBox || FAILED(deriveSid(L"scholay.grant", &container)) || !deriveCapability(toolsCapability, &groupSids, &groupCount, &capabilitySids, &capabilityCount) || capabilityCount < 1)
+  CreateProfileFn createProfile = (CreateProfileFn)api(L"userenv.dll", "CreateAppContainerProfile");
+  deleteProfile = (DeleteProfileFn)api(L"userenv.dll", "DeleteAppContainerProfile");
+  PSID *groupSids = NULL, *capabilitySids = NULL, *registryGroups = NULL, *registrySids = NULL;
+  DWORD groupCount = 0, capabilityCount = 0, registryGroupCount = 0, registryCount = 0;
+  if (!deriveSid || !deriveCapability || !createProfile || !deriveCapability(toolsCapability, &groupSids, &groupCount, &capabilitySids, &capabilityCount) || capabilityCount < 1 ||
+      !deriveCapability(registryCapability, &registryGroups, &registryGroupCount, &registrySids, &registryCount) || registryCount < 1)
     refuse(L"old-windows", L"this Windows has no AppContainers with named capabilities");
-  SID_AND_ATTRIBUTES capability = {capabilitySids[0], SE_GROUP_ENABLED};
-  HANDLE self = NULL, lowbox = NULL, checker = NULL;
-  ObjectAttributes oa;
-  ZeroMemory(&oa, sizeof oa);
-  oa.Length = sizeof oa;
-  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &self) || createLowBox(&lowbox, self, TOKEN_ALL_ACCESS, &oa, container, 1, &capability, 0, NULL) < 0 ||
-      !DuplicateTokenEx(lowbox, TOKEN_QUERY | TOKEN_IMPERSONATE, NULL, SecurityIdentification, TokenImpersonation, &checker))
-    refuse(L"other", L"an AppContainer token could not be made");
+  SID_AND_ATTRIBUTES caps[2] = {{capabilitySids[0], SE_GROUP_ENABLED}, {registrySids[0], SE_GROUP_ENABLED}};
+  // What a build's program can read is checked with its own kind of token: a Less Privileged AppContainer of a
+  // container registered for this command alone, and removed with it.
+  _snwprintf(containerName, 95, L"scholay.grant.%lu", GetCurrentProcessId());
+  containerName[95] = 0;
+  PSID container = NULL, registered = NULL;
+  if (FAILED(deriveSid(containerName, &container))) refuse(L"other", L"the sandbox's container SID could not be made");
+  HRESULT made = createProfile(containerName, containerName, L"Scholay grant", caps, 2, &registered);
+  if (FAILED(made)) refuse(L"other", L"the sandbox's container could not be registered (0x%lx)", (unsigned long)made);
+  profileMade = 1;
+  FreeSid(registered);
+  HANDLE checker = lessPrivilegedChecker(container, caps, 2);
+  if (!checker) refuse(L"other", L"the sandbox's Less Privileged AppContainer could not be made (error %lu)", GetLastError());
   // No person's own folder (the administrator's or another's) is a tool's folder, nor anything directly in one.
   closeProfiles();
   wchar_t profile[LONG_PATH];
@@ -1373,6 +1444,7 @@ static int grant(int argc, wchar_t **argv) {
       failed = 1;
     }
   }
+  undo();
   return failed;
 }
 

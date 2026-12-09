@@ -238,6 +238,8 @@ test("on Windows, the helper's grant and allow refuse a person's own folder and 
   needs(windows ? isolated : onWindows);
   const documents = path.join(os.homedir(), `scholay-probe-${randomUUID().slice(0, 8)}`);
   await fs.mkdir(documents);
+  // The home folder's own list before: Windows and the runner may have entries of their own on it.
+  const homeBefore = icacls(os.homedir());
   try {
     for (const command of ["grant", "allow"]) {
       for (const folder of [os.homedir(), documents]) {
@@ -254,7 +256,7 @@ test("on Windows, the helper's grant and allow refuse a person's own folder and 
       }
     }
     assert.equal(namesCapability(documents), false, icacls(documents));
-    assert.equal(namesCapability(os.homedir()), false, icacls(os.homedir()));
+    assert.equal(icacls(os.homedir()), homeBefore, "the home folder's access list changed");
   } finally {
     await fs.rm(documents, { recursive: true, force: true });
   }

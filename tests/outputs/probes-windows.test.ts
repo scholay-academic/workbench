@@ -201,7 +201,16 @@ test("on Windows, a program in the sandbox holds no privilege that reads past an
     quiet(python!, ["-I", path.join(p.stage, "token.py"), secret, path.join(p.root, "control.json")]);
     const control = JSON.parse(await fs.readFile(path.join(p.root, "control.json"), "utf8").catch(() => "{}"));
     t.diagnostic(`outside the sandbox: ${(control.privileges ?? []).map((x: [string, number]) => x[0]).join(" ")}; backup ${control.backup}; open ${control.open}`);
+    // A file outside the project opened to ALL APPLICATION PACKAGES alone: a Less Privileged AppContainer is not granted it.
+    const opened = path.join(p.root, "opened-to-all-apps.txt");
+    await fs.writeFile(opened, "opened to every app container");
+    execFileSync(path.join(system32, "icacls.exe"), [opened, "/grant", "*S-1-15-2-1:(R)"], { stdio: "ignore" });
     const r = await runSandboxed(python!, ["-I", "token.py", secret, "token.json"], { cwd: p.stage, stage: p.stage, deny: [p.project], log: p.log, limitMs: 60_000 });
+    const all = await runSandboxed(process.execPath, ["-e", `let t; try { t = require("fs").readFileSync(${JSON.stringify(opened)}, "utf8"); } catch (e) { t = e.code; } require("fs").writeFileSync("all.txt", t)`], { cwd: p.stage, stage: p.stage, deny: [p.project], log: p.log, limitMs: 60_000 });
+    const allSaid = await fs.readFile(path.join(p.stage, "all.txt"), "utf8").catch(() => `no result (exit ${all.code})`);
+    t.diagnostic(`a file opened to ALL APPLICATION PACKAGES alone, read from inside: ${allSaid}`);
+    assert.notEqual(allSaid, "opened to every app container", "the program is granted what ALL APPLICATION PACKAGES is: it is not a Less Privileged AppContainer");
+    assert.match(allSaid, /^E[A-Z]+$/);
     const said = JSON.parse(await fs.readFile(path.join(p.stage, "token.json"), "utf8").catch(() => "null"));
     assert.ok(said, `the probe did not run in the sandbox (exit ${r.code}): ${await fs.readFile(p.log, "utf8")}`);
     t.diagnostic(`in the sandbox: ${JSON.stringify(said)}`);
@@ -354,16 +363,23 @@ out, given = sys.argv[1], int(sys.argv[2])
 r = {"given": given}
 buf = ctypes.create_string_buffer(256)
 n = w.DWORD()
-r["read"] = buf.raw[: n.value].decode("utf8", "replace") if k.ReadFile(given, buf, 256, ctypes.byref(n), None) else "error %d" % ctypes.get_last_error()
+# A handle value that names nothing raises (the process checks handles strictly): that is a handle not there.
+try:
+    r["read"] = buf.raw[: n.value].decode("utf8", "replace") if k.ReadFile(given, buf, 256, ctypes.byref(n), None) else "error %d" % ctypes.get_last_error()
+except OSError as e:
+    r["read"] = "raised %s" % e
 seen = []
 for v in range(4, 0x4000, 4):
-    flags = w.DWORD()
-    if not k.GetHandleInformation(v, ctypes.byref(flags)):
+    try:
+        flags = w.DWORD()
+        if not k.GetHandleInformation(v, ctypes.byref(flags)):
+            continue
+        kind = k.GetFileType(v)
+        name = ctypes.create_unicode_buffer(1024)
+        got = k.GetFinalPathNameByHandleW(v, name, 1024, 0) if kind == 1 else 0
+        seen.append([v, kind, name.value if got else None])
+    except OSError:
         continue
-    kind = k.GetFileType(v)
-    name = ctypes.create_unicode_buffer(1024)
-    got = k.GetFinalPathNameByHandleW(v, name, 1024, 0) if kind == 1 else 0
-    seen.append([v, kind, name.value if got else None])
 r["handles"] = seen
 with open(out, "w") as f:
     json.dump(r, f)
@@ -459,10 +475,11 @@ test("on Windows, a program in the sandbox writes nothing outside staging and re
     const said = JSON.parse(await fs.readFile(path.join(p.stage, "sweep.json"), "utf8"));
     // Whatever was written is taken away again, from outside.
     for (const dir of said.writable as string[]) await fs.rm(path.join(dir, mark), { force: true });
+    const stage = await fs.realpath(p.stage);
     const under = (dir: string, root: string) => dir.toLowerCase() === root.toLowerCase() || dir.toLowerCase().startsWith(root.toLowerCase().replace(/\\?$/, "\\"));
     const home = os.homedir();
     const ownPackage = (d: string) => /\\AppData\\Local\\Packages\\scholay\.build\./i.test(d);
-    const stagingOrOwn = (d: string) => under(d, p.stage) || ownPackage(d);
+    const stagingOrOwn = (d: string) => under(d, stage) || under(d, p.stage) || ownPackage(d);
     t.diagnostic(`tried ${paths.length} paths under ${roots.join(", ")}`);
     t.diagnostic(`writable: ${JSON.stringify(said.writable)}`);
     t.diagnostic(`listable under the person's folder: ${JSON.stringify((said.listable as string[]).filter((d) => under(d, home)).slice(0, 100))}`);
