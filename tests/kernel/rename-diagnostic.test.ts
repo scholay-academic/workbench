@@ -14,7 +14,7 @@ const readers: Record<string, (f: string) => Promise<unknown>> = {
   openHold: async (f) => { const h = await fs.open(f, "r"); try { await h.readFile(); await new Promise((r) => setTimeout(r, 1)); } finally { await h.close(); } },
   readFile: (f) => fs.readFile(f, "utf8"),
   stat: (f) => fs.stat(f),
-  stream: (f) => new Promise((res, rej) => { const s = createReadStream(f); s.on("data", () => {}); s.on("end", res); s.on("error", rej); }),
+  stream: (f) => new Promise<void>((res, rej) => { const s = createReadStream(f); s.on("data", () => {}); s.on("end", () => res()); s.on("error", rej); }),
 };
 
 async function pair(name: string, ms: number, t: any) {
@@ -40,7 +40,7 @@ async function pair(name: string, ms: number, t: any) {
       } catch (e: any) {
         bump(r, e.code ?? String(e.errno));
         if (!failedAt) failedAt = performance.now();
-        const names = await fs.readdir(dir).catch(() => []);
+        const names: string[] = await fs.readdir(dir).catch(() => []);
         bump(listed, `${e.code}:${names.includes("r.json") ? "listed" : "absent"}`);
         await fs.lstat(file).then(() => bump(lst, `${e.code}:lstat-ok`), (e2: any) => bump(lst, `${e.code}:lstat-${e2.code}`));
       }
