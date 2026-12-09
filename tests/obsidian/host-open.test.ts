@@ -73,15 +73,17 @@ test("the host opens, shows and opens as a vault only the path the check resolve
 
 test("the host refuses a program, an executable and a missing path with an error in plain words, handing nothing on", async () => {
   await withFiles(async (dir) => {
-    const script = path.join(dir, "Start.command");
+    const script = path.join(dir, "Start.exe");
     await fs.writeFile(script, "echo hello\n");
     const app = path.join(dir, "Tool.app");
     await fs.mkdir(app);
     const bare = path.join(dir, "notes");
     await fs.writeFile(bare, "#!/bin/sh\n", { mode: 0o755 });
-    await assert.rejects(host.open({ path: script }), /Scholay does not open or show Start\.command: a file of type \.command runs a program/);
-    await assert.rejects(host.reveal({ path: script }), /Scholay does not open or show Start\.command/);
-    await assert.rejects(host.openVault({ path: app }), /Scholay does not open or show Tool\.app: a file of type \.app/);
+    await assert.rejects(host.open({ path: script }), /Scholay does not open or show Start\.exe: a file of type \.exe runs a program/);
+    await assert.rejects(host.reveal({ path: script }), /Scholay does not open or show Start\.exe/);
+    // A folder named .app is a program on macOS only; .exe is refused on every system (Wine runs it on macOS and Linux).
+    if (process.platform === "darwin")
+      await assert.rejects(host.openVault({ path: app }), /Scholay does not open or show Tool\.app: a file of type \.app/);
     if (process.platform !== "win32")
       await assert.rejects(host.open({ path: bare }), /Scholay does not open or show notes: it is marked as a program that can run/);
     await assert.rejects(host.open({ path: path.join(dir, "gone.pdf") }), /There is nothing to open at .*gone\.pdf/);
@@ -92,20 +94,20 @@ test("the host refuses a program, an executable and a missing path with an error
 test("a document swapped for a link to a script after the engine's check is refused at the host", { skip: process.platform === "win32" }, async () => {
   await withFiles(async (dir) => {
     const doc = path.join(dir, "report.pdf");
-    const script = path.join(dir, "Start.command");
+    const script = path.join(dir, "Start.exe");
     await fs.writeFile(script, "echo hello\n");
     await fs.symlink(script, doc);
-    await assert.rejects(host.open({ path: doc }), /Scholay does not open or show report\.pdf: a file of type \.command/);
+    await assert.rejects(host.open({ path: doc }), /Scholay does not open or show report\.pdf: a file of type \.exe/);
     assert.deepEqual(handed, []);
   });
 });
 
 test("the refusal is shown in the person's language, with the engine's own words", async () => {
   await withFiles(async (dir) => {
-    const script = path.join(dir, "Start.command");
+    const script = path.join(dir, "Start.exe");
     await fs.writeFile(script, "echo hello\n");
     (globalThis as any).__scholayLanguage = "zh";
-    await assert.rejects(checkedPath(script), (e: Error) => e.message.startsWith("Scholay 不会打开或显示 Start.command") && !e.message.includes("{"));
+    await assert.rejects(checkedPath(script), (e: Error) => e.message.startsWith("Scholay 不会打开或显示 Start.exe") && !e.message.includes("{"));
     (globalThis as any).__scholayLanguage = "ja";
     assert.match(refusalMessage({ ok: false, missing: false, path: script, reason: { kind: "alias", name: "Old" } }), /^Scholay は Old を/);
     assert.match(refusalMessage({ ok: false, missing: true, path: "/x/gone.pdf" }), /\/x\/gone\.pdf/);
