@@ -111,6 +111,8 @@ jobs:
           echo /Library/TeX/texbin >> "$GITHUB_PATH"
           sudo /Library/TeX/texbin/tlmgr update --self
           sudo /Library/TeX/texbin/tlmgr install latexmk
+          # What the paper template loads beyond BasicTeX, for the self-test's PDF of a Markdown paper.
+          sudo /Library/TeX/texbin/tlmgr install xcolor geometry setspace footnotehyper bookmark xurl booktabs etoolbox unicode-math fontspec lm lm-math parskip upquote microtype xecjk caption float
       - run: npm ci
       # The sandbox's guarantees and the probes of attacks on it (tests/outputs/probes.test.ts: on Windows, the
       # helper's own checks; on every system, a forged refusal, a link left in staging, a name looked up).

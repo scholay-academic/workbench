@@ -403,6 +403,6 @@ export function versionLineOf(printed: string): string {
     printed
       .split(/\r?\n/)
       .map((l) => l.trim())
-      .find((l) => l && !/^(Initial Win CP for|Reverting Windows console CPs)/.test(l)) ?? ""
+      .find((l) => l && !/^(Initial Win CP for|I changed them all to CP|Reverting Windows console CPs)/.test(l)) ?? ""
   );
 }

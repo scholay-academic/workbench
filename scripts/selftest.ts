@@ -420,7 +420,9 @@ async function main() {
           // The paper template names fonts macOS ships; where one is missing XeLaTeX stops, a known limit (ROADMAP).
           // outputs.log gives the end of the log; the whole one is read from this run's own temporary data folder.
           const whole = await findFile(dataDir, (p) => path.basename(p) === "log.txt" && path.basename(path.dirname(p)) === b.id).then((p) => (p ? fsp.readFile(p, "utf8") : ""));
-          const font = /fontspec Error: The font "([^"]+)" cannot be found/.exec(`${whole}\n${log.text}`)?.[1];
+          // fontspec of 2024 and later breaks its message over lines that begin "(fontspec)".
+          const flat = `${whole}\n${log.text}`.replace(/\(fontspec\)/g, " ").replace(/\s+/g, " ");
+          const font = /fontspec Error: The font "([^"]+)" cannot be found/.exec(flat)?.[1];
           const templateFonts = ["Times New Roman", "Songti SC", "Heiti SC", "Kaiti SC", "Thonburi", "Lao MN", "Hiragino Mincho ProN"];
           if (purpose === "review-copy" && font && templateFonts.includes(font)) {
             notes.push(`Known limit: the paper template (scholay-paper) names fonts macOS ships; "${font}" is not installed here, so XeLaTeX stopped. The LaTeX paper of the probe step is built without them.`);
