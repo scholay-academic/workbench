@@ -26,6 +26,7 @@
     "build:cli": "node scripts/build.mjs cli",
     "release": "node --import tsx scripts/release.mjs",
     "check": "npm run typecheck && npm run i18n:check && npm test",
+    "selftest": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx scripts/selftest.ts",
     "engine": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx packages/engine/main.ts",
     "scholay": "node --import tsx apps/cli/main.ts",
     "trial:copy": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx scripts/trial-copy.ts",

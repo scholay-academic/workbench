@@ -114,6 +114,16 @@ jobs:
       - run: node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test --test-timeout=300000 --test-reporter=spec tests/outputs/sandbox.test.ts tests/outputs/probes.test.ts tests/outputs/probes-windows.test.ts
         env:
           SCHOLAY_REQUIRE_BUILDS: "1"
+      # The self-test a person runs on their own machine (docs/testing-on-windows.md), on a fresh temporary data
+      # folder: the report it writes is kept as the run's artefact, also when a step failed.
+      - if: always()
+        run: npm run selftest -- --out selftest-out
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-report-${{ matrix.os }}
+          path: selftest-out/
+          if-no-files-found: error
   windows-helper:
     # The Windows sandbox's helper is committed as built. It is built again here from its source, with the
     # same compiler, and must come out byte for byte the same, with the SHA-256 the engine checks before use.
