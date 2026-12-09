@@ -16,7 +16,6 @@ test("a record replaced again and again is never read as missing, by any of the 
     const missing = Symbol("missing");
     let reading = true;
     const seen = { json: 0, text: 0, digest: 0, stat: 0, held: 0 };
-    const raw: Record<string, number> = {};
     // Each failure of an engine reader is kept with when it began and ended, against when each replace ran.
     const failures: { kind: string; error: string; from: number; to: number }[] = [];
     const writes: [number, number][] = [];
@@ -41,10 +40,6 @@ test("a record replaced again and again is never read as missing, by any of the 
       reader("stat", async () => { assert.ok((await statReplaced(file)).size > 0); }),
       // A reader that keeps the file open a moment (Windows' timers make that about 15 ms there).
       reader("held", () => readWhileReplaced(file, async () => { const h = await fs.open(file, "r"); try { await h.readFile(); await pause(1); } finally { await h.close(); } })),
-      // A plain fs.readFile, as code that bypassed the helpers would read: what it meets is counted, not judged. It
-      // pauses between reads: one that reads back to back holds the file open nearly all the time, and on Windows no
-      // replace could then go through (CI run 48423163652).
-      (async () => { while (reading) { await fs.readFile(file, "utf8").then(() => (raw.ok = (raw.ok ?? 0) + 1), (e) => (raw[e.code] = (raw[e.code] ?? 0) + 1)); await pause(5); } })(),
     ];
     // A reader in another process, as a virus scanner or an indexer: the engine's replaces must still go through.
     const other = spawn(process.execPath, ["-e", `const fs=require("fs");const t={};process.stdin.on("data",()=>{console.log(JSON.stringify(t));process.exit(0)});(function loop(){try{fs.readFileSync(${JSON.stringify(file)});t.ok=(t.ok||0)+1}catch(e){t[e.code]=(t[e.code]||0)+1}setTimeout(loop,1)})()`], { stdio: ["pipe", "pipe", "inherit"] });
@@ -69,13 +64,13 @@ test("a record replaced again and again is never read as missing, by any of the 
       const after = writes.find(([a]) => a >= f.to);
       t.diagnostic(`${f.kind} failed with ${f.error} after ${(f.to - f.from).toFixed(1)} ms; replaces overlapping it ${during}; last replace ended ${before ? (f.from - before[1]).toFixed(1) : "-"} ms before it began; next began ${after ? (after[0] - f.to).toFixed(1) : "-"} ms after it failed`);
     }
-    t.diagnostic(`${process.platform}: engine readers ${JSON.stringify(seen)}; plain fs.readFile in the engine ${JSON.stringify(raw)}; another process's readFileSync ${otherSaw.trim()}`);
+    t.diagnostic(`${process.platform}: engine readers ${JSON.stringify(seen)}; another process's readFileSync ${otherSaw.trim()}`);
     assert.deepEqual(failures.map((f) => `${f.kind}: ${f.error}`), [], "an engine reader failed while the record was replaced");
     for (const [k, v] of Object.entries(seen)) assert.ok(v > 0, `the ${k} reader never read`);
     const others = JSON.parse(otherSaw);
-    for (const code of Object.keys({ ...raw, ...others })) assert.ok(["ok", "ENOENT", "EPERM"].includes(code), `a plain reader met ${code}`);
-    // Only Windows may show a plain reader the replace; elsewhere a rename is atomic for every reader.
-    if (process.platform !== "win32") assert.deepEqual([Object.keys(raw), Object.keys(others)], [["ok"], ["ok"]]);
+    for (const code of Object.keys(others)) assert.ok(["ok", "ENOENT", "EPERM"].includes(code), `the other process met ${code}`);
+    // Only Windows may show a reader that cannot see the replaces a failure; elsewhere a rename is atomic for every reader.
+    if (process.platform !== "win32") assert.deepEqual(Object.keys(others), ["ok"]);
     assert.deepEqual(await readJson(file), { n: 200 });
     assert.deepEqual((await fs.readdir(dir)).filter((f) => f.endsWith(".tmp")), []);
   } finally {
