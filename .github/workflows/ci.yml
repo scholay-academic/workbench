@@ -12,16 +12,25 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    name: Type check, i18n check and tests
-    runs-on: macos-latest
+    name: Type check, i18n check and tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 23
           cache: npm
-      - run: brew install poppler tesseract
+      - if: runner.os == 'macOS'
+        run: brew install poppler tesseract
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr
+      - if: runner.os == 'Windows'
+        run: choco install poppler -y --no-progress
       - run: npm ci
       - run: npm run check
       - run: npm run build

@@ -28,13 +28,14 @@ import { askText } from "./host.ts";
 import { projectPathOf, vaultPathOf, where, type ProjectRow } from "./current-project.ts";
 import { projectAtVaultPath, toVaultPath } from "../../packages/core/vault-paths.ts";
 import { projectFolderName } from "../../packages/core/project-folder.ts";
+import { dataDirOf, systemOf } from "../../packages/core/platform.ts";
 
 /** The tabs a project's main area had when it was left: each tab's view state, and which one was in front. */
 type SavedTabs = { tabs: { type: string; state?: Record<string, unknown> }[]; front: number };
 type Settings = { nodePath: string; dataDir: string; currentProject?: string; tabs?: Record<string, SavedTabs> };
 const defaults = (): Settings => ({
   nodePath: "",
-  dataDir: path.join(os.homedir(), "Library", "Application Support", "Scholay Workbench"),
+  dataDir: dataDirOf({ system: systemOf(process.platform), home: os.homedir(), env: process.env }),
 });
 
 /** Something an agent waits on the person for: a call the policy asks about, or a question the agent put. */

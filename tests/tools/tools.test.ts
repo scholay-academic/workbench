@@ -7,6 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { engineFixture } from "../helpers.ts";
+import { installCommandOf, systemOf } from "../../packages/core/platform.ts";
 
 const find = (names: string[]) => {
   for (const n of names)
@@ -41,10 +42,11 @@ test("what Scholay uses is listed with how each is installed", async () => {
     assert.deepEqual(tools.map((t: any) => [t.id, t.install === "scholay"]), [["writing", true], ["analysis", true], ["sources", true], ["pandoc", false], ["poppler", false], ["tesseract", false], ["libreoffice", false], ["imagemagick", false], ["tex", false]]);
     // The layout environment counts as there only with the model's weights beside it.
     assert.equal(tools.find((t: any) => t.id === "sources").found, null);
-    assert.match(tools.find((t: any) => t.id === "imagemagick").command, /^brew install imagemagick$/);
+    assert.equal(tools.find((t: any) => t.id === "imagemagick").command, installCommandOf("imagemagick", systemOf(process.platform)));
     assert.equal(tools.find((t: any) => t.id === "writing").found, null);
     assert.equal(tools.find((t: any) => t.id === "tex").install, "manual");
-    assert.match(tools.find((t: any) => t.id === "libreoffice").command, /^brew install --cask libreoffice$/);
+    assert.equal(tools.find((t: any) => t.id === "libreoffice").command, installCommandOf("libreoffice", systemOf(process.platform)));
+    assert.equal(installCommandOf("libreoffice", "darwin"), "brew install --cask libreoffice");
     // An assistant can see what is there; installing is a person's step, confirmed.
     assert.deepEqual(["tools.status", "tools.install"].map((n) => f.engine.catalogue.get(n).policy), ["free", "never"]);
     await assert.rejects(f.call("tools.install", { id: "writing" }), /confirmation/);

@@ -14,15 +14,14 @@
  * written. A project whose folder is missing is pointed into Projects/ all the
  * same, so the copy never names a live folder.
  */
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { defaultDataDir } from "../packages/engine/kernel/platform.ts";
 
 const args = process.argv.slice(2);
 const at = args.indexOf("--from");
-const from = path.resolve(at >= 0 ? args[at + 1] : path.join(os.homedir(), "Library", "Application Support", "Scholay Workbench"));
+const from = path.resolve(at >= 0 ? args[at + 1] : defaultDataDir());
 const trialArg = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--from");
 if (!trialArg) {
   console.error("Name a trial folder: npm run trial:copy -- <folder> [--from <data folder>]");
@@ -38,10 +37,21 @@ if (!fs.existsSync(live)) throw new Error(`There is no Workbench database in ${f
 // database cannot be opened read only without its -shm, so the file is cloned instead, and checked.
 fs.mkdirSync(path.join(trial, "data"), { recursive: true });
 const copy = path.join(trial, "data", "scholay.sqlite");
-if (fs.existsSync(`${live}-wal`) || fs.existsSync(`${live}-shm`)) execFileSync("sqlite3", ["-readonly", live, `.backup '${copy.replace(/'/g, "''")}'`]);
-else {
-  execFileSync("cp", ["-c", live, copy]);
-  const check = execFileSync("sqlite3", [copy, "PRAGMA quick_check;"], { encoding: "utf8" }).trim();
+if (fs.existsSync(`${live}-wal`) || fs.existsSync(`${live}-shm`)) {
+  // Read through a read-only connection, which sees what the engine has committed, into a new whole file.
+  const source = new DatabaseSync(live, { readOnly: true });
+  try {
+    source.exec(`VACUUM INTO '${copy.replace(/'/g, "''")}'`);
+  } finally {
+    source.close();
+  }
+} else {
+  fs.copyFileSync(live, copy, fs.constants.COPYFILE_FICLONE);
+}
+{
+  const copied = new DatabaseSync(copy);
+  const check = (copied.prepare("PRAGMA quick_check").all() as { quick_check: string }[]).map((r) => r.quick_check).join("; ");
+  copied.close();
   if (check !== "ok") throw new Error(`The copied database does not pass its check: ${check}`);
 }
 
@@ -51,7 +61,7 @@ const row = db.prepare("SELECT value FROM settings WHERE key = 'library.root'").
 if (!row) throw new Error("The database names no library folder");
 const liveLibrary = JSON.parse(row.value) as string;
 const library = path.join(trial, "Library");
-execFileSync("cp", ["-cR", liveLibrary, library]);
+fs.cpSync(liveLibrary, library, { recursive: true, mode: fs.constants.COPYFILE_FICLONE, preserveTimestamps: true, verbatimSymlinks: true });
 
 // 3. Every project's folder, cloned; the copy names the clones only.
 const projects = path.join(trial, "Projects");
@@ -62,7 +72,7 @@ for (const r of db.prepare("SELECT id, data FROM projects").all() as { id: strin
   let clone = path.join(projects, path.basename(p.root));
   for (let n = 2; fs.existsSync(clone); n++) clone = path.join(projects, `${path.basename(p.root)} ${n}`);
   const cloned = fs.existsSync(p.root);
-  if (cloned) execFileSync("cp", ["-cR", p.root, clone]);
+  if (cloned) fs.cpSync(p.root, clone, { recursive: true, mode: fs.constants.COPYFILE_FICLONE, preserveTimestamps: true, verbatimSymlinks: true });
   db.prepare("UPDATE projects SET data = ? WHERE id = ?").run(JSON.stringify({ ...p, root: clone }), r.id);
   clonedProjects.push({ name: p.name, live: p.root, clone, cloned });
 }

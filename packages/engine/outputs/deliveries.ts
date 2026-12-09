@@ -6,22 +6,20 @@
  * `.scholay/occasions.json`. The earlier `releases/` entries are taken in as
  * deliveries without anything there being changed or removed.
  */
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { promisify } from "node:util";
 import { tr } from "../../core/i18n.ts";
 import { DeliverySchema, OccasionSchema, exportName, inputsDisagree, occasionKinds, sameFiles, type Delivery, type DeliveryFile, type Occasion } from "../../core/deliveries.ts";
 import type { Build } from "../../core/outputs.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
 import { atomicJson, fileDigest, readJson } from "../kernel/files.ts";
+import { unzipTo } from "../kernel/zip.ts";
 import { contentFile } from "../manuscript/gate.ts";
 import { projectPath } from "../projects/config.ts";
 
-const exec = promisify(execFile);
 
 export class Deliveries {
   constructor(private readonly engine: Engine) {}
@@ -337,7 +335,7 @@ export class Deliveries {
         const tmp = path.join(this.engine.dataDir, "staging", `zip-${randomUUID().slice(0, 8)}`);
         await fsp.mkdir(tmp, { recursive: true });
         try {
-          await exec("/usr/bin/ditto", ["-x", "-k", full, tmp], { maxBuffer: 16_000_000 });
+          await unzipTo(full, tmp);
           const inside = (await walk(tmp)).filter((r) => !r.startsWith("__MACOSX/"));
           const digests = await Promise.all(inside.map((r) => fileDigest(path.join(tmp, r))));
           const match = [...folderFiles.entries()].find(([, v]) => !v.delivery.from?.packaged && sameFiles(v.digests, digests));

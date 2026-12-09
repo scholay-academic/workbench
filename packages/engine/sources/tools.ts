@@ -7,22 +7,15 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { findProgram } from "../kernel/platform.ts";
 import type { Box, PageText } from "../../core/sources.ts";
 import type { OutlineEntry } from "../../core/finder.ts";
 
-const searchPath = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"];
 let resolved: Record<string, string> = {};
 async function which(name: string) {
   if (resolved[name]) return resolved[name];
-  for (const dir of [...(process.env.PATH ?? "").split(":"), ...searchPath]) {
-    const p = path.join(dir, name);
-    try {
-      await fs.access(p, fs.constants.X_OK);
-      return (resolved[name] = p);
-    } catch {
-      // try the next folder
-    }
-  }
+  const found = findProgram(name);
+  if (found) return (resolved[name] = found);
   throw new Error(`${name} is not installed`);
 }
 

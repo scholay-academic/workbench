@@ -20,8 +20,19 @@ const given = process.env.SCHOLAY_AGENT_TOKEN;
 const outside = given === undefined;
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 
-/** The data folder, as the engine finds it (engine/engine.ts, defaultDataDir). */
-const dataDir = process.env.SCHOLAY_DATA_DIR || path.join(os.homedir(), "Library", "Application Support", "Scholay Workbench");
+/**
+ * The data folder, as the engine finds it. This file is copied as it is and imports nothing of Scholay's, so the
+ * rule of core/platform.ts (dataDirOf) is written out again here; tests/core/platform.test.ts holds the two together.
+ */
+function dataDirOf(system, home, env) {
+  const abs = (v) => (v && (system === "win32" ? /^[A-Za-z]:[\\/]|^\\\\/.test(v) : v.startsWith("/")) ? v : null);
+  const j = (...parts) => parts.join(system === "win32" ? "\\" : "/");
+  if (env.SCHOLAY_DATA_DIR) return env.SCHOLAY_DATA_DIR;
+  if (system === "darwin") return j(home, "Library", "Application Support", "Scholay Workbench");
+  if (system === "win32") return j(abs(env.APPDATA) ?? j(home, "AppData", "Roaming"), "Scholay Workbench");
+  return j(abs(env.XDG_DATA_HOME) ?? j(home, ".local", "share"), "scholay-workbench");
+}
+const dataDir = dataDirOf(process.platform === "darwin" || process.platform === "win32" ? process.platform : "linux", os.homedir(), process.env);
 const real = (p) => {
   try {
     return fs.realpathSync(p);

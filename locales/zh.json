@@ -672,7 +672,7 @@
   "Another installation is running: {tool}": "另一项安装正在进行：{tool}",
   "Homebrew is not installed; install {tool} yourself": "未安装 Homebrew；请自行安装 {tool}",
   "Scholay does not install {tool}; the command for it is shown": "Scholay 不负责安装 {tool}；已列出安装命令",
-  "Python 3.12 or 3.13 is needed first: brew install python@3.12": "需要先安装 Python 3.12 或 3.13：brew install python@3.12",
+  "Python 3.12 or 3.13 is needed first: {command}": "需要先安装 Python 3.12 或 3.13：{command}",
   "The installation did not bring {tool}": "安装结果中没有 {tool}",
   "Network": "网络",
   "Offline": "离线",
