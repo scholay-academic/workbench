@@ -1,0 +1,2 @@
+# The Windows sandbox helper is committed as built; its bytes are checked against a SHA-256.
+*.exe binary

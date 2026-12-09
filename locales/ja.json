@@ -1680,5 +1680,12 @@
   "This folder is not a project": "このフォルダーはプロジェクトではありません",
   "Scholay does not open or show {name}: it is a Finder alias, and opening it would open whatever it points at, which may be a program. If you mean to open it, open it yourself in the Finder.": "Scholay は {name} を開いたり表示したりしません。これは Finder のエイリアスで、開くと参照先が開かれ、それがプログラムである可能性があります。開くつもりなら、Finder でご自身で開いてください。",
   "Scholay does not open or show {name}: it is set to open in an application chosen for this one file, which may run it. If you mean to open it, open it yourself in the Finder.": "Scholay は {name} を開いたり表示したりしません。このファイルだけに選ばれたアプリケーションで開くよう設定されており、そのアプリケーションがファイルを実行する可能性があります。開くつもりなら、Finder でご自身で開いてください。",
-  "This Obsidian cannot open files": "この Obsidian ではファイルを開けません"
+  "This Obsidian cannot open files": "この Obsidian ではファイルを開けません",
+  "Builds need Scholay's sandbox helper, and it is not beside the engine: {path}": "ビルドには Scholay のサンドボックス補助プログラムが必要ですが、エンジンの隣にありません：{path}",
+  "Scholay's sandbox helper is not the one this engine was built with (SHA-256 {found}); nothing is built with it": "Scholay のサンドボックス補助プログラムが、このエンジンと一緒にビルドされたものではありません（SHA-256 {found}）。これでは何もビルドしません",
+  "Builds need Scholay's sandbox, and it refused to run here: {error}": "ビルドには Scholay のサンドボックスが必要ですが、ここでは実行を拒否しました：{error}",
+  "Builds need Scholay's sandbox, and it failed when tried: {error}": "ビルドには Scholay のサンドボックスが必要ですが、試しに実行したところ失敗しました：{error}",
+  "Scholay's sandbox did not hold on this machine, so nothing is built: {open}": "Scholay のサンドボックスはこのマシンで隔離を保てなかったため、何もビルドしません：{open}",
+  "Scholay's sandbox did not let a program write its staging folder here: {error}": "Scholay のサンドボックスは、ここでプログラムにステージングフォルダーへの書き込みを許せませんでした：{error}",
+  "Scholay's sandbox refused to run {program}: {reason}": "Scholay のサンドボックスは {program} の実行を拒否しました：{reason}"
 }

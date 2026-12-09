@@ -1680,5 +1680,12 @@
   "This folder is not a project": "此文件夹不是项目",
   "Scholay does not open or show {name}: it is a Finder alias, and opening it would open whatever it points at, which may be a program. If you mean to open it, open it yourself in the Finder.": "Scholay 不会打开或显示 {name}：它是一个访达替身，打开它会打开它所指向的东西，那可能是一个程序。如果你确实要打开它，请自己在访达中打开。",
   "Scholay does not open or show {name}: it is set to open in an application chosen for this one file, which may run it. If you mean to open it, open it yourself in the Finder.": "Scholay 不会打开或显示 {name}：它被设置为用专为这一个文件选定的应用程序打开，而该应用程序可能会运行它。如果你确实要打开它，请自己在访达中打开。",
-  "This Obsidian cannot open files": "此 Obsidian 无法打开文件"
+  "This Obsidian cannot open files": "此 Obsidian 无法打开文件",
+  "Builds need Scholay's sandbox helper, and it is not beside the engine: {path}": "构建需要 Scholay 的沙盒辅助程序，但它不在引擎旁边：{path}",
+  "Scholay's sandbox helper is not the one this engine was built with (SHA-256 {found}); nothing is built with it": "Scholay 的沙盒辅助程序不是与本引擎一同构建的那一个（SHA-256 {found}），不会用它构建任何东西",
+  "Builds need Scholay's sandbox, and it refused to run here: {error}": "构建需要 Scholay 的沙盒，但它在这里拒绝运行：{error}",
+  "Builds need Scholay's sandbox, and it failed when tried: {error}": "构建需要 Scholay 的沙盒，但试运行时失败：{error}",
+  "Scholay's sandbox did not hold on this machine, so nothing is built: {open}": "Scholay 的沙盒在这台机器上没有守住，因此不会构建任何东西：{open}",
+  "Scholay's sandbox did not let a program write its staging folder here: {error}": "Scholay 的沙盒在这里没能让程序写入它的暂存文件夹：{error}",
+  "Scholay's sandbox refused to run {program}: {reason}": "Scholay 的沙盒拒绝运行 {program}：{reason}"
 }

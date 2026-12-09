@@ -135,18 +135,62 @@ export const pythonNamesOf = (system: System) => ["python3.12", "python3.13", "p
 export const folderSyncOf = (system: System) => system !== "win32";
 
 /**
- * The sandbox builds and analyses run in on each system: macOS's `sandbox-exec`, Linux's bubblewrap.
- * Windows has none yet, so there nothing is built (a restricted token in a job object, an AppContainer
- * or a container would be needed; `docs/design/sandbox-backends.md`). On Linux the backend named here
- * may still be unusable on a given machine (bubblewrap missing, user namespaces blocked): the engine
- * tries it before the first build and says why it cannot.
+ * The sandbox builds and analyses run in on each system: macOS's `sandbox-exec`, Linux's bubblewrap, and on
+ * Windows an AppContainer with no network capability, started in a job object by Scholay's own helper,
+ * `scholay-sandbox.exe` (`packaging/windows-sandbox`; `docs/design/sandbox-backends.md`). The backend named
+ * here may still be unusable on a given machine (bubblewrap missing, user namespaces blocked, a Windows
+ * older than 1607, the helper altered): the engine tries it before the first build and says why it cannot.
  */
-export type SandboxBackend = "sandbox-exec" | "bubblewrap";
-export const sandboxOf = (system: System): SandboxBackend | null => (system === "darwin" ? "sandbox-exec" : system === "linux" ? "bubblewrap" : null);
+export type SandboxBackend = "sandbox-exec" | "bubblewrap" | "appcontainer";
+export const sandboxOf = (system: System): SandboxBackend | null => (system === "darwin" ? "sandbox-exec" : system === "linux" ? "bubblewrap" : system === "win32" ? "appcontainer" : null);
 
 /** The program a sandbox backend runs, by name, and how a person installs it where it may be missing. */
-export const sandboxProgramOf = (backend: SandboxBackend) => (backend === "sandbox-exec" ? "/usr/bin/sandbox-exec" : "bwrap");
+export const sandboxProgramOf = (backend: SandboxBackend) => (backend === "sandbox-exec" ? "/usr/bin/sandbox-exec" : backend === "bubblewrap" ? "bwrap" : "scholay-sandbox.exe");
 export const sandboxInstallOf = (backend: SandboxBackend) => (backend === "bubblewrap" ? "sudo apt install bubblewrap" : null);
+
+/**
+ * The SHA-256 of the Windows helper as `packaging/windows-sandbox/build.sh` makes it. The engine checks the
+ * file against it before each use and builds nothing with a helper that differs; CI builds the helper again
+ * from its source and compares.
+ */
+export const windowsSandboxSha256 = "43095d81277a9a4abc853857e62bfde372df7fc73715e83dc29b5acfceed62f9";
+
+/**
+ * The Windows helper's arguments for one program: the folders the program may write (granted to this run's
+ * container and taken back after), the tools' folders it must read (granted once to Scholay's capability
+ * where they are not readable already), the folders checked to be closed to it, each file of them (the
+ * project) or the folder alone (the person's own folder), and the job's limits. The engine closes the
+ * helper's standard input to stop the program.
+ */
+export function appContainerArgs(o: { write: string[]; read: string[]; deny: string[]; denyTop: string[]; memoryMb?: number; processes?: number }) {
+  const each = (flag: string, list: string[]) => [...new Set(list)].flatMap((p) => [flag, p]);
+  return [
+    "run",
+    ...each("--write", o.write),
+    ...each("--read", o.read),
+    ...each("--deny", o.deny),
+    ...each("--deny-top", o.denyTop),
+    "--memory",
+    String(o.memoryMb ?? 4096),
+    "--processes",
+    String(o.processes ?? 64),
+    "--stop-on-input",
+    "--",
+  ];
+}
+
+/** The reason the Windows helper gave for running nothing, from what it wrote to standard error; null where it ran the program. */
+export const appContainerRefusalIn = (said: string) => /^scholay-sandbox: refused: (.*)$/m.exec(said)?.[1]?.trim() ?? null;
+
+/** What the helper's self-test printed, one try per line: "<what> <target> allowed" or "<what> <target> refused <error>". */
+export function appContainerChecksOf(printed: string) {
+  const out: Array<{ what: string; target: string; allowed: boolean; error?: string }> = [];
+  for (const line of printed.split(/\r?\n/)) {
+    const m = /^(connect|read|list|write) (.+?) (allowed|refused(?: (\S+))?)$/.exec(line.trim());
+    if (m) out.push({ what: m[1], target: m[2], allowed: m[3] === "allowed", ...(m[4] ? { error: m[4] } : {}) });
+  }
+  return out;
+}
 
 /**
  * Why unprivileged user namespaces, which bubblewrap needs when it is not set-uid, are refused on a

@@ -14,6 +14,10 @@ Scholay Workbench is under the MIT licence (`LICENSE`). This file lists what it 
 
 Build time only: esbuild (MIT), TypeScript (Apache-2.0), tsx (MIT), the Obsidian API typings (MIT), the `ws` typings (MIT).
 
+## Built from this repository's own source
+
+`scholay-sandbox.exe`, the Windows sandbox's helper, is Scholay's own program (`packaging/windows-sandbox/scholay-sandbox.c`, MIT). It is compiled with MinGW-w64 (GCC 13.2, MinGW-w64 11.0.1, as Ubuntu 24.04 packages them) and linked statically with GCC's runtime library (GPL-3.0 with the GCC Runtime Library Exception, which lets a compiled program be distributed under its own licence) and MinGW-w64's start-up code (zlib-style and public-domain licences). It uses only Windows' own libraries besides. `packaging/windows-sandbox/build.sh` makes it byte for byte the same each time; CI builds it again and compares.
+
 ## Programs the engine starts
 
 They are installed by the person and run as separate processes, in the engine's sandbox where a build is concerned.

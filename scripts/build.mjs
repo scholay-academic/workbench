@@ -56,6 +56,10 @@ async function engineInto(out) {
   // What an assistant reads: Scholay's skills and the inherited domain guides.
   fs.rmSync(`${out}/resources`, { recursive: true, force: true });
   fs.cpSync("resources", `${out}/resources`, { recursive: true });
+  // The Windows sandbox's helper, as committed (its SHA-256 is checked by the engine before each use).
+  fs.rmSync(`${out}/windows-sandbox`, { recursive: true, force: true });
+  fs.mkdirSync(`${out}/windows-sandbox`, { recursive: true });
+  fs.copyFileSync("packaging/windows-sandbox/scholay-sandbox.exe", `${out}/windows-sandbox/scholay-sandbox.exe`);
   // The pinned lists of the two Python environments Scholay installs.
   fs.rmSync(`${out}/requirements`, { recursive: true, force: true });
   fs.cpSync("tools/requirements", `${out}/requirements`, { recursive: true });

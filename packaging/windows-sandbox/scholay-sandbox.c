@@ -1,0 +1,641 @@
+/*
+ * scholay-sandbox.exe: Scholay Workbench's build sandbox on Windows (MIT licence, as the rest of the
+ * repository; docs/design/sandbox-backends.md says why it is built this way).
+ *
+ *   scholay-sandbox run [--read DIR]... [--write DIR]... [--deny DIR]... [--deny-top DIR]...
+ *                       [--memory MB] [--processes N] [--stop-on-input] -- PROGRAM [ARG]...
+ *   scholay-sandbox check [--connect HOST:PORT]... [--read FILE]... [--list DIR]... [--write FILE]...
+ *   scholay-sandbox version
+ *
+ * `run` starts PROGRAM in an AppContainer of its own, made for this run and given no capability but
+ * one of Scholay's own (which grants no network and no device): it has no network, not even this
+ * machine's own servers, and it reads and writes only what the AppContainer's SID, that capability or
+ * ALL APPLICATION PACKAGES are granted. Before it starts:
+ *
+ *   --write DIR      (the staging folder) is granted to this run's AppContainer SID, read and write, and
+ *                    given a low integrity label, which an AppContainer needs to write; both are taken
+ *                    off again when the program ends.
+ *   --read DIR       (a tool's own folder) must be readable by Scholay's capability; where it is not, it is
+ *                    granted read and execute to that capability once, and the grant stays (it lets
+ *                    Scholay's containers read a program's files, nothing else).
+ *   --deny DIR       (the project) is checked, every folder and file in it, as this run's AppContainer
+ *                    would be checked: if any of it could be read or written, nothing is run.
+ *   --deny-top DIR   (the person's own folder) is checked by itself the same way.
+ *
+ * The program runs in a job object: every process it starts is in the job and cannot leave it; the
+ * job is limited in processes and memory, has no access to the clipboard, the desktop or other
+ * programs' windows, and every process in it is killed when the program ends, when the helper ends
+ * for any reason (the job is closed with it), or, with --stop-on-input, when the helper's standard
+ * input is closed (how the engine stops a build).
+ *
+ * The program's exit code is the helper's. When the helper itself cannot hold the sandbox it runs
+ * nothing, writes one line "scholay-sandbox: refused: <why>" to standard error and exits with 125.
+ *
+ * `check` is run inside the sandbox by the engine's self-test: it tries each thing and prints one line
+ * per try, "<what> <target> allowed" or "<what> <target> refused <error>".
+ */
+#define WIN32_LEAN_AND_MEAN
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
+#define _UNICODE
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <aclapi.h>
+#include <sddl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+
+#define VERSION "1"
+#define REFUSED 125
+#define MAX_PATHS 64
+#define LONG_PATH 32768
+
+/* The documented layout of SECURITY_CAPABILITIES and the two process attributes used, named here so the
+   helper builds with any Windows headers. */
+typedef struct {
+  PSID AppContainerSid;
+  PSID_AND_ATTRIBUTES Capabilities;
+  DWORD CapabilityCount;
+  DWORD Reserved;
+} Capabilities;
+#define ATTRIBUTE_HANDLE_LIST 0x00020002
+#define ATTRIBUTE_SECURITY_CAPABILITIES 0x00020009
+
+typedef struct {
+  ULONG Length;
+  HANDLE RootDirectory;
+  PVOID ObjectName;
+  ULONG Attributes;
+  PVOID SecurityDescriptor;
+  PVOID SecurityQualityOfService;
+} ObjectAttributes;
+
+typedef HRESULT(WINAPI *DeriveSidFn)(PCWSTR, PSID *);
+typedef HRESULT(WINAPI *CreateProfileFn)(PCWSTR, PCWSTR, PCWSTR, PSID_AND_ATTRIBUTES, DWORD, PSID *);
+typedef HRESULT(WINAPI *DeleteProfileFn)(PCWSTR);
+typedef BOOL(WINAPI *DeriveCapabilityFn)(LPCWSTR, PSID **, DWORD *, PSID **, DWORD *);
+typedef LONG(NTAPI *CreateLowBoxFn)(PHANDLE, HANDLE, ACCESS_MASK, ObjectAttributes *, PSID, ULONG, PSID_AND_ATTRIBUTES, ULONG, HANDLE *);
+
+/** The capability every build's AppContainer holds, and which the tools' folders are granted to. */
+static const wchar_t *toolsCapability = L"scholayBuildTools";
+
+/* What has to be undone however the helper ends. */
+static const wchar_t *granted[MAX_PATHS];
+static int grantedCount = 0;
+static PSID package = NULL;
+static wchar_t containerName[96];
+static int profileMade = 0;
+static DeleteProfileFn deleteProfile = NULL;
+static volatile LONG stopped = 0;
+
+/* ---- Output: UTF-8, whatever the console's code page. ---- */
+
+static void writeUtf8(HANDLE h, const wchar_t *text) {
+  int n = WideCharToMultiByte(CP_UTF8, 0, text, -1, NULL, 0, NULL, NULL);
+  if (n <= 1) return;
+  char *buf = (char *)malloc(n);
+  if (!buf) return;
+  WideCharToMultiByte(CP_UTF8, 0, text, -1, buf, n, NULL, NULL);
+  DWORD written;
+  WriteFile(h, buf, (DWORD)(n - 1), &written, NULL);
+  free(buf);
+}
+
+static void say(HANDLE h, const wchar_t *fmt, ...) {
+  wchar_t line[4096];
+  va_list ap;
+  va_start(ap, fmt);
+  _vsnwprintf(line, 4095, fmt, ap);
+  va_end(ap);
+  line[4095] = 0;
+  writeUtf8(h, line);
+}
+
+static void undo(void);
+
+/** Run nothing: say why on one line and end. */
+static void refuse(const wchar_t *fmt, ...) {
+  wchar_t why[3800];
+  va_list ap;
+  va_start(ap, fmt);
+  _vsnwprintf(why, 3799, fmt, ap);
+  va_end(ap);
+  why[3799] = 0;
+  undo();
+  say(GetStdHandle(STD_ERROR_HANDLE), L"scholay-sandbox: refused: %ls\n", why);
+  ExitProcess(REFUSED);
+}
+
+static wchar_t *sidText(PSID sid) {
+  static wchar_t text[256];
+  LPWSTR s = NULL;
+  if (ConvertSidToStringSidW(sid, &s)) {
+    wcsncpy(text, s, 255);
+    text[255] = 0;
+    LocalFree(s);
+  } else
+    wcscpy(text, L"?");
+  return text;
+}
+
+/* ---- Access lists ---- */
+
+/** Add (GRANT_ACCESS) or take off (REVOKE_ACCESS) the explicit entries of a SID on a folder, inherited by all in it. */
+static DWORD setEntry(const wchar_t *path, PSID sid, DWORD mask, ACCESS_MODE mode) {
+  PACL dacl = NULL, next = NULL;
+  PSECURITY_DESCRIPTOR sd = NULL;
+  DWORD r = GetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &dacl, NULL, &sd);
+  if (r != ERROR_SUCCESS) return r;
+  EXPLICIT_ACCESS_W ea;
+  ZeroMemory(&ea, sizeof ea);
+  ea.grfAccessPermissions = mask;
+  ea.grfAccessMode = mode;
+  ea.grfInheritance = mode == GRANT_ACCESS ? SUB_CONTAINERS_AND_OBJECTS_INHERIT : NO_INHERITANCE;
+  ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+  ea.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
+  ea.Trustee.ptstrName = (LPWSTR)sid;
+  r = SetEntriesInAclW(1, &ea, dacl, &next);
+  if (r == ERROR_SUCCESS) r = SetNamedSecurityInfoW((LPWSTR)path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, next, NULL);
+  if (next) LocalFree(next);
+  LocalFree(sd);
+  return r;
+}
+
+/** Set a folder's integrity label from SDDL ("S:(ML;OICI;NW;;;LW)"), or take an explicit label off (NULL). */
+static DWORD setLabel(const wchar_t *path, const wchar_t *sddl) {
+  if (!sddl) {
+    BYTE buf[sizeof(ACL) + 8];
+    PACL empty = (PACL)buf;
+    if (!InitializeAcl(empty, sizeof buf, ACL_REVISION)) return GetLastError();
+    return SetNamedSecurityInfoW((LPWSTR)path, SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, NULL, NULL, NULL, empty);
+  }
+  PSECURITY_DESCRIPTOR sd = NULL;
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &sd, NULL)) return GetLastError();
+  PACL sacl = NULL;
+  BOOL present = FALSE, defaulted = FALSE;
+  DWORD r = ERROR_INVALID_DATA;
+  if (GetSecurityDescriptorSacl(sd, &present, &sacl, &defaulted) && present)
+    r = SetNamedSecurityInfoW((LPWSTR)path, SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, NULL, NULL, NULL, sacl);
+  LocalFree(sd);
+  return r;
+}
+
+/**
+ * What a token would be granted on a file or folder, as the system checks it: MAXIMUM_ALLOWED against
+ * the object's owner, group, access list and integrity label. For an AppContainer token the system
+ * grants only what both the person's account and the container (its SID, its capabilities or ALL
+ * APPLICATION PACKAGES) are granted. Returns 0 where nothing is granted; *missing is set where the path
+ * is not there.
+ */
+static DWORD grantedTo(HANDLE token, const wchar_t *path, int *missing) {
+  *missing = 0;
+  PSECURITY_DESCRIPTOR sd = NULL;
+  DWORD r = GetNamedSecurityInfoW(path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION, NULL, NULL, NULL, NULL, &sd);
+  if (r == ERROR_FILE_NOT_FOUND || r == ERROR_PATH_NOT_FOUND) {
+    *missing = 1;
+    return 0;
+  }
+  if (r != ERROR_SUCCESS) refuse(L"the access list of %ls could not be read (error %lu)", path, r);
+  GENERIC_MAPPING mapping = {FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
+  BYTE privileges[1024];
+  DWORD privilegesSize = sizeof privileges;
+  DWORD access = 0;
+  BOOL status = FALSE;
+  if (!AccessCheck(sd, token, MAXIMUM_ALLOWED, &mapping, (PPRIVILEGE_SET)privileges, &privilegesSize, &access, &status)) {
+    DWORD e = GetLastError();
+    LocalFree(sd);
+    refuse(L"the access of the sandbox to %ls could not be checked (error %lu)", path, e);
+  }
+  LocalFree(sd);
+  return status ? access : 0;
+}
+
+static const DWORD readBits = FILE_READ_DATA | FILE_EXECUTE;
+
+static unsigned long long denyChecked = 0;
+
+/** Every folder and file under a denied folder, checked: refuse if the sandbox could read or write any of it. */
+static void checkDenied(HANDLE token, wchar_t *path, size_t len, int recurse) {
+  int missing = 0;
+  DWORD access = grantedTo(token, path, &missing);
+  if (missing) return;
+  denyChecked++;
+  if (access & (FILE_READ_DATA | FILE_WRITE_DATA | FILE_APPEND_DATA))
+    refuse(L"%ls would be open to the sandbox (access 0x%lx); it must be neither readable nor writable", path, access);
+  if (!recurse) return;
+  DWORD attributes = GetFileAttributesW(path);
+  if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return;
+  if (len + 3 >= LONG_PATH) return;
+  wcscpy(path + len, L"\\*");
+  WIN32_FIND_DATAW found;
+  HANDLE h = FindFirstFileExW(path, FindExInfoBasic, &found, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
+  path[len] = 0;
+  if (h == INVALID_HANDLE_VALUE) return;
+  do {
+    if (!wcscmp(found.cFileName, L".") || !wcscmp(found.cFileName, L"..")) continue;
+    size_t n = wcslen(found.cFileName);
+    if (len + 1 + n + 3 >= LONG_PATH) continue;
+    path[len] = L'\\';
+    wcscpy(path + len + 1, found.cFileName);
+    checkDenied(token, path, len + 1 + n, 1);
+    path[len] = 0;
+  } while (FindNextFileW(h, &found));
+  FindClose(h);
+}
+
+/** Take off what this run granted: its container's entries and the low label on each writable folder, and its profile if one was made. */
+static void undo(void) {
+  for (int i = 0; i < grantedCount; i++) {
+    if (package) setEntry(granted[i], package, 0, REVOKE_ACCESS);
+    setLabel(granted[i], NULL);
+  }
+  grantedCount = 0;
+  if (profileMade && deleteProfile) deleteProfile(containerName);
+  profileMade = 0;
+}
+
+/* ---- The command line a program is given: each argument quoted as the C runtime reads it back. ---- */
+
+static size_t quoted(wchar_t *out, const wchar_t *arg) {
+  size_t n = 0;
+  if (*arg && !wcspbrk(arg, L" \t\n\v\"")) {
+    size_t l = wcslen(arg);
+    if (out) memcpy(out, arg, l * sizeof(wchar_t));
+    return l;
+  }
+#define PUT(c)            \
+  do {                    \
+    if (out) out[n] = (c); \
+    n++;                  \
+  } while (0)
+  PUT(L'"');
+  for (const wchar_t *p = arg;; p++) {
+    size_t slashes = 0;
+    while (*p == L'\\') {
+      p++;
+      slashes++;
+    }
+    if (!*p) {
+      for (size_t i = 0; i < slashes * 2; i++) PUT(L'\\');
+      break;
+    }
+    if (*p == L'"') {
+      for (size_t i = 0; i < slashes * 2 + 1; i++) PUT(L'\\');
+      PUT(L'"');
+    } else {
+      for (size_t i = 0; i < slashes; i++) PUT(L'\\');
+      PUT(*p);
+    }
+  }
+  PUT(L'"');
+#undef PUT
+  return n;
+}
+
+static wchar_t *commandLine(int argc, wchar_t **argv) {
+  size_t size = 1;
+  for (int i = 0; i < argc; i++) size += quoted(NULL, argv[i]) + 1;
+  wchar_t *line = (wchar_t *)calloc(size, sizeof(wchar_t));
+  if (!line) refuse(L"out of memory");
+  size_t n = 0;
+  for (int i = 0; i < argc; i++) {
+    if (i) line[n++] = L' ';
+    n += quoted(line + n, argv[i]);
+  }
+  line[n] = 0;
+  return line;
+}
+
+/* ---- check: tried inside the sandbox ---- */
+
+static void tryConnect(const wchar_t *target) {
+  char narrow[512];
+  WideCharToMultiByte(CP_UTF8, 0, target, -1, narrow, sizeof narrow, NULL, NULL);
+  char *colon = strrchr(narrow, ':');
+  HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+  if (!colon) {
+    say(out, L"connect %ls refused bad-target\n", target);
+    return;
+  }
+  *colon = 0;
+  struct addrinfo hints, *ai = NULL;
+  ZeroMemory(&hints, sizeof hints);
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  int r = getaddrinfo(narrow, colon + 1, &hints, &ai);
+  if (r || !ai) {
+    say(out, L"connect %ls refused resolve-%d\n", target, r);
+    return;
+  }
+  SOCKET s = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+  if (s == INVALID_SOCKET) {
+    say(out, L"connect %ls refused socket-%d\n", target, WSAGetLastError());
+    freeaddrinfo(ai);
+    return;
+  }
+  u_long nonblocking = 1;
+  ioctlsocket(s, FIONBIO, &nonblocking);
+  int c = connect(s, ai->ai_addr, (int)ai->ai_addrlen);
+  int e = c == 0 ? 0 : WSAGetLastError();
+  if (c != 0 && e == WSAEWOULDBLOCK) {
+    fd_set w, x;
+    FD_ZERO(&w);
+    FD_ZERO(&x);
+    FD_SET(s, &w);
+    FD_SET(s, &x);
+    struct timeval tv = {5, 0};
+    int n = select(0, NULL, &w, &x, &tv);
+    if (n == 0)
+      e = WSAETIMEDOUT;
+    else {
+      int err = 0, len = sizeof err;
+      getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&err, &len);
+      e = FD_ISSET(s, &w) && !err ? 0 : (err ? err : WSAECONNREFUSED);
+    }
+  }
+  if (e == 0)
+    say(out, L"connect %ls allowed\n", target);
+  else
+    say(out, L"connect %ls refused %d\n", target, e);
+  closesocket(s);
+  freeaddrinfo(ai);
+}
+
+static void tryFile(const wchar_t *what, const wchar_t *target) {
+  HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+  if (!wcscmp(what, L"list")) {
+    wchar_t pattern[LONG_PATH];
+    _snwprintf(pattern, LONG_PATH - 1, L"%ls\\*", target);
+    pattern[LONG_PATH - 1] = 0;
+    WIN32_FIND_DATAW found;
+    HANDLE h = FindFirstFileW(pattern, &found);
+    if (h == INVALID_HANDLE_VALUE)
+      say(out, L"list %ls refused %lu\n", target, GetLastError());
+    else {
+      FindClose(h);
+      say(out, L"list %ls allowed\n", target);
+    }
+    return;
+  }
+  int write = !wcscmp(what, L"write");
+  HANDLE h = CreateFileW(target, write ? GENERIC_WRITE : GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, write ? CREATE_NEW : OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | (write ? FILE_FLAG_DELETE_ON_CLOSE : 0), NULL);
+  if (h == INVALID_HANDLE_VALUE)
+    say(out, L"%ls %ls refused %lu\n", what, target, GetLastError());
+  else {
+    CloseHandle(h);
+    say(out, L"%ls %ls allowed\n", what, target);
+  }
+}
+
+static int check(int argc, wchar_t **argv) {
+  WSADATA wsa;
+  WSAStartup(MAKEWORD(2, 2), &wsa);
+  for (int i = 0; i + 1 < argc; i += 2) {
+    if (!wcscmp(argv[i], L"--connect"))
+      tryConnect(argv[i + 1]);
+    else if (!wcscmp(argv[i], L"--read"))
+      tryFile(L"read", argv[i + 1]);
+    else if (!wcscmp(argv[i], L"--list"))
+      tryFile(L"list", argv[i + 1]);
+    else if (!wcscmp(argv[i], L"--write"))
+      tryFile(L"write", argv[i + 1]);
+  }
+  WSACleanup();
+  return 0;
+}
+
+/* ---- run ---- */
+
+static DWORD WINAPI watchInput(LPVOID job) {
+  char buf[256];
+  DWORD n = 0;
+  HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+  while (ReadFile(in, buf, sizeof buf, &n, NULL) && n) {
+  }
+  InterlockedExchange(&stopped, 1);
+  TerminateJobObject((HANDLE)job, 1);
+  return 0;
+}
+
+static HANDLE inheritable(HANDLE h) {
+  HANDLE copy = NULL;
+  if (h && h != INVALID_HANDLE_VALUE && DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &copy, 0, TRUE, DUPLICATE_SAME_ACCESS)) return copy;
+  SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
+  copy = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
+  if (copy == INVALID_HANDLE_VALUE) refuse(L"the null device could not be opened (error %lu)", GetLastError());
+  return copy;
+}
+
+static FARPROC api(const wchar_t *dll, const char *name) {
+  HMODULE m = LoadLibraryExW(dll, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  return m ? GetProcAddress(m, name) : NULL;
+}
+
+static int run(int argc, wchar_t **argv) {
+  const wchar_t *reads[MAX_PATHS], *writes[MAX_PATHS], *denies[MAX_PATHS], *tops[MAX_PATHS];
+  int nr = 0, nw = 0, nd = 0, nt = 0;
+  unsigned long long memoryMb = 4096;
+  DWORD processes = 64;
+  int stopOnInput = 0;
+  int i = 0;
+  for (; i < argc; i++) {
+    const wchar_t *a = argv[i];
+    if (!wcscmp(a, L"--")) {
+      i++;
+      break;
+    }
+    if (!wcscmp(a, L"--stop-on-input")) {
+      stopOnInput = 1;
+      continue;
+    }
+    if (i + 1 >= argc) refuse(L"%ls needs a value", a);
+    const wchar_t *v = argv[++i];
+    if (!wcscmp(a, L"--read") && nr < MAX_PATHS)
+      reads[nr++] = v;
+    else if (!wcscmp(a, L"--write") && nw < MAX_PATHS)
+      writes[nw++] = v;
+    else if (!wcscmp(a, L"--deny") && nd < MAX_PATHS)
+      denies[nd++] = v;
+    else if (!wcscmp(a, L"--deny-top") && nt < MAX_PATHS)
+      tops[nt++] = v;
+    else if (!wcscmp(a, L"--memory"))
+      memoryMb = wcstoull(v, NULL, 10);
+    else if (!wcscmp(a, L"--processes"))
+      processes = (DWORD)wcstoul(v, NULL, 10);
+    else
+      refuse(L"unknown option %ls", a);
+  }
+  if (i >= argc) refuse(L"no program to run");
+  const wchar_t *program = argv[i];
+  size_t pl = wcslen(program);
+  if (pl > 4 && (!_wcsicmp(program + pl - 4, L".cmd") || !_wcsicmp(program + pl - 4, L".bat")))
+    refuse(L"%ls is a batch file, which needs cmd.exe to read it; give the program itself", program);
+  if (memoryMb < 64 || processes < 1) refuse(L"the limits given are too small");
+
+  DeriveSidFn deriveSid = (DeriveSidFn)api(L"userenv.dll", "DeriveAppContainerSidFromAppContainerName");
+  CreateProfileFn createProfile = (CreateProfileFn)api(L"userenv.dll", "CreateAppContainerProfile");
+  deleteProfile = (DeleteProfileFn)api(L"userenv.dll", "DeleteAppContainerProfile");
+  DeriveCapabilityFn deriveCapability = (DeriveCapabilityFn)api(L"kernelbase.dll", "DeriveCapabilitySidsFromName");
+  CreateLowBoxFn createLowBox = (CreateLowBoxFn)api(L"ntdll.dll", "NtCreateLowBoxToken");
+  if (!deriveSid || !deriveCapability || !createLowBox)
+    refuse(L"this Windows has no AppContainers with named capabilities (Windows 10, version 1607, or later is needed)");
+
+  // A container of this run's own: what one build is granted, no other build's program holds.
+  LARGE_INTEGER tick;
+  QueryPerformanceCounter(&tick);
+  _snwprintf(containerName, 95, L"scholay.build.%lu.%llx", GetCurrentProcessId(), (unsigned long long)tick.QuadPart);
+  containerName[95] = 0;
+  if (FAILED(deriveSid(containerName, &package))) refuse(L"the sandbox's container SID could not be made");
+  PSID *groupSids = NULL, *capabilitySids = NULL;
+  DWORD groupCount = 0, capabilityCount = 0;
+  if (!deriveCapability(toolsCapability, &groupSids, &groupCount, &capabilitySids, &capabilityCount) || capabilityCount < 1)
+    refuse(L"the sandbox's capability SID could not be made (error %lu)", GetLastError());
+  SID_AND_ATTRIBUTES capability = {capabilitySids[0], SE_GROUP_ENABLED};
+
+  // The token the program will have, made only to check access with before anything runs.
+  HANDLE self = NULL, lowbox = NULL, checker = NULL;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &self)) refuse(L"the helper's own token could not be read (error %lu)", GetLastError());
+  ObjectAttributes oa;
+  ZeroMemory(&oa, sizeof oa);
+  oa.Length = sizeof oa;
+  LONG status = createLowBox(&lowbox, self, TOKEN_ALL_ACCESS, &oa, package, 1, &capability, 0, NULL);
+  if (status < 0) refuse(L"an AppContainer token could not be made (status 0x%lx)", (unsigned long)status);
+  if (!DuplicateTokenEx(lowbox, TOKEN_QUERY | TOKEN_IMPERSONATE, NULL, SecurityIdentification, TokenImpersonation, &checker))
+    refuse(L"the AppContainer token could not be prepared for checking (error %lu)", GetLastError());
+
+  int missing = 0;
+  // Staging: read and write for this run's container, with the low label an AppContainer needs to write.
+  for (int k = 0; k < nw; k++) {
+    DWORD r = setEntry(writes[k], package, FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE | FILE_DELETE_CHILD, GRANT_ACCESS);
+    if (r != ERROR_SUCCESS) refuse(L"%ls could not be opened to the sandbox (error %lu)", writes[k], r);
+    granted[grantedCount++] = writes[k];
+    r = setLabel(writes[k], L"S:(ML;OICI;NW;;;LW)");
+    if (r != ERROR_SUCCESS) refuse(L"%ls could not be given a low integrity label (error %lu)", writes[k], r);
+    DWORD access = grantedTo(checker, writes[k], &missing);
+    if ((access & (FILE_READ_DATA | FILE_WRITE_DATA)) != (FILE_READ_DATA | FILE_WRITE_DATA))
+      refuse(L"%ls is still not writable in the sandbox (access 0x%lx)", writes[k], access);
+  }
+  // The tools' folders: readable through Scholay's capability; granted once where they are not.
+  for (int k = 0; k < nr; k++) {
+    DWORD access = grantedTo(checker, reads[k], &missing);
+    if (missing) continue;
+    if ((access & readBits) == readBits) continue;
+    DWORD r = setEntry(reads[k], capabilitySids[0], FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, GRANT_ACCESS);
+    access = grantedTo(checker, reads[k], &missing);
+    if (r != ERROR_SUCCESS || (access & readBits) != readBits)
+      refuse(L"%ls cannot be read in the sandbox, and this account may not grant it (error %lu). An administrator can grant it once with: icacls \"%ls\" /grant *%ls:(OI)(CI)RX", reads[k], r, reads[k], sidText(capabilitySids[0]));
+  }
+  // The project and the person's own folder: nothing of them open to the sandbox, checked after every grant.
+  wchar_t *walk = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
+  if (!walk) refuse(L"out of memory");
+  for (int k = 0; k < nt; k++) {
+    wcsncpy(walk, tops[k], LONG_PATH - 1);
+    walk[LONG_PATH - 1] = 0;
+    checkDenied(checker, walk, wcslen(walk), 0);
+  }
+  for (int k = 0; k < nd; k++) {
+    wcsncpy(walk, denies[k], LONG_PATH - 1);
+    walk[LONG_PATH - 1] = 0;
+    size_t len = wcslen(walk);
+    while (len > 3 && (walk[len - 1] == L'\\' || walk[len - 1] == L'/')) walk[--len] = 0;
+    checkDenied(checker, walk, len, 1);
+  }
+  free(walk);
+
+  // The job every process of the program is in.
+  HANDLE job = CreateJobObjectW(NULL, NULL);
+  if (!job) refuse(L"a job object could not be made (error %lu)", GetLastError());
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
+  ZeroMemory(&limits, sizeof limits);
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+  limits.BasicLimitInformation.ActiveProcessLimit = processes;
+  limits.JobMemoryLimit = (SIZE_T)(memoryMb << 20);
+  if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits)) refuse(L"the job's limits could not be set (error %lu)", GetLastError());
+  JOBOBJECT_BASIC_UI_RESTRICTIONS ui = {JOB_OBJECT_UILIMIT_DESKTOP | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS | JOB_OBJECT_UILIMIT_EXITWINDOWS | JOB_OBJECT_UILIMIT_GLOBALATOMS | JOB_OBJECT_UILIMIT_HANDLES | JOB_OBJECT_UILIMIT_READCLIPBOARD | JOB_OBJECT_UILIMIT_WRITECLIPBOARD | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS};
+  if (!SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof ui)) refuse(L"the job's interface limits could not be set (error %lu)", GetLastError());
+
+  // Standard input is the null device; output and errors go where the helper's go. No other handle is inherited.
+  HANDLE handles[3] = {inheritable(NULL), inheritable(GetStdHandle(STD_OUTPUT_HANDLE)), inheritable(GetStdHandle(STD_ERROR_HANDLE))};
+  SIZE_T size = 0;
+  InitializeProcThreadAttributeList(NULL, 2, 0, &size);
+  LPPROC_THREAD_ATTRIBUTE_LIST attributes = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, size);
+  if (!attributes || !InitializeProcThreadAttributeList(attributes, 2, 0, &size)) refuse(L"the process attributes could not be made (error %lu)", GetLastError());
+  Capabilities capabilities = {package, &capability, 1, 0};
+  if (!UpdateProcThreadAttribute(attributes, 0, ATTRIBUTE_SECURITY_CAPABILITIES, &capabilities, sizeof capabilities, NULL, NULL) ||
+      !UpdateProcThreadAttribute(attributes, 0, ATTRIBUTE_HANDLE_LIST, handles, sizeof handles, NULL, NULL))
+    refuse(L"the process attributes could not be set (error %lu)", GetLastError());
+  STARTUPINFOEXW si;
+  ZeroMemory(&si, sizeof si);
+  si.StartupInfo.cb = sizeof si;
+  si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  si.StartupInfo.hStdInput = handles[0];
+  si.StartupInfo.hStdOutput = handles[1];
+  si.StartupInfo.hStdError = handles[2];
+  si.lpAttributeList = attributes;
+  wchar_t *line = commandLine(argc - i, argv + i);
+  PROCESS_INFORMATION pi;
+  ZeroMemory(&pi, sizeof pi);
+  DWORD flags = CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT;
+  BOOL started = CreateProcessW(program, line, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi);
+  DWORD startError = started ? 0 : GetLastError();
+  if (!started && createProfile && startError != ERROR_FILE_NOT_FOUND && startError != ERROR_PATH_NOT_FOUND) {
+    // Some Windows versions want the container registered as a profile first: register it for this run only.
+    PSID registered = NULL;
+    if (SUCCEEDED(createProfile(containerName, containerName, L"Scholay build", &capability, 1, &registered))) {
+      profileMade = 1;
+      FreeSid(registered);
+      started = CreateProcessW(program, line, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi);
+      if (!started) startError = GetLastError();
+    }
+  }
+  if (!started) refuse(L"%ls could not be started in the sandbox (error %lu)", program, startError);
+  if (!AssignProcessToJobObject(job, pi.hProcess)) {
+    DWORD e = GetLastError();
+    TerminateProcess(pi.hProcess, 1);
+    refuse(L"the program could not be put in its job (error %lu)", e);
+  }
+  if (stopOnInput) {
+    HANDLE watcher = CreateThread(NULL, 0, watchInput, job, 0, NULL);
+    if (!watcher) {
+      TerminateJobObject(job, 1);
+      refuse(L"the stop could not be watched for (error %lu)", GetLastError());
+    }
+    CloseHandle(watcher);
+  }
+  ResumeThread(pi.hThread);
+  WaitForSingleObject(pi.hProcess, INFINITE);
+  DWORD code = 1;
+  GetExitCodeProcess(pi.hProcess, &code);
+  // Every process the program left running ends with it, before its folder is closed again.
+  TerminateJobObject(job, 1);
+  for (int k = 0; k < 200; k++) {
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting;
+    if (!QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &accounting, sizeof accounting, NULL) || accounting.ActiveProcesses == 0) break;
+    Sleep(25);
+  }
+  undo();
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  CloseHandle(job);
+  if (stopped && code == 0) code = 1;
+  return (int)code;
+}
+
+int wmain(int argc, wchar_t **argv) {
+  SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+  if (argc >= 2 && !wcscmp(argv[1], L"run")) return run(argc - 2, argv + 2);
+  if (argc >= 2 && !wcscmp(argv[1], L"check")) return check(argc - 2, argv + 2);
+  if (argc >= 2 && !wcscmp(argv[1], L"version")) {
+    say(GetStdHandle(STD_OUTPUT_HANDLE), L"scholay-sandbox %hs\n", VERSION);
+    return 0;
+  }
+  say(GetStdHandle(STD_ERROR_HANDLE), L"usage: scholay-sandbox run [options] -- program [args] | check [tries] | version\n");
+  return 2;
+}
