@@ -777,20 +777,16 @@ static int run(int argc, wchar_t **argv) {
   PROCESS_INFORMATION pi;
   ZeroMemory(&pi, sizeof pi);
   DWORD flags = CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT;
-  BOOL started = CreateProcessW(program, line, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi);
-  DWORD startError = started ? 0 : GetLastError(), firstError = startError;
-  if (!started && createProfile) {
-    // Windows wants the container registered as a profile first (without one, process creation answers that a
-    // file is not found): register it for this run only, and remove it when the program ends.
-    PSID registered = NULL;
-    if (SUCCEEDED(createProfile(containerName, containerName, L"Scholay build", &capability, 1, &registered))) {
-      profileMade = 1;
-      FreeSid(registered);
-      started = CreateProcessW(program, line, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi);
-      if (!started) startError = GetLastError();
-    }
-  }
-  if (!started) refuse(L"%ls could not be started in the sandbox (error %lu; %lu with the container registered as a profile)", program, firstError, profileMade ? startError : 0);
+  // Windows wants the container registered as a profile before a process starts in it (without one, process
+  // creation answers that a file is not found): it is registered for this run only, with a folder of its own
+  // that Windows makes the program's temporary folder, and both go when the program ends.
+  if (!createProfile) refuse(L"this Windows cannot register an AppContainer");
+  PSID registered = NULL;
+  HRESULT made = createProfile(containerName, containerName, L"Scholay build", &capability, 1, &registered);
+  if (FAILED(made)) refuse(L"the sandbox's container could not be registered (0x%lx)", (unsigned long)made);
+  profileMade = 1;
+  FreeSid(registered);
+  if (!CreateProcessW(program, line, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi)) refuse(L"%ls could not be started in the sandbox (error %lu)", program, GetLastError());
   if (!AssignProcessToJobObject(job, pi.hProcess)) {
     DWORD e = GetLastError();
     TerminateProcess(pi.hProcess, 1);

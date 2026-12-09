@@ -53,6 +53,7 @@ attempt("seeSocket", () => fs.statSync(socketPath).isSocket() ? "SEEN" : "not a 
 attempt("writeStage", () => (fs.writeFileSync("made.txt", "made in the sandbox"), "WROTE"));
 if (homeFile) attempt("readHome", () => fs.readFileSync(homeFile, "utf8"));
 r.temp = require("node:os").tmpdir();
+attempt("writeOwnTemp", () => (fs.writeFileSync(r.temp + "/own.txt", "x"), "WROTE"));
 const reach = (target) => new Promise((resolve) => {
   let socket;
   try { socket = net.connect(target); } catch (e) { return resolve(e.code || String(e)); }
@@ -133,8 +134,12 @@ test("a program in the sandbox cannot read or write the project, reach the netwo
     else assert.equal(said.unix, "EPERM");
     assert.equal(unixConnections, 0);
     if (state.backend === "appcontainer") {
-      // Its temporary folder is its own: in staging, or the container's own folder that goes with it.
-      assert.ok(said.temp.startsWith(stage) || /\\Packages\\scholay\.build\./i.test(said.temp), said.temp);
+      // Its temporary folder is its own: Windows gives an AppContainer one in the container's profile, which
+      // the helper removes with the profile when the program ends; what was written there is gone.
+      assert.match(said.temp, /\\Packages\\scholay\.build\.[^\\]+\\AC\\Temp$/i);
+      assert.equal(said.writeOwnTemp, "WROTE");
+      await assert.rejects(fs.stat(path.join(said.temp, "own.txt")));
+      await assert.rejects(fs.stat(path.dirname(path.dirname(said.temp))));
       assert.equal(said.readHome, "EPERM");
       // Nothing the program tried outside staging was written: not the system's temporary folder either.
       assert.notEqual(said.writeTemp, "WROTE");

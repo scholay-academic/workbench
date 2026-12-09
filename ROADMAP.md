@@ -17,7 +17,7 @@ Working today, on macOS, as an engine and an Obsidian plugin built from source:
 - **Assistant.** Any agent that speaks the Agent Client Protocol, started by the engine and given Scholay's tools; or an agent the person runs themself (Claude Code), in a session they open. Every capability is one entry of the operation catalogue (about two hundred), reached the same way by the plugin and by an agent.
 - **Languages.** The interface in English, Chinese and Japanese.
 
-Known limits: on Windows, builds are checked with TeX Live and Pandoc only (MiKTeX and LibreOffice not yet in the sandbox); installed from source or a local release build, with no published release yet; the thesis Word export follows one template family; the paper template's fonts are macOS's.
+Known limits: on Windows, builds are checked with TeX Live (in `C:\texlive`), Pandoc and Python only, on GitHub's runner (MiKTeX and LibreOffice not yet in the sandbox; a person's own machine not yet); installed from source or a local release build, with no published release yet; the thesis Word export follows one template family; the paper template's fonts are macOS's.
 
 ## The lines
 
