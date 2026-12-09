@@ -5,7 +5,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Engine } from "../../packages/engine/engine.ts";
-import { lockPath, readLock, startServer } from "../../packages/engine/doors/rpc/server.ts";
+import { liveLock, lockPath, readLock, startServer } from "../../packages/engine/doors/rpc/server.ts";
+import net from "node:net";
 import { EngineClient } from "../../packages/protocol/client.ts";
 
 async function served() {
@@ -89,6 +90,31 @@ test("a second engine for the same data folder is refused while the first runs",
     await assert.rejects(startServer(s.engine, { dataDir: s.dataDir }), /already runs/);
   } finally {
     await s.close();
+  }
+});
+
+test("a lock whose door refuses was left by an engine that is gone, even when its process number is in use again", async () => {
+  // An engine ended by the system leaves its lock; Windows soon gives its number to another process (here this one).
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-rpc-stale-"));
+  const dataDir = path.join(root, "data");
+  const engine = await Engine.open({ dataDir });
+  const port = await new Promise<number>((resolve) => {
+    const probe = net.createServer().listen(0, "127.0.0.1", () => {
+      const p = (probe.address() as net.AddressInfo).port;
+      probe.close(() => resolve(p));
+    });
+  });
+  await fs.writeFile(lockPath(dataDir), JSON.stringify({ pid: process.pid, port, token: "left-behind", version: "0", protocol: "0", startedAt: 0 }));
+  assert.equal(readLock(dataDir)?.token, "left-behind", "the process it names is alive");
+  assert.equal(await liveLock(dataDir), null, "but its door refuses");
+  const server = await startServer(engine, { dataDir });
+  try {
+    const lock = await liveLock(dataDir);
+    assert.ok(lock && lock.token === server.token && lock.port === server.port, "the new engine's lock took its place");
+  } finally {
+    await server.close();
+    engine.close();
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

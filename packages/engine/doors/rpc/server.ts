@@ -33,6 +33,34 @@ export function readLock(dataDir: string): EngineLock | null {
   }
 }
 
+/**
+ * Whether a door takes a connection on the loopback. A refusal is final; anything else (a timeout, another error)
+ * counts as an answer, so a slow engine is never taken for a gone one.
+ */
+function doorAnswers(port: number, waitMs = 2000) {
+  return new Promise<boolean>((resolve) => {
+    const socket = net.connect({ port, host: "127.0.0.1" });
+    const done = (answers: boolean) => {
+      socket.destroy();
+      resolve(answers);
+    };
+    socket.setTimeout(waitMs, () => done(true));
+    socket.once("connect", () => done(true));
+    socket.once("error", (e: NodeJS.ErrnoException) => done(e.code !== "ECONNREFUSED"));
+  });
+}
+
+/**
+ * The lock of an engine that runs for this data folder: its process alive and its door taking connections. An
+ * engine writes its lock only once its door listens, so a lock whose door refuses was left by an engine that is gone
+ * (one ended by the system removes nothing; on Windows any signal ends it so) and whose process number another
+ * process now has: Windows gives numbers out again soon. Such a lock does not keep a new engine from starting.
+ */
+export async function liveLock(dataDir: string): Promise<EngineLock | null> {
+  const lock = readLock(dataDir);
+  return lock && (await doorAnswers(lock.port)) ? lock : null;
+}
+
 /** How a message reaches one client: a line on door 1's socket, or a frame on the served door's WebSocket. */
 export type Link = { send(m: RpcMessage): void; close(): void };
 
@@ -157,7 +185,7 @@ export type ServerOptions = {
  * for is sent back as a request to the client that made the call.
  */
 export async function startServer(engine: Engine, options: ServerOptions) {
-  if (readLock(options.dataDir)) throw new Error("An engine already runs for this data folder");
+  if (await liveLock(options.dataDir)) throw new Error("An engine already runs for this data folder");
   const token = randomBytes(32).toString("hex");
   const connections = new Set<Connection>();
   let running = 0;

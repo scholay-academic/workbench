@@ -7,14 +7,14 @@
  * served door (HTTP and WebSocket on 127.0.0.1, token in serve.json); the engine then stays until stopped.
  */
 import { Engine, defaultDataDir } from "./engine.ts";
-import { readLock, startServer } from "./doors/rpc/server.ts";
+import { liveLock, startServer } from "./doors/rpc/server.ts";
 import { parseEngineArgs } from "./args.ts";
 
 async function main() {
   const args = parseEngineArgs(process.argv.slice(2));
   const dataDir = args.dataDir ?? defaultDataDir();
   const serve = args.serve;
-  const running = readLock(dataDir);
+  const running = await liveLock(dataDir);
   if (running) {
     console.log(JSON.stringify({ state: "running", port: running.port, pid: running.pid, ...(serve ? { served: "not opened" } : {}) }));
     if (serve) {
