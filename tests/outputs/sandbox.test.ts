@@ -346,7 +346,7 @@ test("a program stopped in the sandbox ends with every process it started", { sk
     const running = runSandboxed(process.execPath, [...nodeFlags, "spawner.cjs", "wait"], { cwd: stage, stage, deny: [], log, limitMs: 60_000, signal: stop.signal });
     // Stopped once the child is beating.
     for (let i = 0; i < 100 && !(await fs.stat(path.join(stage, "beat.txt")).catch(() => null)); i++) await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.ok(await fs.stat(path.join(stage, "beat.txt")), await fs.readFile(log, "utf8"));
+    assert.ok(await fs.stat(path.join(stage, "beat.txt")).catch(() => null), await fs.readFile(log, "utf8"));
     stop.abort();
     const r = await running;
     assert.equal(r.stopped, true);
