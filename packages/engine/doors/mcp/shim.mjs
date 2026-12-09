@@ -73,7 +73,6 @@ const noEngine = "Scholay's engine is not running. Ask the person to open Obsidi
 
 let engine = null; // { key, call, socket }
 let nextId = 1;
-const waiting = new Map();
 let idle = null;
 
 function connect(t) {
@@ -81,6 +80,9 @@ function connect(t) {
   if (engine && engine.key === key) return engine.ready;
   engine?.socket.destroy();
   const socket = net.connect({ port: t.port, host: "127.0.0.1" });
+  // Each connection answers its own calls: a connection let go of when the session changed may close after the
+  // next one has sent its first call (on Windows it often does), and must not take that call with it.
+  const waiting = new Map();
   const mine = { key, socket, ready: null };
   engine = mine;
   mine.ready = new Promise((resolve, reject) => {

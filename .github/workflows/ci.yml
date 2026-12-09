@@ -15,8 +15,6 @@ jobs:
     name: Type check, i18n check and tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    # Windows is run to see where it stands; it does not pass yet (roadmap A3), so it does not fail the run.
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -43,14 +41,8 @@ jobs:
       - if: runner.os == 'Windows'
         run: choco install poppler pandoc -y --no-progress
       - run: npm ci
-      - if: runner.os != 'Windows'
-        run: npm run check
-      # On Windows a test that hangs is cut off, so the run ends with a full list of what fails.
-      - if: runner.os == 'Windows'
-        run: |
-          npm run typecheck
-          npm run i18n:check
-          node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test --test-timeout=90000 --test-force-exit "tests/**/*.test.ts"
+      # On Windows, where there is no sandbox yet, the tests that need one say so and are skipped; every other test runs.
+      - run: npm run check
       - run: npm run build
   builds:
     # A real PDF (latexmk and XeLaTeX) and Word file (Pandoc) of a small invented paper, built in the

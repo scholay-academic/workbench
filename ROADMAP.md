@@ -50,7 +50,7 @@ A and B do not wait for each other. The panel waits for the local service; the d
 
 - **A1. A platform layer.** One module for what differs by system: the data folder, the socket or pipe the engine listens on, the search for Pandoc, TeX, LibreOffice, Tesseract and Python, and file cloning. Nothing else names a system.
 - **A2. Sandbox backends.** Builds and analyses run under macOS's `sandbox-exec` and, on Linux, bubblewrap (`docs/design/sandbox-backends.md`). Windows: an AppContainer, a restricted job or a container; not built yet. The guarantee stays the same on each: staged copies of fixed inputs, the project unreadable, no network. A system without a backend refuses to build; it does not build unprotected.
-- **A3. Tests on each system.** The run on GitHub covers macOS, Linux and Windows. A job that makes a real PDF and Word build in the sandbox on macOS and Linux is configured (`.github/workflows/ci.yml`, job `builds`) but has not run on GitHub yet; until it has passed once, builds in CI are not covered.
+- **A3. Tests on each system.** The run on GitHub covers macOS, Linux and Windows: `npm run check` on each, and a job that makes a real PDF and Word build in the sandbox on macOS and Linux (`.github/workflows/ci.yml`, job `builds`). On Windows every test runs but those that need a sandbox, which say so and are skipped until A2 has a Windows backend.
 
 ### B. Command line and local service
 
