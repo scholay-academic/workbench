@@ -13,5 +13,5 @@ x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-cas
   -ffile-prefix-map="$here"=. -fno-ident \
   -o "$out" scholay-sandbox.c \
   -static -s -Wl,--no-insert-timestamp -Wl,--build-id=none \
-  -ladvapi32 -lws2_32
+  -ladvapi32 -lws2_32 -lole32
 sha256sum "$out"

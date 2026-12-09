@@ -61,6 +61,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include <objbase.h>
 
 #define VERSION "1"
 #define REFUSED 125
@@ -90,6 +91,7 @@ typedef struct {
 typedef HRESULT(WINAPI *DeriveSidFn)(PCWSTR, PSID *);
 typedef HRESULT(WINAPI *CreateProfileFn)(PCWSTR, PCWSTR, PCWSTR, PSID_AND_ATTRIBUTES, DWORD, PSID *);
 typedef HRESULT(WINAPI *DeleteProfileFn)(PCWSTR);
+typedef HRESULT(WINAPI *GetFolderFn)(PCWSTR, PWSTR *);
 typedef BOOL(WINAPI *DeriveCapabilityFn)(LPCWSTR, PSID **, DWORD *, PSID **, DWORD *);
 typedef LONG(NTAPI *CreateLowBoxFn)(PHANDLE, HANDLE, ACCESS_MASK, ObjectAttributes *, PSID, ULONG, PSID_AND_ATTRIBUTES, ULONG, HANDLE *);
 
@@ -786,6 +788,16 @@ static int run(int argc, wchar_t **argv) {
   if (FAILED(made)) refuse(L"the sandbox's container could not be registered (0x%lx)", (unsigned long)made);
   profileMade = 1;
   FreeSid(registered);
+  // Windows sets the program's TEMP and TMP to the profile's AC\Temp, which registering it does not make.
+  GetFolderFn folderOf = (GetFolderFn)api(L"userenv.dll", "GetAppContainerFolderPath");
+  LPWSTR sidString = NULL, folder = NULL;
+  if (!folderOf || !ConvertSidToStringSidW(package, &sidString) || FAILED(folderOf(sidString, &folder))) refuse(L"the sandbox's container folder could not be found");
+  wchar_t temp[LONG_PATH];
+  _snwprintf(temp, LONG_PATH - 1, L"%ls\\Temp", folder);
+  temp[LONG_PATH - 1] = 0;
+  if (!CreateDirectoryW(temp, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) refuse(L"the sandbox's temporary folder could not be made (error %lu)", GetLastError());
+  CoTaskMemFree(folder);
+  LocalFree(sidString);
   if (!CreateProcessW(program, line, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi)) refuse(L"%ls could not be started in the sandbox (error %lu)", program, GetLastError());
   if (!AssignProcessToJobObject(job, pi.hProcess)) {
     DWORD e = GetLastError();
