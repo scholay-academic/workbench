@@ -41,8 +41,10 @@ test("a record replaced again and again is never read as missing, by any of the 
       reader("stat", async () => { assert.ok((await statReplaced(file)).size > 0); }),
       // A reader that keeps the file open a moment (Windows' timers make that about 15 ms there).
       reader("held", () => readWhileReplaced(file, async () => { const h = await fs.open(file, "r"); try { await h.readFile(); await pause(1); } finally { await h.close(); } })),
-      // A plain fs.readFile, as code that bypassed the helpers would read: what it meets is counted, not judged.
-      (async () => { while (reading) { await fs.readFile(file, "utf8").then(() => (raw.ok = (raw.ok ?? 0) + 1), (e) => (raw[e.code] = (raw[e.code] ?? 0) + 1)); await pause(0); } })(),
+      // A plain fs.readFile, as code that bypassed the helpers would read: what it meets is counted, not judged. It
+      // pauses between reads: one that reads back to back holds the file open nearly all the time, and on Windows no
+      // replace could then go through (CI run 48423163652).
+      (async () => { while (reading) { await fs.readFile(file, "utf8").then(() => (raw.ok = (raw.ok ?? 0) + 1), (e) => (raw[e.code] = (raw[e.code] ?? 0) + 1)); await pause(5); } })(),
     ];
     // A reader in another process, as a virus scanner or an indexer: the engine's replaces must still go through.
     const other = spawn(process.execPath, ["-e", `const fs=require("fs");const t={};process.stdin.on("data",()=>{console.log(JSON.stringify(t));process.exit(0)});(function loop(){try{fs.readFileSync(${JSON.stringify(file)});t.ok=(t.ok||0)+1}catch(e){t[e.code]=(t[e.code]||0)+1}setTimeout(loop,1)})()`], { stdio: ["pipe", "pipe", "inherit"] });
