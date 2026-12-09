@@ -76,7 +76,7 @@ test("an imported PDF's text layer is read in the background, once, and divided 
   }
 });
 
-test("a scan is recognised in the chosen language, page by page, and its text is then the one in use", { skip: !hasSips() && "needs sips" }, async () => {
+test("a scan is recognised in the chosen language, page by page, and its text is then the one in use", { skip: (!hasSips() && "needs sips") || (!hasEnglishOcr() && "needs Tesseract with English") }, async () => {
   const f = await engineFixture();
   try {
     const scan = await scanOf(f.root, houses());
@@ -208,6 +208,14 @@ test("a region of a page image is a slice; marks can be taken back and the remov
     await f.close();
   }
 });
+
+function hasEnglishOcr() {
+  try {
+    return execFileSync("tesseract", ["--list-langs"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).split("\n").includes("eng");
+  } catch {
+    return false;
+  }
+}
 
 function hasSips() {
   try {

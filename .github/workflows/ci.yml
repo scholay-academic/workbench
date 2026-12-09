@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 23
           cache: npm
-      - run: brew install poppler
+      - run: brew install poppler tesseract
       - run: npm ci
       - run: npm run check
       - run: npm run build
