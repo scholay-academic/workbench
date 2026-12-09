@@ -10,6 +10,9 @@ import { findProgram, sandboxState } from "../../packages/engine/outputs/sandbox
 
 // Found as the engine finds a program, on every system (Windows has no /usr/bin/which).
 const have = (p: string) => !!findProgram(p);
+// Worked out before any test is declared: npm test exits once every test it knows of has run (--test-force-exit),
+// so a test declared after an await would not be known in time.
+const canBuildDeck = (await sandboxState()).backend && have("pandoc") ? false : "needs a sandbox and Pandoc";
 const deck = {
   title: "Stilt houses of Riverton",
   author: "A. Researcher",
@@ -32,7 +35,7 @@ test("a deck is written as Pandoc reads it, with its text taken literally", () =
   assert.match(html, /Concrete \| brick/);
 });
 
-test("the deck is made in a new candidate folder: PPTX, preview and source; the limits hold", { skip: (await sandboxState()).backend && have("pandoc") ? false : "needs a sandbox and Pandoc" }, async () => {
+test("the deck is made in a new candidate folder: PPTX, preview and source; the limits hold", { skip: canBuildDeck }, async () => {
   const f = await engineFixture("scholay-deck-");
   try {
     const project = await f.call("projects.create", { name: "Deck", folder: path.join(f.root, "p") });

@@ -17,7 +17,7 @@
  * ALL APPLICATION PACKAGES are granted. Every path is taken in its long form (\\?\, links and short names
  * resolved) before it is compared, checked or changed. Before anything changes, a tool's folder that is,
  * holds or lies inside the project, or that is or holds the person's own folder or lies directly in it,
- * is refused, as is one that holds a link (a junction or symbolic link), whose target a grant would reach.
+ * is refused, as is one that holds a link (a junction or symbolic link) leading out of it, whose target a grant would reach.
  * Then:
  *
  *   --write DIR      (the staging folder) is granted to this run's AppContainer SID, read and write, and
@@ -37,7 +37,7 @@
  *   --deny DIR       (the project) is checked, every folder and file in it, as this run's AppContainer
  *                    would be checked: if any of it grants the sandbox anything but its attributes, its
  *                    access list and (a folder) passing through, nothing is run. A folder that cannot be
- *                    listed, a name too long to check, or a link inside it refuses the run too. Reparse
+ *                    listed, a name too long to check, or a link inside it that leads out refuses the run too. Reparse
  *                    points that are not links (OneDrive's cloud files) are entered like any folder.
  *   --deny-top DIR   (the person's own folder) is checked by itself the same way.
  *
@@ -283,6 +283,20 @@ static wchar_t *longForm(const wchar_t *in) {
   return full;
 }
 
+/** Where a link leads, in long form (malloc'd), or NULL where its target is not there or cannot be opened. */
+static wchar_t *linkTarget(const wchar_t *link) {
+  HANDLE h = CreateFileW(link, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+  if (h == INVALID_HANDLE_VALUE) return NULL;
+  wchar_t *out = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
+  DWORD n = out ? GetFinalPathNameByHandleW(h, out, LONG_PATH, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) : 0;
+  CloseHandle(h);
+  if (!n || n >= LONG_PATH) {
+    free(out);
+    return NULL;
+  }
+  return out;
+}
+
 /** A path for a command a person types: quoted where it has a space (a quoted path never ends in a separator, which would escape the quote). */
 static const wchar_t *forCommand(const wchar_t *p) {
   static wchar_t buf[2][LONG_PATH];
@@ -458,24 +472,29 @@ static void eachEntry(HANDLE token, wchar_t *path, size_t len, EntryFn fn, void 
   }
 }
 
-static void checkTree(HANDLE token, wchar_t *path, size_t len, DWORD attributes);
+static void checkTree(HANDLE token, wchar_t *path, size_t len, DWORD attributes, void *root);
 
-static void checkEntry(HANDLE token, wchar_t *path, size_t len, const WIN32_FIND_DATAW *found, void *context) {
+static void checkEntry(HANDLE token, wchar_t *path, size_t len, const WIN32_FIND_DATAW *found, void *root) {
   DWORD a = found->dwFileAttributes;
-  // A link inside the project (a junction, a symbolic link) leads somewhere the check would have to follow; it is refused.
+  // A link inside the project (a junction, a symbolic link) that leads out of it is refused: the check does not follow
+  // it. One that leads to something inside the project is passed over, as what it leads to is checked where it is.
   // Other reparse points (OneDrive's cloud files, deduplicated files) are files and folders like any other.
   if ((a & FILE_ATTRIBUTE_REPARSE_POINT) && NAME_SURROGATE(found->dwReserved0)) {
+    wchar_t *target = linkTarget(path);
+    int inside = target && within(target, (const wchar_t *)root);
+    free(target);
+    if (inside) return;
     fact(L"path", L"%ls", shown(path));
-    refuse(L"link", L"%ls is a link inside a folder that must stay closed, and the sandbox does not check through links", shown(path));
+    refuse(L"link", L"%ls is a link inside a folder that must stay closed, leading out of it, and the sandbox does not check through links", shown(path));
   }
-  checkTree(token, path, len, a);
+  checkTree(token, path, len, a, root);
 }
 
 /** Every folder and file under a closed folder, checked. */
-static void checkTree(HANDLE token, wchar_t *path, size_t len, DWORD attributes) {
+static void checkTree(HANDLE token, wchar_t *path, size_t len, DWORD attributes, void *root) {
   int folder = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
   checkOne(token, path, folder);
-  if (folder) eachEntry(token, path, len, checkEntry, NULL);
+  if (folder) eachEntry(token, path, len, checkEntry, root);
 }
 
 /**
@@ -602,10 +621,16 @@ static void checkToolPlace(const wchar_t *root) {
 /** Before a tool's folder is granted, everything under it: no link (a grant would reach its target) and nothing that must stay closed. */
 static void scanEntry(HANDLE token, wchar_t *path, size_t len, const WIN32_FIND_DATAW *found, void *root) {
   DWORD a = found->dwFileAttributes;
+  // A link to something in the same tool's folder (Python's python3.exe beside python.exe) is granted where its target
+  // is; one that leads out of it would carry the grant there, and is refused. A link to nothing is left as it is.
   if ((a & FILE_ATTRIBUTE_REPARSE_POINT) && NAME_SURROGATE(found->dwReserved0)) {
+    wchar_t *target = linkTarget(path);
+    int out = target && !within(target, (const wchar_t *)root);
+    free(target);
+    if (!out) return;
     fact(L"tool", L"%ls", shown((const wchar_t *)root));
     fact(L"path", L"%ls", shown(path));
-    refuse(L"tool-link", L"%ls holds a link, %ls, and the sandbox grants nothing a link leads to", shown((const wchar_t *)root), shown(path));
+    refuse(L"tool-link", L"%ls holds a link, %ls, that leads out of it, and the sandbox grants nothing a link leads to", shown((const wchar_t *)root), shown(path));
   }
   if (closed(path)) {
     fact(L"tool", L"%ls", shown((const wchar_t *)root));
@@ -628,6 +653,9 @@ typedef struct {
 static void grantItem(HANDLE token, wchar_t *path, size_t len, DWORD attributes, GrantWalk *walk);
 
 static void grantEntry(HANDLE token, wchar_t *path, size_t len, const WIN32_FIND_DATAW *found, void *walk) {
+  // A link is not granted itself (setting its access list by name would set its target's): its target, in this
+  // folder, is granted where it is.
+  if ((found->dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && NAME_SURROGATE(found->dwReserved0)) return;
   grantItem(token, path, len, found->dwFileAttributes, (GrantWalk *)walk);
 }
 
@@ -1051,7 +1079,7 @@ static int run(int argc, wchar_t **argv) {
       fact(L"error", L"%lu", e);
       refuse(L"unlisted", L"%ls could not be listed to check what is in it (error %lu)", shown(walk), e);
     }
-    checkTree(checker, walk, wcslen(walk), attributes);
+    checkTree(checker, walk, wcslen(walk), attributes, (void *)denies[k]);
   }
   free(walk);
 
