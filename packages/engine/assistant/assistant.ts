@@ -161,6 +161,8 @@ type Link = {
 type Touched = { original: string | null; agent: string | null };
 type Running = {
   jobId: string;
+  /** Stops watching the project's files for this turn. */
+  unwatch?: () => void;
   conversationId: string;
   sessionId?: string;
   link?: Link;
@@ -403,11 +405,14 @@ export class Assistant {
   close() {
     this.closed = true;
     // An open outside session stays open in the records and is uncertain on the next start; its watchers and timer end here.
-    for (const r of this.running.values())
+    for (const r of this.running.values()) {
+      // A turn still running stops watching the project's files: they may be removed once the engine has closed.
+      r.unwatch?.();
       if (r.outside) {
         if (r.outside.timer) clearTimeout(r.outside.timer);
         r.outside.unwatch();
       }
+    }
     try {
       fs.rmSync(path.join(this.engine.dataDir, outsideSessionsFile), { force: true });
     } catch {
@@ -595,7 +600,7 @@ export class Assistant {
       await this.engine.manuscripts.fixedPoint(projectId);
       await this.engine.manuscripts.startJob(projectId, job.id);
       marked = true;
-      unwatch = await this.watch(projectId, project.root, job.conversationId, job.id, r.told);
+      unwatch = r.unwatch = await this.watch(projectId, project.root, job.conversationId, job.id, r.told);
       const conversation = this.conversation(job.conversationId);
       const agent = this.agent(conversation.agentId);
       const link = await this.connect(agent);
@@ -727,6 +732,7 @@ export class Assistant {
     let timer: NodeJS.Timeout | null = null;
     const check = () => {
       timer = null;
+      if (this.closed) return;
       void this.engine.manuscripts
         .fixedPoint(projectId)
         .then((g) => {
@@ -739,12 +745,18 @@ export class Assistant {
     };
     for (const rel of await this.engine.manuscripts.sources(projectId).catch(() => [] as string[])) {
       try {
-        watchers.push(
-          fs.watch(projectPath(root, rel), () => {
-            if (timer) clearTimeout(timer);
-            timer = setTimeout(check, 300);
-          }),
-        );
+        const changed = () => {
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(check, 300);
+        };
+        const w = fs.watch(projectPath(root, rel), changed);
+        // A watcher whose file or folder is taken away fails (on Windows with EPERM): it is closed, and what changed
+        // is found by the fixed point, now and at the end of the turn.
+        w.on("error", () => {
+          w.close();
+          changed();
+        });
+        watchers.push(w);
       } catch {
         // A missing file is found by the fixed point at the end.
       }
