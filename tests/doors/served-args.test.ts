@@ -48,6 +48,6 @@ test("the engine command with --serve exits with an error when an engine already
   } finally {
     await server.close();
     engine.close();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

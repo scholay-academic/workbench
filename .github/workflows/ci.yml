@@ -35,9 +35,21 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Python 3.12 for the environments Scholay builds (tools.install); Pandoc for the conversions that need no sandbox.
       - if: runner.os == 'Windows'
-        run: choco install poppler -y --no-progress
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Windows'
+        run: choco install poppler pandoc -y --no-progress
       - run: npm ci
+      # TEMP-DIAG: what Windows says of a file by path and by handle, and a hanging test traced.
+      - if: runner.os == 'Windows'
+        shell: bash
+        continue-on-error: true
+        run: |
+          node -e 'const fs=require("fs"),os=require("os"),p=require("path");const f=p.join(os.tmpdir(),"diag.txt");fs.writeFileSync(f,"aaaa");const a=fs.statSync(f,{bigint:true});const fd=fs.openSync(f,"r");const b=fs.fstatSync(fd,{bigint:true});fs.closeSync(fd);const k=s=>[s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join(":");console.log("path  ",k(a));console.log("handle",k(b));console.log(os.tmpdir(),fs.realpathSync(os.tmpdir()),fs.realpathSync.native(os.tmpdir()));for (const n of ["pandoc","python"]) try{console.log(n, require("child_process").execFileSync("where",[n],{encoding:"utf8"}))}catch(e){console.log(n,"not found")}'
+          SCHOLAY_TRACE_ACP=1 timeout 120 node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test --test-timeout=60000 --test-name-pattern="keeps its own login" tests/assistant/assistant.test.ts
       - if: runner.os != 'Windows'
         run: npm run check
       # On Windows a test that hangs is cut off, so the run ends with a full list of what fails.

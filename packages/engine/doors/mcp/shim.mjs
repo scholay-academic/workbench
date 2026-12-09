@@ -35,7 +35,7 @@ function dataDirOf(system, home, env) {
 const dataDir = dataDirOf(process.platform === "darwin" || process.platform === "win32" ? process.platform : "linux", os.homedir(), process.env);
 const real = (p) => {
   try {
-    return fs.realpathSync(p);
+    return fs.realpathSync.native(p);
   } catch {
     return path.resolve(p);
   }

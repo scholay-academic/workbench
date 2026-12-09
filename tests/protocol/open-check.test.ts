@@ -33,11 +33,11 @@ test("a host's check refuses a program and answers the resolved path of a docume
     assert.ok(!refused.ok && !refused.missing && refused.reason.kind === "type" && refused.reason.extension === "command");
     assert.deepEqual(await checkBeforeOpening(path.join(dir, "gone.pdf"), "darwin"), { ok: false, missing: true, path: path.join(dir, "gone.pdf") });
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
-test("a file swapped in after the engine's check is refused by the host's check", { skip: !posix }, async () => {
+test("a file swapped in after the engine's check is refused by the host's check", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-open-check-"));
   try {
     const real = path.join(dir, "real.pdf");
@@ -53,7 +53,9 @@ test("a file swapped in after the engine's check is refused by the host's check"
     await fs.symlink(script, real);
     const again = await checkBeforeOpening(sent, "darwin");
     assert.ok(!again.ok && !again.missing && again.reason.kind === "type" && again.reason.extension === "command");
-    // And with an executable that names no document type.
+    // And with an executable that names no document type, where a file has execute bits (not on Windows, where a
+    // file runs by its type alone).
+    if (!posix) return;
     await fs.rm(real);
     await fs.writeFile(real, "#!/bin/sh\necho hello\n", { mode: 0o755 });
     assert.equal((await checkBeforeOpening(sent, "linux")).ok, true, "an executable .pdf is still opened by its type");
@@ -62,6 +64,6 @@ test("a file swapped in after the engine's check is refused by the host's check"
     const bareCheck = await checkBeforeOpening(bare, "linux");
     assert.ok(!bareCheck.ok && !bareCheck.missing && bareCheck.reason.kind === "executable");
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

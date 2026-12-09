@@ -74,8 +74,14 @@ export class Store {
   constructor(readonly file: string) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     this.db = new DatabaseSync(file);
-    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
-    this.migrate();
+    try {
+      this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+      this.migrate();
+    } catch (e) {
+      // A database refused or left unmigrated is closed at once: an open handle keeps its files locked on Windows.
+      this.db.close();
+      throw e;
+    }
   }
 
   get version(): number {

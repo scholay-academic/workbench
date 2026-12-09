@@ -9,17 +9,20 @@ import { execFileSync } from "node:child_process";
 import { engineFixture } from "../helpers.ts";
 import { installCommandOf, systemOf } from "../../packages/core/platform.ts";
 import { sandboxState } from "../../packages/engine/outputs/sandbox.ts";
+import { findProgram, pythonNames, venvPython } from "../../packages/engine/kernel/platform.ts";
 
-const find = (names: string[]) => {
-  for (const n of names)
-    try {
-      return execFileSync("/usr/bin/which", [n], { encoding: "utf8" }).trim();
-    } catch {
-      // not there
-    }
-  return null;
-};
-const base = find(["python3.12", "python3.13", "python3.11"]);
+/** A Python new enough for the pinned wheels, under the names the engine looks for on this system, with its version checked. */
+const base =
+  pythonNames()
+    .map((n) => findProgram(n))
+    .find((p) => {
+      if (!p) return false;
+      try {
+        return /^3\.1[123]\./.test(execFileSync(p, ["-c", "import platform; print(platform.python_version())"], { encoding: "utf8" }).trim());
+      } catch {
+        return false;
+      }
+    }) ?? null;
 
 /** A wheel of one module, written by Python's own zipfile. */
 function wheel(dir: string, name: string, version: string) {
@@ -77,7 +80,7 @@ test("a Python environment is built from its pinned list, checked, and then put 
   process.env.SCHOLAY_REQUIREMENTS_ANALYSIS = "scholaydemo==1.0 notthere==9.9";
   try {
     const done = await f.call("tools.install", { id: "writing", confirmed: true });
-    const python = path.join(await fs.realpath(path.join(f.root, "data")), "tools", "writing", "bin", "python");
+    const python = venvPython(path.join(await fs.realpath(path.join(f.root, "data")), "tools", "writing"));
     assert.equal(await fs.realpath(path.dirname(done.found)), await fs.realpath(path.dirname(python)));
     assert.match(done.detail, /^Python 3\.\d+\.\d+, 1 packages$/);
     assert.equal(execFileSync(done.found, ["-c", "import scholaydemo; print(scholaydemo.value)"], { encoding: "utf8" }).trim(), "42");

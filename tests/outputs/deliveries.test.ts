@@ -11,6 +11,7 @@ import { engineFixture } from "../helpers.ts";
 import { inputsDisagree, sameFiles } from "../../packages/core/deliveries.ts";
 import { supersededBuilds, BuildSchema } from "../../packages/core/outputs.ts";
 import { digest } from "../../packages/engine/kernel/files.ts";
+import { writeZip } from "../../packages/engine/kernel/zip.ts";
 
 const exec = promisify(execFile);
 const mac = process.platform === "darwin";
@@ -29,7 +30,7 @@ test("only the latest build of a group is kept: a delivered, sealed, running or 
   assert.deepEqual(supersededBuilds(builds, latest).map((x) => x.id), ["a", "f"]);
 });
 
-test("the releases folder is taken in as deliveries: a ZIP of a folder's files is that delivery's packaging, each file kept once", { skip: mac ? false : "needs ditto" }, async () => {
+test("the releases folder is taken in as deliveries: a ZIP of a folder's files is that delivery's packaging, each file kept once", async () => {
   const f = await engineFixture("scholay-releases-");
   try {
     const p = await f.call("projects.create", { name: "Thesis", folder: path.join(f.root, "projects", "Thesis") });
@@ -44,7 +45,15 @@ test("the releases folder is taken in as deliveries: a ZIP of a folder's files i
       await write(path.join(rel, name, "统计依据", "table.csv"), "a,b\n1,2\n");
       await write(path.join(rel, name, "README.md"), "Read me.\n");
     }
-    await exec("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", path.join(rel, "2026-09-21-review-r2"), path.join(rel, "package_R2.zip")]);
+    // The ZIP as a person makes it: with Finder's ditto on macOS; elsewhere one of the same layout (the folder at its
+    // top, names in UTF-8).
+    const packaged = path.join(rel, "2026-09-21-review-r2");
+    if (mac) await exec("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", packaged, path.join(rel, "package_R2.zip")]);
+    else {
+      const files = ["thesis.pdf", "统计依据/table.csv", "README.md"];
+      const entries = await Promise.all(files.map(async (n) => ({ name: `2026-09-21-review-r2/${n}`, bytes: await fs.readFile(path.join(packaged, ...n.split("/"))) })));
+      await fs.writeFile(path.join(rel, "package_R2.zip"), writeZip(entries, new Date(2026, 8, 21)));
+    }
     await write(path.join(rel, "scholay-2026-10-12-abc", "main.pdf"), "sealed pdf");
     await write(path.join(rel, "scholay-2026-10-12-abc", "inputs", "manuscript", "a.md"), "text");
     await write(path.join(rel, "scholay-2026-10-12-abc", "manifest.json"), JSON.stringify({ release: "scholay-2026-10-12-abc", sealedAt: 1760000000000, build: { id: "b1", formats: ["pdf"], outputs: [{ path: "main.pdf" }], endedAt: 1760000000000 } }));

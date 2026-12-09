@@ -20,7 +20,7 @@ test("the store migrates a new database and keeps records as JSON with their key
     assert.deepEqual(copy.tags(), [{ id: "t", name: "Sites" }]);
     copy.close();
   } finally {
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -33,6 +33,6 @@ test("a database from a newer engine is refused, not migrated down", async () =>
     s.close();
     assert.throws(() => new Store(file), /newer Scholay/);
   } finally {
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

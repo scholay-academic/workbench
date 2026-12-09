@@ -44,6 +44,9 @@ async function folder() {
     base,
     dataDir,
     async close() {
+      // Stopped as a person stops it, through the engine's own operation: a signal is no stop on Windows, where
+      // it ends the process at once and leaves its files to be let go of afterwards.
+      if (readLock(dataDir)) await scholay(dataDir, ["engine", "stop"]);
       const lock = readLock(dataDir);
       if (lock) {
         try {
@@ -53,7 +56,7 @@ async function folder() {
         }
         for (let i = 0; i < 100 && readLock(dataDir); i++) await new Promise((r) => setTimeout(r, 50));
       }
-      await fs.rm(base, { recursive: true, force: true });
+      await fs.rm(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
       await fs.rm(engineLogPath(dataDir), { force: true });
     },
   };
@@ -68,8 +71,13 @@ test("engine start, status and stop follow the lock: one engine per data folder"
 
     const started = json(await scholay(f.dataDir, ["engine", "start", "--json", "--idle", "120"]));
     assert.equal(started.state, "started");
-    // The engine's log is the person's own file.
+    // The engine's log is the person's own file: mode 0600, or on Windows (no modes) in the account's own
+    // temporary folder, inside the profile, whose access list admits the account alone besides the system.
     if (process.platform !== "win32") assert.equal((await fs.stat(engineLogPath(f.dataDir))).mode & 0o777, 0o600);
+    else {
+      const log = await fs.realpath(engineLogPath(f.dataDir));
+      assert.ok(!path.relative(await fs.realpath(os.homedir()), log).startsWith(".."), log);
+    }
     const lock = readLock(f.dataDir)!;
     assert.equal(lock.pid, started.pid);
     assert.equal(lock.port, started.port);
@@ -326,6 +334,6 @@ test("from the repository's source, the system's data folder is never opened by 
     assert.match(r.err, /does not open the system's data folder/);
     assert.deepEqual(await fs.readdir(home), [], "nothing was written under the home folder");
   } finally {
-    await fs.rm(home, { recursive: true, force: true });
+    await fs.rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

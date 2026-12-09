@@ -40,7 +40,7 @@ test("a build from source expects no bundle", () => {
     fs.writeFileSync(path.join(dir, "engine.mjs"), "");
     assert.equal(bundleState(dir, null), "present");
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -53,7 +53,8 @@ test("a bundle whose digest holds is put beside the plugin, which keeps its own 
     assert.deepEqual(installBundle(dir, info, gz), { files: 4 });
     assert.equal(fs.readFileSync(path.join(dir, "engine.mjs"), "utf8"), "// engine 0.1.0");
     assert.equal(fs.readFileSync(path.join(dir, "templates/a.tex"), "utf8"), "tex");
-    assert.ok(fs.statSync(path.join(dir, "bin/scholay-engine.mjs")).mode & 0o100);
+    // The engine's start script keeps its execute bit; Windows has none, and starts it through Node by name.
+    if (process.platform !== "win32") assert.ok(fs.statSync(path.join(dir, "bin/scholay-engine.mjs")).mode & 0o100);
     for (const f of ["main.js", "manifest.json", "styles.css", "data.json"]) assert.equal(fs.readFileSync(path.join(dir, f), "utf8"), f);
     assert.equal(bundleState(dir, info), "present");
     assert.ok(!fs.readdirSync(dir).some((n) => n.endsWith(".partial")));
@@ -69,7 +70,7 @@ test("a bundle whose digest holds is put beside the plugin, which keeps its own 
     assert.equal(fs.readFileSync(path.join(dir, ".engine-previous/engine.mjs"), "utf8"), "// engine 0.1.0");
     assert.equal(bundleState(dir, next.info), "present");
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -85,7 +86,7 @@ test("an engine unpacked from the release's zip is taken as present by its state
     fs.rmSync(path.join(dir, "engine-bundle.json"));
     assert.equal(bundleState(dir, info), "other");
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -101,7 +102,7 @@ test("the zip of a later release unpacked over a downloaded engine is taken as p
     const later: BundleInfo = { ...info, version: "0.2.0", sha256: "f".repeat(64) };
     assert.equal(bundleState(dir, later), "present");
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -117,7 +118,7 @@ test("bytes whose digest differs, or a bundle that names the plugin's own files,
     assert.deepEqual(fs.readdirSync(dir).sort(), ["data.json", "main.js", "manifest.json", "styles.css"]);
     assert.equal(fs.readFileSync(path.join(dir, "main.js"), "utf8"), "main.js");
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -160,6 +161,6 @@ test("a move that fails halfway puts the earlier engine back whole and keeps the
     assert.equal(fs.readFileSync(path.join(dir, "engine.mjs"), "utf8"), "// engine 0.1.2");
     assert.equal(fs.readFileSync(path.join(dir, ".engine-previous/engine.mjs"), "utf8"), "// engine 0.1.1");
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

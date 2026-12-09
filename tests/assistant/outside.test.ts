@@ -11,7 +11,7 @@ import { decide, type TurnScope } from "../../packages/core/assistant.ts";
 import { startServer } from "../../packages/engine/doors/rpc/server.ts";
 import { Engine } from "../../packages/engine/engine.ts";
 import { digest } from "../../packages/engine/kernel/files.ts";
-import { engineFixture } from "../helpers.ts";
+import { assertOwnerOnly, engineFixture } from "../helpers.ts";
 
 const shim = fileURLToPath(new URL("../../packages/engine/doors/mcp/shim.mjs", import.meta.url));
 
@@ -109,8 +109,7 @@ test("a session the person opens: the shim in the project's folder works under t
     assert.equal(job.kind, "outside");
     assert.equal(s.engine.projects.jobOf(s.project.id), job.id);
     // The shim's file: the session's own token, readable by the person only, and never the engine's token.
-    const st = await fs.stat(s.sessionsFile);
-    assert.equal(st.mode & 0o777, 0o600);
+    assertOwnerOnly(s.sessionsFile);
     const written = await fs.readFile(s.sessionsFile, "utf8");
     assert.ok(!written.includes(s.server.token));
     const entry = JSON.parse(written).sessions[0];
@@ -439,7 +438,7 @@ test("a session kept open until closed ends when the engine stops: its token fil
     assert.deepEqual(again.assistant.outsideSessions(), []);
   } finally {
     again.close();
-    await fs.rm(s.root, { recursive: true, force: true });
+    await fs.rm(s.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -457,7 +456,7 @@ test("an outside session the engine stopped during is uncertain on the next star
     assert.equal(again.assistant.job(job.id).state, "uncertain");
   } finally {
     again.close();
-    await fs.rm(s.root, { recursive: true, force: true });
+    await fs.rm(s.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

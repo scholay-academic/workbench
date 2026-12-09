@@ -20,17 +20,20 @@ export class FileFingerprints {
     if (hit?.stamp === stamp) return hit;
     const handle = await fs.open(
       file,
-      constants.O_RDONLY | constants.O_NOFOLLOW,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
     );
     try {
+      // A stat by path and one by an open handle are compared only with their own kind: on Windows the two
+      // can name the volume and the file differently for the same file.
+      const stampOf = (s: typeof stat) =>
+        [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(":");
+      const opened = stampOf(await handle.stat({ bigint: true }));
       const hash = createHash("sha256");
       for await (const chunk of handle.createReadStream({ autoClose: false }))
         hash.update(chunk);
-      const after = await handle.stat({ bigint: true });
       if (
-        [after.dev, after.ino, after.size, after.mtimeNs, after.ctimeNs].join(
-          ":",
-        ) !== stamp
+        stampOf(await handle.stat({ bigint: true })) !== opened ||
+        stampOf(await fs.stat(file, { bigint: true })) !== stamp
       )
         throw new Error("The file is changing; try again shortly");
       const value = {

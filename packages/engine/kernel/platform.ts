@@ -2,6 +2,7 @@
  * The platform rules of `core/platform.ts`, asked of the system the engine runs on: the data
  * folder, the search for a program, and the `PATH` a started program is given.
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -62,3 +63,61 @@ export function programIn(dirs: string[], name: string): string | null {
 
 /** A program by name: in the extra folders, then the tool folders, then `PATH`. */
 export const findProgram = (name: string, extra: string[] = []) => programIn([...extra, ...toolPath().split(path.delimiter)], name);
+
+/** A program of Windows' own, by its full path, so that no folder on `PATH` can stand in for it. */
+const windowsProgram = (name: string) => path.join(process.env.SystemRoot || "C:\\Windows", "System32", name);
+
+let accountSid: string | null = null;
+/** The person's account on Windows, as its security identifier (`whoami /user`), read once. */
+export function windowsAccountSid(): string {
+  if (accountSid) return accountSid;
+  const out = execFileSync(windowsProgram("whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8", windowsHide: true });
+  const sid = out.trim().match(/"(S-1-[0-9-]+)"\s*$/)?.[1];
+  if (!sid) throw new Error(`Could not read this account's security identifier: ${out.trim()}`);
+  return (accountSid = sid);
+}
+
+/**
+ * Leave a file to the person's own account: mode 0600, which the file was created with, on macOS and Linux;
+ * on Windows, where a mode means nothing, an access list that grants the account alone, with nothing
+ * inherited from the folder. A file that cannot be closed to others is an error, never left open.
+ */
+export function restrictToOwner(file: string) {
+  if (here().system !== "win32") {
+    fs.chmodSync(file, 0o600);
+    return;
+  }
+  execFileSync(windowsProgram("icacls.exe"), [file, "/inheritance:r", "/grant:r", `*${windowsAccountSid()}:(F)`], { stdio: "ignore", windowsHide: true });
+}
+
+/**
+ * Write a file only the person's own account can read (a token, a session's key): created empty, closed to
+ * others, and only then written. `exclusive` refuses a file that is already there.
+ */
+export function writePrivateFileSync(file: string, data: string, options: { exclusive?: boolean } = {}) {
+  const fd = fs.openSync(file, options.exclusive ? "wx" : "w", 0o600);
+  try {
+    restrictToOwner(file);
+    fs.writeSync(fd, data);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
+ * Point a name at a folder, in place of what the name pointed at before. On macOS and Linux a relative symbolic
+ * link, made beside it and renamed over it in one step. On Windows a link to a folder needs a privilege a person
+ * rarely has and a rename does not replace one, so it is a junction (which holds an absolute path), put in place
+ * once the earlier link is taken away: for a moment between the two the name points nowhere.
+ */
+export async function pointFolder(alias: string, target: string) {
+  const temp = path.join(path.dirname(alias), `.${path.basename(alias)}-link-${Date.now()}`);
+  if (here().system === "win32") {
+    await fsp.symlink(path.resolve(target), temp, "junction");
+    if ((await fsp.lstat(alias).catch(() => null))?.isSymbolicLink()) await fsp.unlink(alias);
+    await fsp.rename(temp, alias);
+    return;
+  }
+  await fsp.symlink(path.relative(path.dirname(alias), target), temp);
+  await fsp.rename(temp, alias);
+}

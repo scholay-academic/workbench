@@ -66,7 +66,7 @@ export { defaultDataDir } from "./kernel/platform.ts";
 
 const real = (p: string) => {
   try {
-    return fs.realpathSync(p);
+    return fs.realpathSync.native(p);
   } catch {
     return path.resolve(p);
   }

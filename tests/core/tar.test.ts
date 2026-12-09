@@ -36,7 +36,7 @@ test("the system's tar reads what is written", () => {
     fs.writeFileSync(file, writeTar([{ path: "x/y.txt", type: "file", mode: 0o644, data: bytes("hello") }]));
     assert.match(execFileSync("tar", ["-tf", file], { encoding: "utf8" }), /x\/y\.txt/);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

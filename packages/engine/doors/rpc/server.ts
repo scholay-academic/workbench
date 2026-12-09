@@ -10,6 +10,7 @@ import { rpcCodes, type EngineLock, type RpcId, type RpcMessage, type RpcRequest
 import { readMessages, send } from "../../../protocol/lines.ts";
 import { startServed, type ServedOptions } from "../served/server.ts";
 import { PROTOCOL_VERSION } from "../../../protocol/version.ts";
+import { writePrivateFileSync } from "../../kernel/platform.ts";
 
 export const lockPath = (dataDir: string) => path.join(dataDir, "engine.lock");
 
@@ -398,7 +399,7 @@ export async function startServer(engine: Engine, options: ServerOptions) {
   const lock: EngineLock = { pid: process.pid, port, token, version: engineVersion, protocol: PROTOCOL_VERSION, startedAt: Date.now() };
   const file = lockPath(options.dataDir);
   fs.rmSync(file, { force: true });
-  fs.writeFileSync(file, JSON.stringify(lock), { flag: "wx", mode: 0o600 });
+  writePrivateFileSync(file, JSON.stringify(lock), { exclusive: true });
 
   const servedState = (): ServedState => (served ? { listening: true, ...served.state() } : { listening: false });
   async function serve(o: ServedOptions = {}) {

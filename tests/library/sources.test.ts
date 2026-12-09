@@ -281,7 +281,7 @@ test("text a PDF draws twice, the copy a point or two off, is read once", async 
     const [page] = await extractPages(file);
     assert.match(page.text, /^\s*Whilst agencies and restoration acts were established\n\s*acts acts were repeated on purpose\n+\s*of the reign of King Rama VI\s*$/);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

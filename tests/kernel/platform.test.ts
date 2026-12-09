@@ -27,7 +27,7 @@ test("a folder is not taken for a program of the same name", async () => {
     await fs.writeFile(real, "", { mode: 0o755 });
     assert.equal(programIn([path.join(dir, "a"), path.join(dir, "b")], "tool"), real);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -47,6 +47,6 @@ test("a ZIP on disk gives one part by name, and is unpacked only inside the fold
     await assert.rejects(unzipTo(bad, out), /outside itself/);
     await assert.rejects(fs.stat(path.join(dir, "escaped.txt")));
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

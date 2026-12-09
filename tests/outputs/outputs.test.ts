@@ -316,7 +316,7 @@ test("on restart a build that was running is interrupted and is not run again", 
     assert.equal(again.outputs.runningIn(project.id), null);
   } finally {
     again.close();
-    await fs.rm(f.root, { recursive: true, force: true });
+    await fs.rm(f.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

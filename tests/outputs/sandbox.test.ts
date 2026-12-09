@@ -133,9 +133,9 @@ test("a program in the sandbox cannot read or write the project, reach the netwo
     server.close();
     unixServer.close();
     await fs.rm(socketPath, { force: true });
-    await fs.rm(root, { recursive: true, force: true });
-    await fs.rm(projectRoot, { recursive: true, force: true });
-    await fs.rm(outside, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    await fs.rm(projectRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    await fs.rm(outside, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     await fs.rm(hostTemp, { force: true });
   }
 });
@@ -271,7 +271,7 @@ test("a program in the sandbox sends nothing to a datagram Unix socket outside, 
   } finally {
     server.kill();
     await fs.rm(datagramPath, { force: true });
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -286,11 +286,11 @@ test("where no sandbox can run, a program is refused with the reason and never r
     );
     await assert.rejects(fs.stat(path.join(root, "ran.txt")));
   } finally {
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
-test("bubblewrap's mounts: everything read-only, its own /proc, /dev and temporary folders, staging writable, the project covered last, Unix sockets filtered", () => {
+test("bubblewrap's mounts: everything read-only, its own /proc, /dev and temporary folders, staging writable, the project covered last, Unix sockets filtered", { skip: process.platform === "win32" && "bubblewrap's mounts are worked out from the Unix file system they run on; Windows has no / to bind" }, () => {
   const args = bubblewrapArgs({ write: ["/"], deny: ["/"], temp: [], seccomp: 3 });
   // Order is what bubblewrap applies: the denied folder comes after every folder made writable.
   assert.deepEqual(args.slice(0, 12), ["--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev"]);

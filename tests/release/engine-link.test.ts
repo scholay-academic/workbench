@@ -31,7 +31,7 @@ async function withEngine(fn: (dataDir: string, root: string, server: Awaited<Re
   } finally {
     await server.close();
     engine.close();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 }
 

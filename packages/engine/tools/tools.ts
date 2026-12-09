@@ -14,12 +14,12 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { tr } from "../../core/i18n.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { findProgram, here, installCommand, officeDirs, pythonNames, venvPython } from "../kernel/platform.ts";
+import { findProgram, here, installCommand, officeDirs, pointFolder, pythonNames, venvPython } from "../kernel/platform.ts";
 import { sandboxInstallOf, sandboxOf, type ExternalTool } from "../../core/platform.ts";
 import { sandboxState } from "../outputs/sandbox.ts";
 import { resourceDir } from "../outputs/templates.ts";
@@ -93,9 +93,23 @@ export class Tools {
   private basePython() {
     for (const name of pythonNames()) {
       const found = findProgram(name);
-      if (found) return found;
+      // A versioned name says its version; plain `python` (Windows) is asked.
+      if (found && (/\d$/.test(name) || this.fitsWheels(found))) return found;
     }
     return null;
+  }
+  private fitting = new Map<string, boolean>();
+  private fitsWheels(python: string) {
+    let fits = this.fitting.get(python);
+    if (fits === undefined) {
+      try {
+        fits = /^3\.1[123]\./.test(execFileSync(python, ["-c", "import platform; print(platform.python_version())"], { encoding: "utf8", timeout: 10_000, windowsHide: true }).trim());
+      } catch {
+        fits = false;
+      }
+      this.fitting.set(python, fits);
+    }
+    return fits;
   }
 
   async status(): Promise<ToolStatus[]> {
@@ -268,8 +282,6 @@ export class Tools {
     const alias = path.join(this.root(), id);
     const old = await fsp.lstat(alias).catch(() => null);
     if (old && !old.isSymbolicLink()) await fsp.rename(alias, path.join(this.root(), `${id}.previous-${Date.now()}`));
-    const link = path.join(this.root(), `.${id}-link-${Date.now()}`);
-    await fsp.symlink(path.relative(this.root(), target), link);
-    await fsp.rename(link, alias);
+    await pointFolder(alias, target);
   }
 }

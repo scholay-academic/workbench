@@ -21,7 +21,7 @@ async function served() {
     close: async () => {
       await server.close();
       engine.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     },
   };
 }
@@ -104,7 +104,7 @@ test("the engine refuses the earlier app's data folder, and the live library to 
       /only the data folder that took the cutover opens/,
     );
   } finally {
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

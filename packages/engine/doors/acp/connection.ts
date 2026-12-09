@@ -74,6 +74,7 @@ export class AcpConnection {
   ) {
     child.stderr!.setEncoding("utf8");
     child.stderr!.on("data", (c: string) => this.stderr.add(c));
+    if (process.env.SCHOLAY_TRACE_ACP) child.stderr!.on("data", (c: string) => console.error(`TEMP-DIAG ${Date.now()} agent stderr: ${c}`)); // TEMP-DIAG
     readline.createInterface({ input: child.stdout! }).on("line", (line) => this.receive(line));
     const gone = (why: string) => {
       if (this.exited) return;
@@ -86,6 +87,7 @@ export class AcpConnection {
       for (const l of this.exitListeners) l(why);
     };
     child.on("exit", (code, signal) => gone(signal ? `signal ${signal}` : `exit ${code}`));
+    if (process.env.SCHOLAY_TRACE_ACP) child.on("exit", (code, signal) => console.error(`TEMP-DIAG ${Date.now()} agent exit ${code} ${signal}`)); // TEMP-DIAG
     child.on("error", (e) => gone(e.message));
   }
 
@@ -131,6 +133,7 @@ export class AcpConnection {
 
   private write(message: object) {
     if (this.exited || !this.child.stdin!.writable) return false;
+    if (process.env.SCHOLAY_TRACE_ACP) console.error(`TEMP-DIAG ${Date.now()} to agent: ${JSON.stringify(message).slice(0, 300)}`); // TEMP-DIAG
     this.child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
     return true;
   }
@@ -155,6 +158,7 @@ export class AcpConnection {
   }
 
   private receive(line: string) {
+    if (process.env.SCHOLAY_TRACE_ACP) console.error(`TEMP-DIAG ${Date.now()} from agent: ${line.slice(0, 300)}`); // TEMP-DIAG
     let m: any;
     try {
       m = JSON.parse(line);

@@ -129,7 +129,7 @@ test("the chapter comes back from Pandoc as the LaTeX it was", { skip: have("pan
     assert.match(written, /^\\subsection\*\{新的一节\}\n\n新的一段\\pagescite\[第3页\]\{Lee2020\}，另见\\cite\{a,b\}，\\bttlaotext\{ລາວ\} 与 \\emph\{强调\}、50\\% 和 A\\_B。\\footnote\{脚注。\}\n/);
     assert.match(written, /\\begin\{itemize\}[\s\S]*\\item\s+一项\\cite\{Lee2020\}[\s\S]*\\end\{itemize\}/);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -151,7 +151,7 @@ test("a note written in Markdown with a line of space or a comment in it keeps i
       assert.equal(execFileSync("pandoc", ["--from", chapterReader, "--metadata-file", "meta.yaml", "--to", writer, "note.md"], { cwd: dir, encoding: "utf8" }), latex);
     }
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

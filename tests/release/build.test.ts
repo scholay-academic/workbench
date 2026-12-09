@@ -30,6 +30,6 @@ test("a plugin carrying a bundle's digest is refused in dist/plugin and built in
     assert.deepEqual(after, before);
     if (after) assert.ok(!after.toString("utf8").includes(bundle.sha256));
   } finally {
-    fs.rmSync(out, { recursive: true, force: true });
+    fs.rmSync(out, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

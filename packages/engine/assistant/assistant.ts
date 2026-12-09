@@ -15,7 +15,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { AgentSchema, acceptingOps, ownToolAsk, decide, defaultAgents, outsideAgentId, type OutsideUntil, refusalReason, turnInstructions, type Agent, type Conversation, type Decision, type Job, type LedgerEntry, type TranscriptLine, type TurnScope, answerText, type Answer, type QuestionInput, type Looking } from "../../core/assistant.ts";
 import { tr, translate, type MessageVars } from "../../core/i18n.ts";
-import { agentPath } from "../kernel/platform.ts";
+import { agentPath, writePrivateFileSync } from "../kernel/platform.ts";
 import { AcpConnection, AcpError, currentOf, optionOf, valuesOf, type ConfigOption, type McpServer } from "../doors/acp/connection.ts";
 import type { Host, Operation, Said } from "../catalogue.ts";
 import { OperationError } from "../errors.ts";
@@ -1115,7 +1115,8 @@ export class Assistant {
       return;
     }
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ port: this.door?.port ?? null, sessions: entries }, null, 1), { mode: 0o600 });
+    fs.rmSync(tmp, { force: true });
+    writePrivateFileSync(tmp, JSON.stringify({ port: this.door?.port ?? null, sessions: entries }, null, 1), { exclusive: true });
     fs.renameSync(tmp, file);
   }
 

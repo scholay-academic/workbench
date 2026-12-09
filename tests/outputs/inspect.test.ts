@@ -129,7 +129,7 @@ test("without the reading programs, a Word file's own parts are still measured a
     await fs.writeFile(path.join(dir, "notes.txt"), "plain text");
     await assert.rejects(inspectOutput(path.join(dir, "notes.txt"), { stage: path.join(dir, "stage"), deny: [], tools: none }), /Only a PDF or a Word file/);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -196,7 +196,7 @@ test("a Word file that inflates beyond what the engine reads is refused, whateve
     await fs.writeFile(path.join(dir, "plain.docx"), rawZip(parts));
     assert.equal((await inspectOutput(path.join(dir, "plain.docx"), { stage: path.join(dir, "stage"), deny: [], tools: none })).kind, "word");
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -210,7 +210,7 @@ test("a program whose output file cannot be written fails, and does not leave th
     assert.equal(ok.code, 0);
     assert.equal(await fs.readFile(path.join(dir, "printed.txt"), "utf8"), "invented\n");
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

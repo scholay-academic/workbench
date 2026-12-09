@@ -21,11 +21,12 @@ import { OperationError } from "../errors.ts";
 
 export const programLimitMs = 20 * 60_000;
 
+/** A folder's real path, or where it is not there the path made absolute, and otherwise as given. */
 const real = (p: string) => {
   try {
-    return fs.realpathSync(p);
+    return fs.realpathSync.native(p);
   } catch {
-    return path.resolve(p);
+    return path.isAbsolute(p) ? p : path.resolve(p);
   }
 };
 const quote = (p: string) => `"${p.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
