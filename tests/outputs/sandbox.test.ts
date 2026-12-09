@@ -134,12 +134,15 @@ test("a program in the sandbox cannot read or write the project, reach the netwo
     else assert.equal(said.unix, "EPERM");
     assert.equal(unixConnections, 0);
     if (state.backend === "appcontainer") {
-      // Its temporary folder is its own: Windows gives an AppContainer one in the container's profile, which
-      // the helper removes with the profile when the program ends; what was written there is gone.
+      // Its temporary folder is its own: Windows gives an AppContainer one named for the container, which is
+      // either in staging (under the application-data folder the engine gives it there) or in the container's
+      // profile, which the helper removes with the profile when the program ends.
       assert.match(said.temp, /\\Packages\\scholay\.build\.[^\\]+\\AC\\Temp$/i);
-      assert.equal(said.writeOwnTemp, "WROTE");
-      await assert.rejects(fs.stat(path.join(said.temp, "own.txt")));
-      await assert.rejects(fs.stat(path.dirname(path.dirname(said.temp))));
+      assert.equal(said.writeOwnTemp, "WROTE", said.temp);
+      if (!said.temp.toLowerCase().startsWith(stage.toLowerCase())) {
+        await assert.rejects(fs.stat(path.join(said.temp, "own.txt")), said.temp);
+        await assert.rejects(fs.stat(path.dirname(path.dirname(said.temp))), said.temp);
+      }
       assert.equal(said.readHome, "EPERM");
       // Nothing the program tried outside staging was written: not the system's temporary folder either.
       assert.notEqual(said.writeTemp, "WROTE");

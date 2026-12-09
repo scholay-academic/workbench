@@ -797,6 +797,17 @@ static int run(int argc, wchar_t **argv) {
   temp[LONG_PATH - 1] = 0;
   if (!CreateDirectoryW(temp, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) refuse(L"the sandbox's temporary folder could not be made (error %lu)", GetLastError());
   CoTaskMemFree(folder);
+  // Where the environment names its own LOCALAPPDATA (the engine names one in staging), Windows may build the
+  // folder from that instead: it is made there too, inside what the program may write already.
+  wchar_t local[LONG_PATH];
+  DWORD localLength = GetEnvironmentVariableW(L"LOCALAPPDATA", local, LONG_PATH);
+  if (localLength && localLength < LONG_PATH - 200) {
+    const wchar_t *parts[] = {L"\\Packages", L"\\", containerName, L"\\AC", L"\\Temp"};
+    for (int k = 0; k < 5; k++) {
+      wcscat(local, parts[k]);
+      if (k != 1) CreateDirectoryW(local, NULL);
+    }
+  }
   LocalFree(sidString);
   if (!CreateProcessW(program, line, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi)) refuse(L"%ls could not be started in the sandbox (error %lu)", program, GetLastError());
   if (!AssignProcessToJobObject(job, pi.hProcess)) {
