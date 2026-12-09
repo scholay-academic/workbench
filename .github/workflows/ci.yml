@@ -128,8 +128,8 @@ jobs:
           $node = (Get-Command node).Source
           Set-Content "$st\spawn.cjs" @'
           const cp = require("node:child_process");
-          for (const [what, file, args, opts] of [["node", process.execPath, ["-e", "1"], {}], ["node detached", process.execPath, ["-e", "1"], { detached: true }], ["node ignore", process.execPath, ["-e", "1"], { stdio: "ignore" }], ["cmd", process.env.ComSpec || "C:\\Windows\\System32\\cmd.exe", ["/c", "echo hi"], {}]]) {
-            const r = cp.spawnSync(file, args, opts);
+          for (const [what, file, args, opts] of [["node inherit", process.execPath, ["-e", "1"], { stdio: "inherit" }], ["node inherit detached", process.execPath, ["-e", "1"], { stdio: "inherit", detached: true }], ["node ignore", process.execPath, ["-e", "1"], { stdio: "ignore" }], ["node pipe", process.execPath, ["-e", "1"], {}], ["cmd inherit", process.env.ComSpec || "C:\\Windows\\System32\\cmd.exe", ["/c", "echo hi"], { stdio: "inherit" }]]) {
+            const r = cp.spawnSync(file, args, { ...opts, timeout: 8000 });
             console.log(what, r.error ? r.error.code + " " + r.error.errno + " " + r.error.syscall : "status " + r.status);
           }
           '@

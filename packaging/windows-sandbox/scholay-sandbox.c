@@ -6,7 +6,8 @@
  *                       [--memory MB] [--processes N] [--stop-on-input] -- PROGRAM [ARG]...
  *   scholay-sandbox check [--connect HOST:PORT]... [--read FILE]... [--list DIR]... [--write FILE]...
  *                         [--stat PATH]... [--long PATH]...
- *   scholay-sandbox allow FOLDER...
+ *   scholay-sandbox grant FOLDER...      (a tool's folder, as a build grants it; for an administrator)
+ *   scholay-sandbox allow FOLDER...      (a folder above TeX, that folder alone; for an administrator)
  *   scholay-sandbox version
  *
  * `run` starts PROGRAM in an AppContainer of its own, made for this run and given no capability but
@@ -19,7 +20,8 @@
  *                    off again when the program ends.
  *   --read DIR       (a tool's own folder) must be readable by Scholay's capability; where it is not, it is
  *                    granted read and execute to that capability once, and the grant stays (it lets
- *                    Scholay's containers read a program's files, nothing else).
+ *                    Scholay's containers read a program's files, nothing else). Anything under it whose
+ *                    access list does not inherit is granted too.
  *   --read-listed DIR  the same, and each folder above it,
  *                    to the drive's root, must be listable by the capability, that folder alone, since
  *                    programs look up their own long path (TeX does, and stops where it cannot): where it
@@ -139,18 +141,6 @@ static void refuse(const wchar_t *fmt, ...) {
   undo();
   say(GetStdHandle(STD_ERROR_HANDLE), L"scholay-sandbox: refused: %ls\n", why);
   ExitProcess(REFUSED);
-}
-
-static wchar_t *sidText(PSID sid) {
-  static wchar_t text[256];
-  LPWSTR s = NULL;
-  if (ConvertSidToStringSidW(sid, &s)) {
-    wcsncpy(text, s, 255);
-    text[255] = 0;
-    LocalFree(s);
-  } else
-    wcscpy(text, L"?");
-  return text;
 }
 
 /* ---- Access lists ---- */
@@ -343,6 +333,54 @@ static int foldersAbove(const wchar_t *path, wchar_t out[][LONG_PATH / 64], int 
     n++;
   }
   return n;
+}
+
+/**
+ * Grant a tool's folder to Scholay's capability, read and execute, inherited by all in it; then every folder
+ * and file under it that still cannot be read (one whose access list does not inherit, as TeX Live's
+ * installer leaves texmf-var and tlpkg) is granted too. Returns the first error, or 0.
+ */
+static DWORD grantWalk(HANDLE token, wchar_t *path, size_t len, PSID capability) {
+  int missing = 0;
+  DWORD access = grantedTo(token, path, &missing);
+  if (missing) return ERROR_SUCCESS;
+  if ((access & readBits) != readBits) {
+    DWORD r = setEntry(path, capability, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, GRANT_ACCESS);
+    if (r != ERROR_SUCCESS) return r;
+  }
+  DWORD attributes = GetFileAttributesW(path);
+  if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return ERROR_SUCCESS;
+  if (len + 3 >= LONG_PATH) return ERROR_SUCCESS;
+  wcscpy(path + len, L"\\*");
+  WIN32_FIND_DATAW found;
+  HANDLE h = FindFirstFileExW(path, FindExInfoBasic, &found, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
+  path[len] = 0;
+  if (h == INVALID_HANDLE_VALUE) return ERROR_SUCCESS;
+  DWORD first = ERROR_SUCCESS;
+  do {
+    if (!wcscmp(found.cFileName, L".") || !wcscmp(found.cFileName, L"..")) continue;
+    size_t n = wcslen(found.cFileName);
+    if (len + 1 + n + 3 >= LONG_PATH) continue;
+    path[len] = L'\\';
+    wcscpy(path + len + 1, found.cFileName);
+    DWORD r = grantWalk(token, path, len + 1 + n, capability);
+    if (r != ERROR_SUCCESS && first == ERROR_SUCCESS) first = r;
+    path[len] = 0;
+  } while (FindNextFileW(h, &found));
+  FindClose(h);
+  return first;
+}
+
+static DWORD grantTool(HANDLE token, const wchar_t *root, PSID capability) {
+  wchar_t *walk = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
+  if (!walk) return ERROR_OUTOFMEMORY;
+  wcsncpy(walk, root, LONG_PATH - 1);
+  walk[LONG_PATH - 1] = 0;
+  size_t len = wcslen(walk);
+  while (len > 3 && (walk[len - 1] == L'\\' || walk[len - 1] == L'/')) walk[--len] = 0;
+  DWORD r = grantWalk(token, walk, len, capability);
+  free(walk);
+  return r;
 }
 
 static wchar_t helperPath[LONG_PATH];
@@ -682,10 +720,10 @@ static int run(int argc, wchar_t **argv) {
     if (missing) continue;
     if (listed[k]) openFoldersAbove(checker, reads[k], capabilitySids[0]);
     if ((access & readBits) == readBits) continue;
-    DWORD r = setEntry(reads[k], capabilitySids[0], FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, GRANT_ACCESS);
+    DWORD r = grantTool(checker, reads[k], capabilitySids[0]);
     access = grantedTo(checker, reads[k], &missing);
     if (r != ERROR_SUCCESS || (access & readBits) != readBits)
-      refuse(L"%ls cannot be read in the sandbox, and this account may not grant it (error %lu). An administrator can grant it once with: icacls \"%ls\" /grant *%ls:(OI)(CI)RX", reads[k], r, reads[k], sidText(capabilitySids[0]));
+      refuse(L"%ls cannot be read in the sandbox, and this account may not grant it (error %lu). An administrator can grant it once with: \"%ls\" grant \"%ls\"", reads[k], r, helperPath, reads[k]);
   }
   // The project and the person's own folder: nothing of them open to the sandbox, checked after every grant.
   wchar_t *walk = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
@@ -804,9 +842,40 @@ static int allow(int argc, wchar_t **argv) {
   return failed;
 }
 
+/** grant: a tool's folder made readable by Scholay's containers, as a build would grant it (run once by an administrator for a folder this account may not change). */
+static int grant(int argc, wchar_t **argv) {
+  DeriveSidFn deriveSid = (DeriveSidFn)api(L"userenv.dll", "DeriveAppContainerSidFromAppContainerName");
+  DeriveCapabilityFn deriveCapability = (DeriveCapabilityFn)api(L"kernelbase.dll", "DeriveCapabilitySidsFromName");
+  CreateLowBoxFn createLowBox = (CreateLowBoxFn)api(L"ntdll.dll", "NtCreateLowBoxToken");
+  PSID *groupSids = NULL, *capabilitySids = NULL, container = NULL;
+  DWORD groupCount = 0, capabilityCount = 0;
+  if (!deriveSid || !deriveCapability || !createLowBox || FAILED(deriveSid(L"scholay.grant", &container)) || !deriveCapability(toolsCapability, &groupSids, &groupCount, &capabilitySids, &capabilityCount) || capabilityCount < 1)
+    refuse(L"this Windows has no AppContainers with named capabilities");
+  SID_AND_ATTRIBUTES capability = {capabilitySids[0], SE_GROUP_ENABLED};
+  HANDLE self = NULL, lowbox = NULL, checker = NULL;
+  ObjectAttributes oa;
+  ZeroMemory(&oa, sizeof oa);
+  oa.Length = sizeof oa;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &self) || createLowBox(&lowbox, self, TOKEN_ALL_ACCESS, &oa, container, 1, &capability, 0, NULL) < 0 ||
+      !DuplicateTokenEx(lowbox, TOKEN_QUERY | TOKEN_IMPERSONATE, NULL, SecurityIdentification, TokenImpersonation, &checker))
+    refuse(L"an AppContainer token could not be made");
+  int failed = 0;
+  for (int i = 0; i < argc; i++) {
+    DWORD r = grantTool(checker, argv[i], capabilitySids[0]);
+    if (r == ERROR_SUCCESS)
+      say(GetStdHandle(STD_OUTPUT_HANDLE), L"%ls: Scholay's sandbox may read and run the programs in this folder\n", argv[i]);
+    else {
+      say(GetStdHandle(STD_ERROR_HANDLE), L"%ls: not changed (error %lu)\n", argv[i], r);
+      failed = 1;
+    }
+  }
+  return failed;
+}
+
 int wmain(int argc, wchar_t **argv) {
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
   if (argc >= 2 && !wcscmp(argv[1], L"allow")) return allow(argc - 2, argv + 2);
+  if (argc >= 2 && !wcscmp(argv[1], L"grant")) return grant(argc - 2, argv + 2);
   if (argc >= 2 && !wcscmp(argv[1], L"run")) return run(argc - 2, argv + 2);
   if (argc >= 2 && !wcscmp(argv[1], L"check")) return check(argc - 2, argv + 2);
   if (argc >= 2 && !wcscmp(argv[1], L"version")) {

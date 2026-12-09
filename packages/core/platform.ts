@@ -153,7 +153,7 @@ export const sandboxInstallOf = (backend: SandboxBackend) => (backend === "bubbl
  * file against it before each use and builds nothing with a helper that differs; CI builds the helper again
  * from its source and compares.
  */
-export const windowsSandboxSha256 = "2b91de1fb1418771c6370dbb06028d545e56351176b698510f3e99474e58e9d2";
+export const windowsSandboxSha256 = "d464f7108fa5d6107db7352b50ef0632c76e04b36a616cc2696a9fec5e72453d";
 
 /**
  * The Windows helper's arguments for one program: the folders the program may write (granted to this run's

@@ -299,6 +299,17 @@ const makeOwnFolders = async (stage: string) => {
   for (const d of Object.values(ownFolders(stage))) await fsp.mkdir(d, { recursive: true });
 };
 
+/**
+ * The PATH a program in the Windows sandbox is given: the engine's, less the folders of MSYS2 and Cygwin
+ * programs (Git for Windows' usr\bin among them), whose runtime cannot start in an AppContainer: a TeX
+ * that finds Git's Perl there before its own would fail with it.
+ */
+const sandboxPath = () =>
+  toolPath()
+    .split(path.delimiter)
+    .filter((d) => !["msys-2.0.dll", "cygwin1.dll"].some((f) => fs.existsSync(path.join(d, f))))
+    .join(path.delimiter);
+
 /** What a Windows program needs of the environment to start at all, from the engine's own. */
 function windowsEnv(): Record<string, string> {
   if (here().system !== "win32") return {};
@@ -312,10 +323,37 @@ function windowsEnv(): Record<string, string> {
 }
 
 /**
+ * The program a Chocolatey shim stands for: a shim in Chocolatey's bin folder starts the program of the same
+ * name from its package folder, as a process of its own; the sandbox runs that program itself. Null where
+ * the program is no shim or its program is not found.
+ */
+export function chocolateyTarget(program: string): string | null {
+  const dir = path.dirname(program);
+  const choco = path.dirname(dir);
+  if (path.basename(dir).toLowerCase() !== "bin" || !fs.existsSync(path.join(choco, "choco.exe"))) return null;
+  const name = path.basename(program).toLowerCase();
+  const search = (d: string, depth: number): string | null => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    for (const e of entries) if (e.isFile() && e.name.toLowerCase() === name) return path.join(d, e.name);
+    if (depth === 0) return null;
+    for (const e of entries) if (e.isDirectory()) {
+      const found = search(path.join(d, e.name), depth - 1);
+      if (found) return found;
+    }
+    return null;
+  };
+  return search(path.join(choco, "lib"), 6);
+}
+
+/**
  * The folders a program on Windows must read besides staging: its own installation (for TeX, the
  * distribution's root above its bin folder, where its trees are; for a Python environment, the environment
- * and the Python it was made from; for a Chocolatey shim, Chocolatey's package folder too; otherwise the
- * program's own folder).
+ * and the Python it was made from; otherwise the program's own folder).
  */
 export function windowsReadRoots(program: string): { read: string[]; readListed: string[] } {
   const dir = path.dirname(real(program));
@@ -327,8 +365,6 @@ export function windowsReadRoots(program: string): { read: string[]; readListed:
     if (parent === up) break;
     up = parent;
   }
-  // A Chocolatey shim starts the program it stands for from Chocolatey's own package folder.
-  if (path.basename(dir).toLowerCase() === "bin" && fs.existsSync(path.join(path.dirname(dir), "lib")) && fs.existsSync(path.join(path.dirname(dir), "choco.exe"))) return { read: [dir, path.join(path.dirname(dir), "lib")], readListed: [] };
   const venv = path.dirname(dir);
   const cfg = (() => {
     try {
@@ -390,6 +426,7 @@ export async function runSandboxed(program: string, programArgs: string[], optio
     // The helper is checked again before each use: a file changed since the engine tried it builds nothing.
     const checked = await checkedHelper();
     if ("reason" in checked) throw new OperationError("unavailable", checked.reason, checked.vars);
+    program = chocolateyTarget(program) ?? program;
     const helperArgs = appContainerArgs({
       write: [options.stage, ...(options.write ?? [])].map(real),
       ...windowsReadRoots(program),
@@ -416,7 +453,7 @@ export async function runSandboxed(program: string, programArgs: string[], optio
       env: {
         ...windowsEnv(),
         ...(windows ? ownFolders(options.stage) : {}),
-        PATH: toolPath(),
+        PATH: windows ? sandboxPath() : toolPath(),
         HOME: windows ? ownFolders(options.stage).USERPROFILE : os.homedir(),
         LANG: "en_US.UTF-8",
         LC_ALL: "en_US.UTF-8",

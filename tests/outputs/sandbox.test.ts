@@ -314,14 +314,16 @@ test("a program in the sandbox sends nothing to a datagram Unix socket outside, 
 /**
  * A program that starts another, which writes a line to a file every 50 ms for as long as it lives: the
  * program then waits for ever ("wait") or ends at once, leaving it running ("leave"). Started detached
- * where it leaves, so that only the sandbox, not the process group, can end it.
+ * where it leaves, so that only the sandbox, not the process group, can end it. The child is given the
+ * program's own standard streams: Node's spawn with streams of its own failed in an AppContainer on GitHub's
+ * Windows runner (spawn EPERM), which is about the test's program, not about the sandbox's guarantee.
  */
 const spawner = `
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const [mode] = process.argv.slice(2);
 const beat = "setInterval(() => require('node:fs').appendFileSync('beat.txt', 'x'), 50)";
-const child = spawn(process.execPath, ["-e", beat], { stdio: "ignore", detached: mode === "leave" });
+const child = spawn(process.execPath, ["-e", beat], { stdio: "inherit", detached: mode === "leave" });
 if (mode === "leave") { child.unref(); setTimeout(() => process.exit(0), 600); }
 else setInterval(() => {}, 1000);
 `;
