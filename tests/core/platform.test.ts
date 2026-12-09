@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import {
   agentDirsOf,
   dataDirOf,
+  folderSyncOf,
   installCommandOf,
   nodeCandidatesOf,
   officeDirsOf,
@@ -85,4 +86,5 @@ test("an install command is the system's own, and only macOS has a sandbox so fa
   assert.match(installCommandOf("pandoc", "linux"), /apt install pandoc/);
   assert.match(installCommandOf("pandoc", "win32"), /^winget install /);
   assert.deepEqual([sandboxOf("darwin"), sandboxOf("linux"), sandboxOf("win32")], ["sandbox-exec", null, null]);
+  assert.deepEqual([folderSyncOf("darwin"), folderSyncOf("linux"), folderSyncOf("win32")], [true, true, false]);
 });

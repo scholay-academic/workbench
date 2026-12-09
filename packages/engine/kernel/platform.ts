@@ -3,9 +3,10 @@
  * folder, the search for a program, and the `PATH` a started program is given.
  */
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { agentDirsOf, dataDirOf, installCommandOf, officeDirsOf, pathDirsOf, programNamesOf, pythonNamesOf, systemOf, toolDirsOf, venvPythonOf, type ExternalTool, type Place } from "../../core/platform.ts";
+import { agentDirsOf, dataDirOf, folderSyncOf, installCommandOf, officeDirsOf, pathDirsOf, programNamesOf, pythonNamesOf, systemOf, toolDirsOf, venvPythonOf, type ExternalTool, type Place } from "../../core/platform.ts";
 
 export const here = (): Place => ({ system: systemOf(process.platform), home: os.homedir(), env: process.env });
 
@@ -21,6 +22,17 @@ export const agentPath = () =>
   unique([...pathDirsOf(here()), path.dirname(process.execPath), ...toolDirsOf(here()), ...agentDirsOf(here())]).join(path.delimiter);
 
 export const officeDirs = () => officeDirsOf(here());
+
+/** Make a rename in a folder durable, where the system can. */
+export async function syncFolder(dir: string) {
+  if (!folderSyncOf(here().system)) return;
+  const handle = await fsp.open(dir, "r");
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
 
 /** The interpreter of a Python environment in a folder. */
 export const venvPython = (dir: string) => path.join(dir, ...venvPythonOf(here().system));

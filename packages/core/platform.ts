@@ -123,5 +123,8 @@ export const venvPythonOf = (system: System) => (system === "win32" ? ["Scripts"
 /** The names a Python new enough for the pinned wheels goes by; Windows installs it as plain `python`. */
 export const pythonNamesOf = (system: System) => ["python3.12", "python3.13", "python3.11", ...(system === "win32" ? ["python"] : [])];
 
+/** Whether a folder can be synced to disk after a rename in it. Windows refuses a sync of a folder; a rename there is the file system's own to keep. */
+export const folderSyncOf = (system: System) => system !== "win32";
+
 /** Whether builds and analyses can be isolated on this system yet (the sandbox backends are per system). */
 export const sandboxOf = (system: System): "sandbox-exec" | null => (system === "darwin" ? "sandbox-exec" : null);
