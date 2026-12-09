@@ -171,5 +171,8 @@ test("a Windows access list read from its SDDL: inherited or not, and the accoun
   assert.deepEqual(sddlAccessOf(`O:BAG:SYD:AI(A;ID;FA;;;${me})(A;ID;0x1200a9;;;BU)(D;;FA;;;WD)S:AI(AU;SA;FA;;;WD)`), { inherits: true, allowed: [me, "S-1-5-32-545"] });
   // An alias the table does not know stays an alias, never one of the kept accounts.
   assert.deepEqual(sddlAccessOf("D:P(A;;FA;;;XX)").allowed, ["XX"]);
+  // The machine's own Administrator is written LA: read as the person's account only when it is that account.
+  assert.deepEqual(sddlAccessOf("D:P(A;;FA;;;LA)(A;;FA;;;SY)", me).allowed, [me, "S-1-5-18"]);
+  assert.deepEqual(sddlAccessOf("D:P(A;;FA;;;LA)", "S-1-5-21-1-2-3-1001").allowed, ["LA"]);
   assert.deepEqual(keptAccountsOf(me), [me, "S-1-5-18", "S-1-5-32-544"]);
 });

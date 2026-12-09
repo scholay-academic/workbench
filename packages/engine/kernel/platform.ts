@@ -85,7 +85,7 @@ export function windowsAccessOf(file: string) {
     execFileSync(windowsProgram("icacls.exe"), [file, "/save", out], { stdio: "ignore", windowsHide: true });
     const sddl = fs.readFileSync(out, "utf16le").split(/\r?\n/).find((l) => l.includes("D:"));
     if (!sddl) throw new Error(`No access list was read for ${file}`);
-    return sddlAccessOf(sddl);
+    return sddlAccessOf(sddl, windowsAccountSid());
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

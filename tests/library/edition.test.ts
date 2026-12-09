@@ -77,7 +77,11 @@ test("a file taken in is read and then given its edition: running heads and page
 
 test(
   "with a layout, figures are cut out of their page, cleaned and set in; a new edition replaces the old one in one write",
-  { skip: !(has("magick") && has("pdftoppm")) && "needs ImageMagick and Poppler" },
+  {
+    skip:
+      (!(has("magick") && has("pdftoppm")) && "needs ImageMagick and Poppler") ||
+      (process.platform === "win32" && "the stand-in for the layout model's Python is a shell script, which Windows does not run as a program"),
+  },
   async () => {
     const f = await engineFixture("scholay-edition-", { autoEdition: true });
     const saved = { python: process.env.SCHOLAY_SOURCES_PYTHON, model: process.env.SCHOLAY_LAYOUT_MODEL };

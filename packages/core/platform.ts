@@ -300,14 +300,15 @@ const sddlAliases: Record<string, string> = {
  * What a Windows access list, as SDDL (the form `icacls /save` writes), lets in: whether it inherits from its
  * folder (no P after D:), and the accounts its allowing entries name, as security identifiers. An account the
  * SDDL names by a two-letter alias this table does not know is returned as the alias, so it is never taken
- * for one of the kept accounts.
+ * for one of the kept accounts. The machine's own Administrator account (the one whose identifier ends in 500)
+ * is written LA; given the person's account and it is that one, LA is read as it.
  */
-export function sddlAccessOf(sddl: string): { inherits: boolean; allowed: string[] } {
+export function sddlAccessOf(sddl: string, account?: string): { inherits: boolean; allowed: string[] } {
   const dacl = sddl.slice(sddl.indexOf("D:") + 2).split(/[SO]:\(?/)[0];
   const flags = dacl.match(/^[A-Z]*/)?.[0] ?? "";
   const allowed = [...dacl.matchAll(/\(([A-Z]+);[^;]*;[^;]*;[^;]*;[^;]*;([^)]+)\)/g)]
     .filter((m) => m[1] === "A")
-    .map((m) => sddlAliases[m[2]] ?? m[2]);
+    .map((m) => (m[2] === "LA" && account && /-500$/.test(account) ? account : (sddlAliases[m[2]] ?? m[2])));
   return { inherits: !flags.includes("P"), allowed: [...new Set(allowed)] };
 }
 
