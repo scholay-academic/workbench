@@ -1,12 +1,7 @@
-/** Why an operation did not do what it was asked. The code is stable; the message is English and translated by the interface. */
-export type ErrorCode =
-  | "invalid_input"
-  | "not_found"
-  | "conflict"
-  | "refused"
-  | "cancelled"
-  | "unavailable"
-  | "internal";
+import type { ErrorCode } from "../protocol/wire.ts";
+
+/** Why an operation did not do what it was asked: stated by the protocol (`packages/protocol/wire.ts`). */
+export type { ErrorCode };
 
 export class OperationError extends Error {
   constructor(

@@ -6,6 +6,7 @@ import { pageHead } from "./page-head.ts";
 import { formatIcon } from "./projects.ts";
 import { projectPathOf } from "../current-project.ts";
 import { DeliveryModal, renderDeliveries, type Deliverable } from "./progress.ts";
+import { checksState, renderChecks } from "./output-checks.ts";
 
 export const OUTPUT_VIEW = "scholay-output";
 
@@ -89,6 +90,8 @@ export class OutputView extends ItemView {
   private all = false;
   /** Counts refreshes: one overtaken by a later one draws nothing, so the page is never drawn twice or from older data. */
   private turn = 0;
+  /** The independent checks' choices and last result, kept across redraws, for one project. */
+  private checks = { projectId: "", state: checksState() };
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -199,6 +202,9 @@ export class OutputView extends ItemView {
       }
     }
     if (!data.builds.length) body.createEl("p", { cls: "scholay-empty", text: t("Nothing has been built yet.") });
+    if (this.checks.projectId !== projectId) this.checks = { projectId, state: checksState() };
+    await renderChecks(body, this.link, projectId, this.checks.state, () => void this.refresh());
+    if (turn !== this.turn) return;
     await renderDeliveries(this.app, this.link, body, projectId, this.deliverable(data.builds));
     await this.renderData(body, projectId);
     body.scrollTop = scroll;

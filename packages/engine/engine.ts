@@ -35,8 +35,10 @@ import { systemOperations } from "./operations/system.ts";
 import { Catalogues } from "./research/catalogues.ts";
 import { Tools } from "./tools/tools.ts";
 import { guideOperations } from "./operations/guides.ts";
+import { packageVersion } from "../protocol/package-version.ts";
 
-export const engineVersion = "0.1.0";
+/** The engine's version: the repository's package.json, read into the bundle when it is built. */
+export const engineVersion: string = packageVersion;
 /**
  * Which build of the engine this process runs: the digest of the file it was started from. A client that ships
  * its own engine file compares the two, since an engine keeps running while any client is connected.
@@ -79,6 +81,21 @@ export function isLiveData(p: string) {
   });
 }
 
+/** What the served door says of itself. The token is in the file named, never in a result. */
+export type ServedState = {
+  listening: boolean;
+  url?: string;
+  port?: number;
+  tokenFile?: string;
+  staticDir?: string | null;
+  origins?: string[];
+};
+export type ServedControl = {
+  start(options: { port?: number; staticDir?: string | null; origins?: string[] }): Promise<ServedState>;
+  stop(): Promise<ServedState>;
+  state(): ServedState;
+};
+
 export type EngineOptions = {
   dataDir: string;
   /** Used when the data folder has none recorded yet. */
@@ -90,8 +107,15 @@ export type EngineOptions = {
 };
 
 export class Engine {
-  /** Door 1 sets this: the connections open now, whose counts are newer than what is stored. */
-  openConnections: () => { id: string }[] = () => [];
+  /**
+   * Door 1 sets this: the connections open now, whose counts are newer than what is stored. `held` is false for the
+   * served door's HTTP calls, which share one record while the door listens but hold no connection between calls.
+   */
+  openConnections: () => { id: string; name: string; held: boolean }[] = () => [];
+  /** Door 1 sets this: the served door (`scholay serve`), started and stopped beside it. Null when no door runs. */
+  served: ServedControl | null = null;
+  /** The process that runs the engine sets this: how to stop it, through `engine.stop`. Null where nothing can. */
+  requestStop: ((why: string) => void) | null = null;
   readonly events = new EventBus();
   readonly store: Store;
   readonly journal: Journal;

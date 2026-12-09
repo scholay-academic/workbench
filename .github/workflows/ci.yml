@@ -29,8 +29,12 @@ jobs:
           cache: npm
       - if: runner.os == 'macOS'
         run: brew install poppler tesseract
+      # Builds and analyses run under bubblewrap on Linux. Ubuntu 24.04 refuses the unprivileged user
+      # namespaces bubblewrap makes unless AppArmor is told otherwise; the runner is a throwaway machine.
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr
+        run: |
+          sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: runner.os == 'Windows'
         run: choco install poppler -y --no-progress
       - run: npm ci
@@ -43,6 +47,42 @@ jobs:
           npm run i18n:check
           node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test --test-timeout=90000 --test-force-exit "tests/**/*.test.ts"
       - run: npm run build
+  builds:
+    # A real PDF (latexmk and XeLaTeX) and Word file (Pandoc) of a small invented paper, built in the
+    # sandbox, with the sandbox's own guarantees proved alongside. SCHOLAY_REQUIRE_BUILDS turns a skip
+    # for a missing program or sandbox into a failure, so the job cannot pass without building.
+    name: Builds in the sandbox (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 23
+          cache: npm
+      # Ubuntu 24.04's Pandoc is 3.1.3, which writes a link to an anchor as \hypertarget and \hyperlink where
+      # later versions write \label and \hyperref; the PDF's link goes to the same place either way. XeLaTeX sets
+      # any link with the pzdr font, which is in texlive-fonts-recommended (a recommendation, left out here).
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap pandoc poppler-utils latexmk texlive-xetex texlive-latex-extra texlive-fonts-recommended texlive-bibtex-extra biber lmodern
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: runner.os == 'macOS'
+        run: |
+          brew install pandoc poppler
+          brew install --cask basictex
+          echo /Library/TeX/texbin >> "$GITHUB_PATH"
+          sudo /Library/TeX/texbin/tlmgr update --self
+          sudo /Library/TeX/texbin/tlmgr install latexmk
+      - run: npm ci
+      - run: node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test tests/outputs/sandbox.test.ts
+        env:
+          SCHOLAY_REQUIRE_BUILDS: "1"
   writing:
     name: Word exporter tests
     runs-on: macos-latest

@@ -1,4 +1,4 @@
-// The project's main view (docs/milestones/r12.md): contents, works and progress, the same frame for every genre.
+// The project's main view (writing-model 8, milestone R12): contents, works and progress, the same frame for every genre.
 // Parts with roles in place of chapters; the whole text only with a reading order; Obsidian syntax found in a
 // manuscript; purposes with their latest build; the timeline with the next thing due.
 import test from "node:test";

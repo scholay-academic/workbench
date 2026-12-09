@@ -8,13 +8,16 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { cslItem, cslName, latexCandidates, latexMacroValues, latexFootnotes, latexReferences, markdownFootnotes, markdownImages, markdownLanguageSpans, obsidianEmbedsToPandoc, parseTemplateName, texLogProblems } from "../../packages/core/outputs.ts";
 import { latexInputs } from "../../packages/engine/outputs/inputs.ts";
-import { findProgram, sandboxProfile } from "../../packages/engine/outputs/sandbox.ts";
+import { findProgram, sandboxProfile, sandboxState } from "../../packages/engine/outputs/sandbox.ts";
 import { digest } from "../../packages/engine/kernel/files.ts";
 import { engineFixture } from "../helpers.ts";
 import { makePdf, paragraph } from "../pdf.ts";
 
 const have = (name: string) => !!findProgram(name);
-const canBuild = process.platform === "darwin" && have("pandoc") && have("latexmk") && have("xelatex");
+const isolated = !!(await sandboxState()).backend;
+const canBuild = isolated && have("pandoc") && have("latexmk") && have("xelatex");
+/** The paper template sets Times New Roman and Songti SC, which macOS ships; elsewhere its PDF waits for them. */
+const paperFonts = process.platform === "darwin";
 
 test("a LaTeX file's references are read without running TeX; what cannot be followed is said", () => {
   const r = latexReferences(String.raw`\documentclass{ctexart}
@@ -151,7 +154,7 @@ const built = async (f: Awaited<ReturnType<typeof engineFixture>>, projectId: st
   return (await f.call("outputs.builds", { projectId })).builds.find((x: any) => x.id === b.id);
 };
 
-test("a Markdown paper builds to PDF and Word with page-bottom notes and its language marks; then review, delivery and clearing", { skip: canBuild ? false : "needs macOS, Pandoc and XeLaTeX" }, async () => {
+test("a Markdown paper builds to PDF and Word with page-bottom notes and its language marks; then review, delivery and clearing", { skip: canBuild && paperFonts ? false : "needs a sandbox, Pandoc, XeLaTeX and the paper template's macOS fonts" }, async () => {
   const f = await engineFixture("scholay-build-");
   try {
     const { project, chapter } = await markdownProject(f);
@@ -243,7 +246,7 @@ test("a Markdown paper builds to PDF and Word with page-bottom notes and its lan
   }
 });
 
-test("a build is refused past a cited key with no record, and one build runs at a time and can be stopped", { skip: canBuild ? false : "needs macOS, Pandoc and XeLaTeX" }, async () => {
+test("a build is refused past a cited key with no record, and one build runs at a time and can be stopped", { skip: canBuild ? false : "needs a sandbox, Pandoc and XeLaTeX" }, async () => {
   const f = await engineFixture("scholay-build2-");
   try {
     const { project, chapter } = await markdownProject(f);
@@ -266,7 +269,7 @@ test("a build is refused past a cited key with no record, and one build runs at 
   }
 });
 
-test("a LaTeX manuscript compiles from its staged inputs with the project unreadable, and to HTML through Pandoc", { skip: canBuild && have("biber") ? false : "needs macOS, Pandoc, XeLaTeX and Biber" }, async () => {
+test("a LaTeX manuscript compiles from its staged inputs with the project unreadable, and to HTML through Pandoc", { skip: canBuild && have("biber") ? false : "needs a sandbox, Pandoc, XeLaTeX and Biber" }, async () => {
   const f = await engineFixture("scholay-build3-");
   try {
     const p = await latexProject(f);
@@ -317,7 +320,7 @@ test("on restart a build that was running is interrupted and is not run again", 
   }
 });
 
-test("an analysis runs on frozen inputs with the project and the network out of reach; artefacts go to a candidate folder", { skip: process.platform === "darwin" && have("python3") ? false : "needs macOS and python3" }, async () => {
+test("an analysis runs on frozen inputs with the project and the network out of reach; artefacts go to a candidate folder", { skip: isolated && have("python3") ? false : "needs a sandbox and python3" }, async () => {
   const f = await engineFixture("scholay-analysis-");
   try {
     const p = await f.call("projects.create", { name: "A", folder: path.join(f.root, "projects", "A") });
@@ -368,8 +371,10 @@ test("the paper template, version 2: an HTML anchor is a link target, subscript 
   const md = 'K₇ = 0.092\n\n<span id="place"></span>\n\nSee [there](#place).\n\n![图 3 · Growth](x.png)\n';
   const latex = run(md, "latex");
   assert.match(latex, /K\\textsubscript\{7\} = 0\.092/);
-  assert.match(latex, /\\label\{place\}/);
-  assert.match(latex, /\\hyperref\[place\]\{there\}/);
+  // Pandoc 3.1.3 (Ubuntu 24.04) writes \hypertarget and \hyperlink, later versions \label and \hyperref.
+  // Either way the PDF's link goes to the same place on the same page; what matters is that the two agree.
+  assert.ok((/\\label\{place\}/.test(latex) && /\\hyperref\[place\]\{there\}/.test(latex))
+    || (/\\hypertarget\{place\}/.test(latex) && /\\hyperlink\{place\}\{there\}/.test(latex)), latex);
   assert.match(latex, /\\captionsetup\{labelformat=empty\}/);
   // Elsewhere the text is as written; a caption with no label of its own keeps the template's number.
   assert.match(run(md, "html"), /K₇ = 0\.092[\s\S]*<span id="place"><\/span>/);
@@ -378,7 +383,7 @@ test("the paper template, version 2: an HTML anchor is a link target, subscript 
   assert.doesNotMatch(await fs.readFile(path.join(import.meta.dirname, "../../templates/scholay-paper/1/languages.lua"), "utf8"), /subscript/);
 });
 
-test("a build is of one purpose: its formats, its parts and the project's purposes.yaml as an input", { skip: canBuild ? false : "needs macOS, Pandoc and XeLaTeX" }, async () => {
+test("a build is of one purpose: its formats, its parts and the project's purposes.yaml as an input", { skip: canBuild ? false : "needs a sandbox, Pandoc and XeLaTeX" }, async () => {
   const f = await engineFixture("scholay-purpose-");
   try {
     // A paper's default purpose: the editable copy is Word, and the record names it.

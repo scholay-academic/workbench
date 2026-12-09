@@ -4,15 +4,31 @@ import { tr } from "../../core/i18n.ts";
 import { operation } from "../catalogue.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
+import { servedOriginPattern, servedPorts } from "../doors/served/limits.ts";
 import { importDraft, listDrafts, readDraft } from "../manuscript/drafts.ts";
 import { catalogueKinds, recordFromCsl } from "../research/catalogues.ts";
 import { normaliseDoi } from "../../core/records.ts";
+import { PROTOCOL_VERSION } from "../../protocol/version.ts";
+import { engineBuild, engineVersion } from "../engine.ts";
 
 const op = operation<Engine, any, any>;
 const Prompt = z.object({ id: z.string(), title: z.string(), text: z.string() });
 const Draft = z.object({ id: z.string(), name: z.string(), bytes: z.number(), version: z.string(), importedAt: z.number(), kind: z.string(), change: z.boolean() });
 
 const Tool = z.object({ id: z.string(), purpose: z.string(), found: z.string().nullable(), install: z.enum(["scholay", "homebrew", "manual"]), command: z.string().optional(), detail: z.string().optional() });
+
+const ServedState = z.object({
+  listening: z.boolean(),
+  url: z.string().optional(),
+  port: z.number().optional(),
+  tokenFile: z.string().optional(),
+  staticDir: z.string().nullable().optional(),
+  origins: z.array(z.string()).optional(),
+});
+const servedDoor = (engine: Engine) => {
+  if (!engine.served) throw new OperationError("unavailable", tr("The served door opens only beside door 1 of a running engine"));
+  return engine.served;
+};
 
 /** What belongs to no one module: offline mode, saved prompts, drafts written elsewhere, the online catalogues, the tools. */
 export const systemOperations = [
@@ -118,7 +134,7 @@ export const systemOperations = [
     policy: "never",
     host: ["confirm"],
     run: async ({ engine, host }, { id, confirmed }) => {
-      const tool = engine.tools.status().find((t) => t.id === id);
+      const tool = (await engine.tools.status()).find((t) => t.id === id);
       if (!tool) throw new OperationError("not_found", tr("There is no such tool"));
       if (!confirmed) {
         if (!host.has("confirm")) throw new OperationError("refused", tr("Installing a tool needs a person's confirmation"));
@@ -133,6 +149,17 @@ export const systemOperations = [
   }),
 
   op({
+    name: "system.version",
+    class: "query",
+    summary: "The engine's version (its package's), the version of door 1's protocol it speaks, the digest of the file it runs from, and the Node it runs on. A client compares them with the range it needs at connection.",
+    input: z.object({}),
+    output: z.object({ engine: z.string(), protocol: z.string(), build: z.string(), node: z.string() }),
+    effects: [],
+    policy: "free",
+    host: [],
+    run: () => ({ engine: engineVersion, protocol: PROTOCOL_VERSION, build: engineBuild, node: process.version }),
+  }),
+  op({
     name: "engine.setOffline",
     class: "act",
     summary: "Go offline or online. Offline, nothing is asked of the network and no turn is sent to an agent; reading and editing local materials go on. Refused while a turn or a build runs. Nothing is sent again when going back online.",
@@ -146,18 +173,88 @@ export const systemOperations = [
   op({
     name: "engine.connections",
     class: "query",
-    summary: "The last connections that gave the engine token: the name each client stated, when it was open, how many calls it made, and which operations other than queries it called. The interface connects this way; so does anything else that read the token from the data folder.",
+    summary: "The last connections that gave the engine token or the served door's token: the name each client stated, when it was open, how many calls it made, and which operations other than queries it called. The interface connects this way; so does anything else that read the token from the data folder.",
     input: z.object({}),
     output: z.array(z.object({ id: z.string(), name: z.string(), openedAt: z.number(), closedAt: z.number().optional(), calls: z.number(), changes: z.record(z.string(), z.number()) })),
     effects: [],
     policy: "never",
     host: [],
     run: ({ engine }) => {
-      const open = new Map(engine.openConnections().map((c) => [c.id, c]));
+      const open = new Map(engine.openConnections().map(({ held: _, ...c }) => [c.id, c]));
       return engine.store
         .setting<{ id: string }[]>("door.connections", [])
         .map((c) => open.get(c.id) ?? c)
         .reverse();
+    },
+  }),
+  op({
+    name: "engine.serve",
+    class: "act",
+    summary:
+      "Open the served door (`scholay serve`): HTTP and WebSocket on 127.0.0.1, beside the interface's socket, with the same operations, events and host requests. A fresh session token is written to serve.json in the data folder (mode 0600) and is never returned. staticDir: a folder of static files (a built panel) served at / behind the same token; it may not be, hold or lie in the data folder, the library or a project's folder. origins: origins besides the door's own that may call it, such as a webview's, over the WebSocket and over POST /rpc (CORS). While the door listens the engine does not stop when idle.",
+    input: z.object({
+      port: z.number().int().min(servedPorts.min).max(servedPorts.max).optional(),
+      staticDir: z.string().min(1).nullable().optional(),
+      origins: z.array(z.string().regex(servedOriginPattern)).max(16).optional(),
+    }),
+    output: ServedState,
+    effects: ["file"],
+    policy: "never",
+    host: [],
+    run: ({ engine }, input) => servedDoor(engine).start(input),
+  }),
+  op({
+    name: "engine.serveStop",
+    class: "act",
+    summary: "Close the served door: serve.json is removed and its connections end; a WebSocket that made this call gets the answer first. Door 1 stays.",
+    input: z.object({}),
+    output: ServedState,
+    effects: ["file"],
+    policy: "never",
+    host: [],
+    run: ({ engine }) => servedDoor(engine).stop(),
+  }),
+  op({
+    name: "engine.serveState",
+    class: "query",
+    summary: "Whether the served door listens, at which address, and the file its token is in.",
+    input: z.object({}),
+    output: ServedState,
+    effects: [],
+    policy: "never",
+    host: [],
+    run: ({ engine }) => engine.served?.state() ?? { listening: false },
+  }),
+  op({
+    name: "engine.stop",
+    class: "act",
+    summary:
+      "Stop the engine for this data folder: it closes its door and its store and exits. While a turn or a build runs, or another client is connected, a person confirms first: the running work is then recorded as interrupted and the other clients lose their engine. Without a way to ask, that is refused.",
+    input: z.object({}),
+    output: z.object({ stopping: z.boolean() }),
+    effects: [],
+    policy: "never",
+    host: ["confirm"],
+    run: async ({ engine, host }) => {
+      const stop = engine.requestStop;
+      if (!stop) throw new OperationError("unavailable", tr("This engine is not stopped through its door"));
+      // The served door's HTTP calls hold no connection between calls, so no client there loses its engine.
+      const others = engine.openConnections().filter((c) => c.held && c.id !== host.connection);
+      const busy = engine.assistant.busy() || engine.outputs.busy();
+      if (busy || others.length) {
+        if (!host.has("confirm"))
+          throw new OperationError("refused", tr("The engine was not stopped: a turn or a build is running, or another client is connected, and stopping it needs a person's confirmation"));
+        const names = others.map((c) => c.name).join(", ");
+        const detail = busy && others.length
+          ? tr("A turn or a build is running and will be interrupted. Other clients will lose their engine: {names}.")
+          : busy
+            ? tr("A turn or a build is running and will be interrupted.")
+            : tr("Other clients will lose their engine: {names}.");
+        const yes = await host.request<boolean>("confirm", { message: tr("Stop the engine now?"), detail, vars: { names }, action: tr("Stop") });
+        if (!yes) throw new OperationError("cancelled", tr("The engine was not stopped"));
+      }
+      stop("engine.stop");
+      return { stopping: true };
     },
   }),
   op({

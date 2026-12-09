@@ -1,4 +1,4 @@
-// The writing model (docs/design/writing-model.md; docs/milestones/r9.md):
+// The writing model (docs/design/writing-model.md; milestone R9):
 // genres as profile files, the configuration's format 3, several
 // manuscripts, parts and purposes.
 import test from "node:test";

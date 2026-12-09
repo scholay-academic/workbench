@@ -6,16 +6,23 @@ import {
   agentDirsOf,
   dataDirOf,
   folderSyncOf,
+  imageResizeArgsOf,
+  imageResizersOf,
   installCommandOf,
   nodeCandidatesOf,
   officeDirsOf,
   pathDirsOf,
   programNamesOf,
   pythonNamesOf,
+  sandboxInstallOf,
   sandboxOf,
+  sandboxProgramOf,
   systemOf,
   toolDirsOf,
   venvPythonOf,
+  userNamespaceBlockOf,
+  namespaceRefusalIn,
+  unixSocketFilterOf,
   type Place,
 } from "../../packages/core/platform.ts";
 
@@ -81,10 +88,77 @@ test("a Python environment keeps its interpreter where the system puts it", () =
   assert.ok(pythonNamesOf("win32").includes("python") && !pythonNamesOf("linux").includes("python"));
 });
 
-test("an install command is the system's own, and only macOS has a sandbox so far", () => {
+test("an install command is the system's own; macOS and Linux have a sandbox, Windows none yet", () => {
   assert.match(installCommandOf("pandoc", "darwin"), /^brew /);
   assert.match(installCommandOf("pandoc", "linux"), /apt install pandoc/);
   assert.match(installCommandOf("pandoc", "win32"), /^winget install /);
-  assert.deepEqual([sandboxOf("darwin"), sandboxOf("linux"), sandboxOf("win32")], ["sandbox-exec", null, null]);
+  assert.deepEqual([sandboxOf("darwin"), sandboxOf("linux"), sandboxOf("win32")], ["sandbox-exec", "bubblewrap", null]);
+  assert.deepEqual([sandboxProgramOf("sandbox-exec"), sandboxProgramOf("bubblewrap")], ["/usr/bin/sandbox-exec", "bwrap"]);
+  assert.deepEqual([sandboxInstallOf("sandbox-exec"), sandboxInstallOf("bubblewrap")], [null, "sudo apt install bubblewrap"]);
+  // Why bubblewrap cannot make its namespaces, from the kernel's settings.
+  // Each with the value that allows them, which is not 0 for every setting.
+  assert.deepEqual(userNamespaceBlockOf({ apparmorRestrict: "1\n", unprivilegedClone: "1", maxUserNamespaces: "63000" }), { setting: "kernel.apparmor_restrict_unprivileged_userns", value: "1", allow: "0" });
+  assert.deepEqual(userNamespaceBlockOf({ apparmorRestrict: null, unprivilegedClone: "0", maxUserNamespaces: null }), { setting: "kernel.unprivileged_userns_clone", value: "0", allow: "1" });
+  assert.deepEqual(userNamespaceBlockOf({ apparmorRestrict: null, unprivilegedClone: null, maxUserNamespaces: "0" }), { setting: "user.max_user_namespaces", value: "0", allow: "15000" });
+  assert.equal(userNamespaceBlockOf({ apparmorRestrict: "0", unprivilegedClone: null, maxUserNamespaces: "100" }), null);
+  // The setting is named only when bubblewrap was refused a namespace or a permission.
+  assert.ok(namespaceRefusalIn("bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"));
+  assert.ok(namespaceRefusalIn("bwrap: No permissions to create new namespace, likely because the kernel does not allow non-privileged user namespaces."));
+  assert.ok(namespaceRefusalIn("bwrap: setting up uid map: Permission denied"));
+  assert.ok(!namespaceRefusalIn("bwrap: Unknown option --perms"));
+  assert.ok(!namespaceRefusalIn("bwrap: Can't find source path /nix: No such file or directory"));
   assert.deepEqual([folderSyncOf("darwin"), folderSyncOf("linux"), folderSyncOf("win32")], [true, true, false]);
+});
+
+test("the filter of Unix sockets is classic BPF for x86-64 and arm64, and none for another processor", () => {
+  const read = (f: Uint8Array) => {
+    const v = new DataView(f.buffer);
+    return Array.from({ length: f.length / 8 }, (_, i) => [v.getUint16(i * 8, true), v.getUint8(i * 8 + 2), v.getUint8(i * 8 + 3), v.getUint32(i * 8 + 4, true)]);
+  };
+  for (const [arch, audit, socket, socketpair] of [["x64", 0xc000003e, 41, 53], ["arm64", 0xc00000b7, 198, 199]] as const) {
+    const ins = read(unixSocketFilterOf(arch)!);
+    // First the processor's ABI, then the call; the last three are allow, EPERM and ENOSYS.
+    assert.deepEqual(ins[0], [0x20, 0, 0, 4]);
+    assert.deepEqual(ins[1].slice(0, 2).concat(ins[1][3]), [0x15, 0, audit]);
+    assert.deepEqual(ins.slice(-3).map((i) => i[3]), [0x7fff0000, 0x50001, 0x50026]);
+    const sock = ins.findIndex((i) => i[0] === 0x15 && i[3] === socket);
+    // socket(): its first argument loaded, AF_UNIX refused, any other family allowed.
+    const domain = sock + 1 + ins[sock][1];
+    assert.deepEqual(ins[domain], [0x20, 0, 0, 16]);
+    assert.equal(ins[domain + 1][3], 1);
+    assert.equal(domain + 2 + ins[domain + 1][1], ins.length - 2, "AF_UNIX goes to EPERM");
+    assert.equal(domain + 2 + ins[domain + 1][2], ins.length - 3, "another family goes to allow");
+    // socketpair(): AF_UNIX with a type that is SOCK_STREAM once its flags are masked; a datagram or
+    // packet pair, which could send to a socket file, and any other family go to EPERM.
+    const pair = ins.findIndex((i) => i[0] === 0x15 && i[3] === socketpair);
+    const pairDomain = pair + 1 + ins[pair][1];
+    assert.deepEqual(ins[pairDomain], [0x20, 0, 0, 16]);
+    assert.equal(ins[pairDomain + 1][3], 1);
+    assert.equal(pairDomain + 2 + ins[pairDomain + 1][2], ins.length - 2, "another family's pair goes to EPERM");
+    const type = pairDomain + 2 + ins[pairDomain + 1][1];
+    assert.deepEqual(ins.slice(type, type + 3).map((i) => [i[0], i[3]]), [[0x20, 24], [0x54, 0xf], [0x15, 1]]);
+    assert.equal(type + 3 + ins[type + 2][1], ins.length - 3, "a stream pair goes to allow");
+    assert.equal(type + 3 + ins[type + 2][2], ins.length - 2, "a datagram or packet pair goes to EPERM");
+    // A jump never leaves the program.
+    ins.forEach((i, n) => i[0] === 0x15 || i[0] === 0x35 ? assert.ok(n + 1 + Math.max(i[1], i[2]) < ins.length) : null);
+  }
+  // For LibreOffice: a stream socket of its own, connect refused for every family, a datagram socket or pair refused.
+  const office = read(unixSocketFilterOf("x64", { office: true })!);
+  const connect = office.findIndex((i) => i[0] === 0x15 && i[3] === 42);
+  assert.deepEqual(office[connect + 1 + office[connect][1]], [0x06, 0, 0, 0x5006f], "connect gives ECONNREFUSED");
+  const type = office.findIndex((i) => i[0] === 0x20 && i[3] === 24);
+  assert.deepEqual(office.slice(type + 1, type + 3).map((i) => [i[0], i[3]]), [[0x54, 0xf], [0x15, 1]], "the socket's type, masked, is SOCK_STREAM");
+  assert.equal(read(unixSocketFilterOf("x64")!).findIndex((i) => i[0] === 0x15 && i[3] === 42), -1, "connect is left alone outside office");
+  assert.equal(unixSocketFilterOf("ia32"), null);
+});
+
+test("a smaller copy of an image is made by sips on macOS, else by ImageMagick, reading the format the name says", () => {
+  assert.deepEqual(imageResizersOf("darwin"), ["sips", "magick", "convert"]);
+  assert.deepEqual(imageResizersOf("linux"), ["magick", "convert"]);
+  // On Windows `convert` is a disk tool.
+  assert.deepEqual(imageResizersOf("win32"), ["magick"]);
+  assert.deepEqual(imageResizeArgsOf("sips", "/a/b.png", "/o/p.jpg", 800), ["-Z", "800", "-s", "format", "jpeg", "/a/b.png", "--out", "/o/p.jpg"]);
+  assert.deepEqual(imageResizeArgsOf("magick", "/a/photo.JPG", "/o/p.jpg", 800), ["jpeg:/a/photo.JPG[0]", "-auto-orient", "-thumbnail", "800x800>", "-quality", "85", "jpeg:/o/p.jpg"]);
+  assert.equal(imageResizeArgsOf("convert", "/a/b.tif", "/o/p.jpg", 10)![0], "tiff:/a/b.tif[0]");
+  assert.equal(imageResizeArgsOf("magick", "/a/drawing.svg", "/o/p.jpg", 10), null);
 });

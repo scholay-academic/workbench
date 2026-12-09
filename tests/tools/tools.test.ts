@@ -8,6 +8,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { engineFixture } from "../helpers.ts";
 import { installCommandOf, systemOf } from "../../packages/core/platform.ts";
+import { sandboxState } from "../../packages/engine/outputs/sandbox.ts";
 
 const find = (names: string[]) => {
   for (const n of names)
@@ -39,7 +40,14 @@ test("what Scholay uses is listed with how each is installed", async () => {
   const f = await engineFixture("scholay-tools-status-");
   try {
     const tools = await f.call("tools.status", {});
-    assert.deepEqual(tools.map((t: any) => [t.id, t.install === "scholay"]), [["writing", true], ["analysis", true], ["sources", true], ["pandoc", false], ["poppler", false], ["tesseract", false], ["libreoffice", false], ["imagemagick", false], ["tex", false]]);
+    assert.deepEqual(tools.map((t: any) => [t.id, t.install === "scholay"]), [["writing", true], ["analysis", true], ["sources", true], ["pandoc", false], ["poppler", false], ["tesseract", false], ["libreoffice", false], ["imagemagick", false], ["sandbox", false], ["tex", false]]);
+    // The sandbox: found where it can run, else the reason nothing is built.
+    const sandbox = tools.find((t: any) => t.id === "sandbox");
+    const state = await sandboxState();
+    assert.equal(sandbox.found, state.backend ? state.program : null);
+    if (!state.backend) assert.equal(sandbox.detail, state.reason);
+    // The install command only where the program is missing, never where it is there and blocked.
+    assert.equal(sandbox.command, !state.backend && state.vars?.command ? state.vars.command : undefined);
     // The layout environment counts as there only with the model's weights beside it.
     assert.equal(tools.find((t: any) => t.id === "sources").found, null);
     assert.equal(tools.find((t: any) => t.id === "imagemagick").command, installCommandOf("imagemagick", systemOf(process.platform)));

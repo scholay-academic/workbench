@@ -57,6 +57,14 @@ class ConfirmModal extends Modal {
   }
 }
 
+/** Choose one file on this computer with the system's dialog, of the given extensions; null when cancelled or when there is no dialog. */
+export async function chooseFile(name: string, extensions: string[]): Promise<string | null> {
+  const d = dialog();
+  if (!d) return null;
+  const r = await d.showOpenDialog({ properties: ["openFile"], filters: [{ name, extensions }] });
+  return r.canceled ? null : (r.filePaths[0] ?? null);
+}
+
 export function hostFunctions(app: App): HostHandlers {
   return {
     async pickFiles(p: { multiple?: boolean; folders?: boolean }) {

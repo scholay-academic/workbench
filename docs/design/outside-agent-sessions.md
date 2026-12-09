@@ -4,7 +4,7 @@ Status: **built, 2026-12-03,** with the four choices of section 7 taken as propo
 
 ## 1. The need
 
-A person working in a terminal with Claude Code (or Codex, or any agent that speaks MCP over stdio) wants Scholay's tools in that session: search the library, read sources, propose a manuscript change, check citations. Today the tools reach an agent only through the Assistant: the engine starts the agent over ACP (door 2), opens a job and hands the agent the MCP shim (door 3) with a token bound to that conversation (`engine/assistant/assistant.ts`, `mcpServer`). An agent the person started themselves has no token, so the shim cannot connect.
+A person working in a terminal with Claude Code (or Codex, or any agent that speaks MCP over stdio) wants Scholay's tools in that session: search the library, read sources, propose a manuscript change, check citations. Today the tools reach an agent only through the Assistant: the engine starts the agent over ACP (door 2), opens a job and hands the agent the MCP shim (door 3) with a token bound to that conversation (`packages/engine/assistant/assistant.ts`, `mcpServer`). An agent the person started themselves has no token, so the shim cannot connect.
 
 The goal is a way in for such an agent that keeps every promise of plan section 5.5:
 
@@ -20,7 +20,7 @@ Everything an agent does through door 3 hangs on the job running in the project:
 
 | Piece | Keyed on | Where |
 | --- | --- | --- |
-| Tool calls allowed at all | a running job of the conversation (`callTool` refuses otherwise) | `assistant.ts`, `callTool` |
+| Tool calls allowed at all | a running job of the conversation (`callTool` refuses otherwise) | `packages/engine/assistant/assistant.ts`, `callTool` |
 | Policy | the job's turn scope (`read`, `propose`, `apply`) | `decide(op, r.scope)` |
 | Ledger | the job id | `ledger` store |
 | Questions and confirmations | the job and its conversation, answered in Obsidian | `ask`, `question` |
@@ -50,7 +50,7 @@ While the session is open, the project is busy, as during a turn: the Assistant 
 
 The shim gains a second way to start. Today it reads `SCHOLAY_ENGINE_PORT` and `SCHOLAY_AGENT_TOKEN` from its environment, set by the engine. Started by an outside agent it has neither, so it:
 
-1. reads the data folder (`SCHOLAY_DATA_DIR`, or the default of `engine/engine.ts`) and the port from `engine.lock`;
+1. reads the data folder (`SCHOLAY_DATA_DIR`, or the default of `packages/engine/engine.ts`) and the port from `engine.lock`;
 2. reads `outside-sessions.json` in the data folder, written by the engine with mode `0600`: one entry per open session, `{ jobId, projectId, root, token, scope, openedAt }`;
 3. picks the session whose project root contains the agent's working folder (the shim's `cwd`), or the only open one when there is just one;
 4. connects with `initialize { agentToken }`, exactly as now.
@@ -65,7 +65,7 @@ Identical to a turn, except for what the engine cannot see:
 
 - Tool calls: policy by scope, ledger, confirmations and `ask_user` questions shown in Obsidian. A confirmation that nobody answers expires as today (`askMs`) and counts as no. An outside agent streams nothing to Scholay, so each call is also written to the conversation from the ledger, as a tool call the panel draws.
 - The agent's own file edits: in a turn, ACP lets the engine see an edit tool's call and its files (`takeOwnEdits`). An outside agent tells the engine nothing, so a write it makes with its own tools to a watched file is found only by the watcher and the gate, and is held with the job's attribution. That is promise 2, unchanged. For ordinary files the engine sees nothing, as plan 5.5 point 4 already says.
-- Scope `apply`: at the end of a turn in `apply`, the gathered changes are accepted as one version. For an outside session they are **held for review** in every scope (choice 7.2). The person was not necessarily watching each call, as they are in the Assistant view. For the same reason an acceptance the agent asks for (`manuscript.accept`, `changes.accept`) is put to the person in `apply` too: `decide(op, scope, outside)` in `core/assistant.ts`.
+- Scope `apply`: at the end of a turn in `apply`, the gathered changes are accepted as one version. For an outside session they are **held for review** in every scope (choice 7.2). The person was not necessarily watching each call, as they are in the Assistant view. For the same reason an acceptance the agent asks for (`manuscript.accept`, `changes.accept`) is put to the person in `apply` too: `decide(op, scope, outside)` in `packages/core/assistant.ts`.
 
 ### 3.4 How the session ends
 
@@ -109,6 +109,8 @@ A second packaging (Codex, another editor) is the same `.mcp.json` line and noth
 
 Decided on 2026-12-08 (`full-access-scope.md`, 8.5 and 6a): the token is not hidden. An agent with a shell can also write the data folder's database directly, so hiding the token would not give the protection it suggests, and it would cut off the scripts that change live data as a client of the engine. Instead each connection that gives the engine token is recorded (`engine.connections`), said in Obsidian when it is not Obsidian's own, and listed in the settings.
 
+The command line (roadmap B1, `apps/cli/`, 2026-12-09) is such a client, made for people: it reads the token from the lock, `call` reaches every operation, those with the policy `never` included, and `--yes` answers every confirmation. It opens no new way past the policy, but it makes that way one line in a terminal, where an agent with a shell can type it. It connects as `scholay-cli`, so its connections are recorded and said in Obsidian like any other. Not decided: whether the engine should treat a door-1 client that can confirm differently from the interface (for example, refuse `never` operations and confirmations to a client that is not on a terminal); the command cannot decide it for itself, since any program with the token can state any name.
+
 ## 6. Checks before it counts as done
 
 - Source: tests for open, close, expiry, token removal, refusal with no session, the folder match, `apply` held for review, a direct write held at the gate with the outside job's attribution.
@@ -122,13 +124,13 @@ Decided on 2026-12-08 (`full-access-scope.md`, 8.5 and 6a): the token is not hid
 1. **The entry skill.** `AGENTS.md` says a skill is never written into an agent's own folders. A Claude Code plugin's skill is installed into Claude Code. Proposed: the plugin carries a three-line pointer that is not one of Scholay's skills (it only says to call `guide`); Scholay's own skills stay in `resources/` and are read through `guide`. Or: no skill at all, and the shim's MCP `instructions` say the same.
 2. **Scope `apply`.** Proposed: an outside session never applies on its own; its changes wait for review in Obsidian. Or: behave as a turn does.
 3. **How long a session stays open.** Proposed: until closed, or 2 hours after the last tool call. Taken on 2026-12-03 as the 2-hour rule. Changed on 2026-12-06, on the user's request during a long thesis revision: the person chooses when opening, between the 2-hour rule (still the default) and until closed, which ends at the latest a day after the opening (section 3.4 says why). Everything else about a session, its consent, scope, review and token file, is unchanged.
-4. **Where the plugin lives.** Proposed: in this repository, `packaging/claude-code/`, built with the engine. As built, the shim is copied into the plugin rather than named at the engine's installed path: it is plain JavaScript with no dependency, and the plugin then works wherever Claude Code installs it.
+4. **Where the plugin lives.** Proposed: in this repository, `packaging/claude-code/` (since 2026-12-09 `integrations/claude-code/`), built with the engine. As built, the shim is copied into the plugin rather than named at the engine's installed path: it is plain JavaScript with no dependency, and the plugin then works wherever Claude Code installs it.
 
 ## 8. What was built and checked, 2026-12-03
 
-- Engine: `engine/assistant/assistant.ts` (`openOutside`, `closeOutside`, `closeOutsideOf`, `outsideSessions`, the token file, the idle end), `doors/rpc/server.ts` (the list-only connection), `doors/mcp/shim.mjs` (finding the session), `core/assistant.ts` (the job kind, the rule for acceptances). Operations in `engine/operations/assistant.ts`; the `session` tool in `engine/assistant/tools.ts`.
+- Engine: `packages/engine/assistant/assistant.ts` (`openOutside`, `closeOutside`, `closeOutsideOf`, `outsideSessions`, the token file, the idle end), `packages/engine/doors/rpc/server.ts` (the list-only connection), `packages/engine/doors/mcp/shim.mjs` (finding the session), `packages/core/assistant.ts` (the job kind, the rule for acceptances). Operations in `packages/engine/operations/assistant.ts`; the `session` tool in `packages/engine/assistant/tools.ts`.
 - Obsidian: More → Open a session for an outside agent, the command of the same name, the panel in place of the composer with Close, translations in `locales/`.
-- Claude Code plugin: `packaging/claude-code/`, built by `npm run build:claude-code` (and `npm run build`) into `dist/claude-code`.
+- Claude Code plugin: `integrations/claude-code/`, built by `npm run build:claude-code` (and `npm run build`) into `dist/claude-code`.
 - Source: `tests/assistant/outside.test.ts`, run in `npm run check` (219 tests pass).
 - Obsidian: a separate trial instance, a trial data folder and project: opened from the command, the panel shown, `outside-sessions.json` mode `0600` without the engine token, closed by the agent, the panel back to "no session", the change waiting for review, the calls drawn in the conversation.
 - Real model: Claude Code 2.1.330 started in the trial project's folder with `--plugin-dir dist/claude-code/scholay` called `guide`, `manuscript`, `manuscript_propose` and `session close`; the chapter was untouched and the change waited for review. A direct write by a real model was not tried; it is held at the gate in the source test.

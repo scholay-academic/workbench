@@ -1,14 +1,18 @@
 /**
- * Programs a build runs (distillation, 7.1): in a macOS sandbox with no
- * network, writes confined to the staging folder and the system's temporary
- * folders, and the project folder unreadable. TeX also runs with paranoid
- * file access, so it reads nothing by absolute path outside its own trees.
- * A program has a time limit and can be stopped.
+ * Programs a build runs (distillation, 7.1): in a sandbox with no network, writes confined to the
+ * staging folder and temporary folders, and the project folder unreadable. TeX also runs with paranoid
+ * file access, so it reads nothing by absolute path outside its own trees. A program has a time limit
+ * and can be stopped.
+ *
+ * Two backends keep the same guarantee: macOS's `sandbox-exec` with a profile, and bubblewrap on Linux
+ * with the same rules as mounts, namespaces and a seccomp filter. A system with neither, or a Linux machine where
+ * bubblewrap is missing or cannot make its namespaces, refuses to build and says why; nothing is ever
+ * run unprotected.
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import { here, toolPath } from "../kernel/platform.ts";
-import { sandboxOf } from "../../core/platform.ts";
+import { findProgram, here, toolPath } from "../kernel/platform.ts";
+import { namespaceRefusalIn, sandboxInstallOf, sandboxOf, sandboxProgramOf, unixSocketFilterOf, userNamespaceBlockOf, type SandboxBackend } from "../../core/platform.ts";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -26,10 +30,10 @@ const real = (p: string) => {
 };
 const quote = (p: string) => `"${p.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 
-/** The sandbox profile: everything readable but the denied folders, nothing writable but the allowed ones, no network. */
 /** LibreOffice's own single-instance socket: the one thing it must create outside staging, since a socket's path has to be short. */
 const officeSocket = String.raw`#"^(/private)?/tmp/OSL_PIPE_[0-9]+_SingleOfficeIPC_[0-9a-f]+$"`;
 
+/** The macOS profile: everything readable but the denied folders, nothing writable but the allowed ones, no network. */
 export function sandboxProfile(options: { write: string[]; deny: string[]; office?: boolean }) {
   const write = [...new Set(options.write.flatMap((p) => [p, real(p)]))];
   const deny = [...new Set(options.deny.flatMap((p) => [p, real(p)]))];
@@ -45,7 +49,163 @@ export function sandboxProfile(options: { write: string[]; deny: string[]; offic
   ].join("\n");
 }
 
-export { findProgram, toolPath } from "../kernel/platform.ts";
+/**
+ * bubblewrap's arguments for the same rules as the macOS profile, in the order bubblewrap applies them:
+ *
+ * - everything readable: the whole file system bound read-only (`allow default`, `deny file-write*`);
+ * - no network: a network namespace of its own, with only its own loopback, and a seccomp filter
+ *   (`unixSocketFilterOf`, loaded from the descriptor `seccomp`) that leaves no way to a socket file
+ *   (`deny network*`, which on macOS covers a socket file too: a network namespace does not, and a
+ *   read-only mount stops neither a connect nor a datagram sent to its path, so the session bus or
+ *   Docker's socket would otherwise be reached). It refuses `socket(AF_UNIX, …)` and every
+ *   `socketpair` but a stream one, which is connected to itself and names nothing outside, so no Unix
+ *   socket can connect or send to a path. For LibreOffice the filter lets it make a stream socket and
+ *   listen on it in the sandbox's /tmp, and refuses every connect, where macOS allows its
+ *   `/tmp/OSL_PIPE_…` file alone;
+ * - writes only to the staging folder and the folders named, bound writable; the temporary folders are
+ *   the sandbox's own, empty and dropped when it ends (macOS lets a program write the system's; here
+ *   nothing it writes there outlives it). What must stay readable and lies in a temporary folder (the
+ *   folder above the program's, a Python environment in a data folder made with mktemp) is bound back
+ *   read-only;
+ * - its own /proc for its own processes only, so no other process's open folder or root is reachable
+ *   through /proc; a /dev of its own with the null, zero, random and terminal devices;
+ * - last, so it holds wherever the project is: each denied folder covered by an empty folder no one may
+ *   list, read or write, mounted read-only;
+ * - no capabilities, a session of its own (no typing into the engine's terminal), and it ends with the engine.
+ */
+export function bubblewrapArgs(options: { write: string[]; deny: string[]; temp: string[]; read?: string[]; seccomp: number }) {
+  const write = [...new Set(options.write.map(real))].filter((p) => fs.existsSync(p));
+  const deny = [...new Set(options.deny.map(real))].filter((p) => fs.existsSync(p));
+  const temp = [...new Set(["/tmp", "/var/tmp", ...options.temp.map(real)])].filter((p) => p !== "/" && fs.existsSync(p));
+  const within = (p: string, dir: string) => p === dir || p.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
+  const read = [...new Set((options.read ?? []).map(real))].filter((p) => fs.existsSync(p) && !temp.includes(p) && temp.some((t) => within(p, t)));
+  return [
+    "--unshare-all",
+    "--die-with-parent",
+    "--new-session",
+    "--cap-drop",
+    "ALL",
+    "--ro-bind",
+    "/",
+    "/",
+    "--proc",
+    "/proc",
+    "--dev",
+    "/dev",
+    ...temp.flatMap((p) => ["--tmpfs", p]),
+    ...read.flatMap((p) => ["--ro-bind", p, p]),
+    ...write.flatMap((p) => ["--bind", p, p]),
+    ...deny.flatMap((p) => ["--perms", "0000", "--tmpfs", p, "--remount-ro", p]),
+    "--seccomp",
+    String(options.seccomp),
+    "--",
+  ];
+}
+
+export type SandboxState = { backend: SandboxBackend; program: string } | { backend: null; reason: string; vars?: Record<string, string> };
+
+/** The kernel settings that may refuse a user namespace, as they read on this machine. */
+const kernelSetting = (file: string) => {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+let probed: { at: number; state: Promise<SandboxState> } | null = null;
+
+/**
+ * Whether builds can be isolated on this machine, and how. On Linux bubblewrap is tried once, with the
+ * mounts and the filter a build uses, before it is trusted; a failure is tried again after a minute,
+ * so installing bubblewrap or allowing its namespaces takes effect without restarting the engine. The
+ * try runs as a child process the engine waits on without blocking: every caller in the meantime
+ * shares it.
+ */
+export function sandboxState(): Promise<SandboxState> {
+  if (probed && Date.now() - probed.at < 60_000) return probed.state;
+  const previous = probed;
+  const state = (async () => {
+    const before = previous && (await previous.state);
+    return before && before.backend ? before : probe();
+  })();
+  probed = { at: Date.now(), state };
+  return state;
+}
+
+/** bubblewrap's filter, written to a file and opened, for its `--seccomp` descriptor; null where this processor has none. */
+async function openFilter(dir: string, office = false) {
+  const filter = unixSocketFilterOf(process.arch, { office });
+  if (!filter) return null;
+  const file = path.join(dir, ".scholay-sandbox.bpf");
+  await fsp.writeFile(file, filter);
+  return fsp.open(file, "r");
+}
+
+/** Run bubblewrap with its arguments and the filter on descriptor 3; resolves with the exit code and what it said on stderr. */
+function bubblewrap(program: string, args: string[], filter: fsp.FileHandle, limitMs: number) {
+  return new Promise<{ code: number | null; said: string }>((resolve) => {
+    const child = spawn(program, args, { stdio: ["ignore", "ignore", "pipe", filter.fd], env: { PATH: toolPath() } });
+    let said = "";
+    child.stderr!.on("data", (d) => (said += d));
+    const timer = setTimeout(() => child.kill("SIGKILL"), limitMs);
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      resolve({ code: null, said: e.message });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code, said });
+    });
+  });
+}
+
+async function probe(): Promise<SandboxState> {
+  const backend = sandboxOf(here().system);
+  if (!backend) return { backend: null, reason: tr("Builds need a sandbox, and Scholay has none for this system yet; nothing is built unprotected") };
+  const name = sandboxProgramOf(backend);
+  if (backend === "sandbox-exec") return fs.existsSync(name) ? { backend, program: name } : { backend: null, reason: tr("Builds need the macOS sandbox; this system has none") };
+  const program = findProgram(name);
+  if (!program) return { backend: null, reason: tr("Builds need bubblewrap to isolate them, and it was not found. Install it: {command}"), vars: { command: sandboxInstallOf(backend) ?? "" } };
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "scholay-sandbox-probe-"));
+  const filter = await openFilter(dir);
+  try {
+    if (!filter) return { backend: null, reason: tr("Builds need bubblewrap with a filter of Unix sockets, and Scholay has none for this processor ({arch}); nothing is built unprotected"), vars: { arch: process.arch } };
+    const r = await bubblewrap(program, [...bubblewrapArgs({ write: [dir], deny: [dir], temp: [], seccomp: 3 }), "true"], filter, 15_000);
+    if (r.code === 0) return { backend, program };
+    const said = r.said.trim().split("\n").slice(-1)[0] || `exit ${r.code ?? "killed"}`;
+    const block = namespaceRefusalIn(said)
+      ? userNamespaceBlockOf({
+          apparmorRestrict: kernelSetting("/proc/sys/kernel/apparmor_restrict_unprivileged_userns"),
+          unprivilegedClone: kernelSetting("/proc/sys/kernel/unprivileged_userns_clone"),
+          maxUserNamespaces: kernelSetting("/proc/sys/user/max_user_namespaces"),
+        })
+      : null;
+    if (block)
+      return {
+        backend: null,
+        reason: tr("Builds need bubblewrap, and it cannot make its namespaces here: this system blocks unprivileged user namespaces ({setting} = {value}). An AppArmor profile that allows bwrap, or {setting} set to {allow}, lets builds run. bubblewrap said: {error}"),
+        vars: { ...block, error: said },
+      };
+    return { backend: null, reason: tr("Builds need bubblewrap, and it failed when tried: {error}"), vars: { error: said } };
+  } finally {
+    await filter?.close();
+    await fsp.rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** The backend to run a build's programs with; a refusal that says why where there is none. */
+export async function requireSandbox(): Promise<{ backend: SandboxBackend; program: string }> {
+  const state = await sandboxState();
+  if (state.backend) return state;
+  throw new OperationError("unavailable", state.reason, state.vars);
+}
+
+/** A refusal's text with its values filled in, in English, for a log or a detail line. */
+export const sandboxReason = (state: SandboxState) =>
+  state.backend ? "" : state.reason.replace(/\{(\w+)\}/g, (whole, name: string) => state.vars?.[name] ?? whole);
+
+export { findProgram, toolPath };
 
 export type RunOptions = {
   cwd: string;
@@ -61,19 +221,33 @@ export type RunOptions = {
   write?: string[];
   /** The program starts LibreOffice, which needs its own local socket in /tmp. Nothing else of the network is opened. */
   office?: boolean;
+  /** A file the program's standard output is written to, instead of the log: for a program that prints what it reads. */
+  stdout?: string;
 };
 
 /** Run one program in the sandbox, its output appended to the log. Resolves with the exit code. */
 export async function runSandboxed(program: string, args: string[], options: RunOptions): Promise<{ code: number; stopped: boolean; timedOut: boolean }> {
-  if (!sandboxOf(here().system)) throw new OperationError("unavailable", tr("Builds need the macOS sandbox; this system has none"));
-  const profile = path.join(options.stage, ".scholay-sandbox.sb");
+  const sandbox = await requireSandbox();
   const tmp = path.join(options.stage, ".tmp");
   await fsp.mkdir(tmp, { recursive: true });
-  await fsp.writeFile(profile, sandboxProfile({ write: [options.stage, os.tmpdir(), "/private/var/folders", ...(options.write ?? [])], deny: options.deny, office: options.office }));
+  let command: string[];
+  let filter: fsp.FileHandle | null = null;
+  if (sandbox.backend === "sandbox-exec") {
+    const profile = path.join(options.stage, ".scholay-sandbox.sb");
+    await fsp.writeFile(profile, sandboxProfile({ write: [options.stage, os.tmpdir(), "/private/var/folders", ...(options.write ?? [])], deny: options.deny, office: options.office }));
+    command = [sandbox.program, "-f", profile, program, ...args];
+  } else {
+    // The folder above the program's (a Python environment's, say) stays readable wherever it is.
+    const read = [path.dirname(path.dirname(path.resolve(program)))];
+    filter = await openFilter(options.stage, options.office);
+    if (!filter) throw new OperationError("unavailable", tr("Builds need bubblewrap with a filter of Unix sockets, and Scholay has none for this processor ({arch}); nothing is built unprotected"), { arch: process.arch });
+    command = [sandbox.program, ...bubblewrapArgs({ write: [options.stage, ...(options.write ?? [])], deny: options.deny, temp: [os.tmpdir()], read, seccomp: 3 }), program, ...args];
+  }
   await fsp.appendFile(options.log, `\n$ ${path.basename(program)} ${args.join(" ")}\n`);
   const out = fs.createWriteStream(options.log, { flags: "a" });
+  const printed = options.stdout ? fs.createWriteStream(options.stdout) : null;
   return new Promise((resolve, reject) => {
-    const child = spawn("/usr/bin/sandbox-exec", ["-f", profile, program, ...args], {
+    const child = spawn(command[0], command.slice(1), {
       cwd: options.cwd,
       env: {
         PATH: toolPath(),
@@ -89,9 +263,11 @@ export async function runSandboxed(program: string, args: string[], options: Run
         ...(options.office ? { OSL_SOCKET_PATH: "/tmp" } : {}),
         ...options.env,
       },
-      stdio: ["ignore", "pipe", "pipe"],
+      // bubblewrap reads its filter from descriptor 3 and closes it before the program starts.
+      stdio: filter ? ["ignore", "pipe", "pipe", filter.fd] : ["ignore", "pipe", "pipe"],
       detached: true,
     });
+    void filter?.close();
     let stopped = false;
     let timedOut = false;
     const kill = () => {
@@ -111,17 +287,38 @@ export async function runSandboxed(program: string, args: string[], options: Run
     };
     options.signal?.addEventListener("abort", onAbort, { once: true });
     if (options.signal?.aborted) onAbort();
-    child.stdout.pipe(out, { end: false });
-    child.stderr.pipe(out, { end: false });
+    // A file the output goes to that cannot be written (a full disk, a folder removed) fails the run: the
+    // program's output is then drained, and the call settles when the program ends, never waits for the file.
+    let printedError: Error | null = null;
+    if (printed) {
+      printed.on("error", (e) => {
+        printedError ??= e;
+        child.stdout!.unpipe(printed);
+        child.stdout!.resume();
+      });
+      child.stdout!.pipe(printed);
+    } else child.stdout!.pipe(out, { end: false });
+    child.stderr!.pipe(out, { end: false });
     child.on("error", (e) => {
       clearTimeout(timer);
+      printed?.destroy();
       out.end();
       reject(e);
     });
     child.on("close", (code) => {
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", onAbort);
-      out.end(() => resolve({ code: code ?? 1, stopped, timedOut }));
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        out.end(() => (printedError ? reject(printedError) : resolve({ code: code ?? 1, stopped, timedOut })));
+      };
+      if (printed && !printed.writableFinished && !printedError) {
+        printed.once("finish", done);
+        printed.once("error", done);
+        printed.once("close", done);
+      } else done();
     });
   });
 }

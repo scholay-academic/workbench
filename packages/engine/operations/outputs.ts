@@ -3,6 +3,11 @@ import { z } from "zod/v4";
 import { BuildSchema, buildFormats } from "../../core/outputs.ts";
 import { DeliverySchema, OccasionSchema, occasionKinds } from "../../core/deliveries.ts";
 import { readComments } from "../manuscript/comments.ts";
+import { FactSchema, NoteSchema, RowSchema, UnmeasuredSchema, outputKinds } from "../../core/output-facts.ts";
+import { compareOutputs, inspectOutput, inspectStage, sourceFile, type OutputSource } from "../outputs/inspect.ts";
+import { fileDigest } from "../kernel/files.ts";
+import { contentFile } from "../manuscript/gate.ts";
+import fsp from "node:fs/promises";
 import { operation } from "../catalogue.ts";
 import type { Engine } from "../engine.ts";
 
@@ -10,7 +15,68 @@ const op = operation<Engine, any, any>;
 const projectId = z.string();
 const buildId = z.string();
 
+/** An output named by where it is: a build's output, a delivery's file, or a file (in the project; anywhere, when a person names it). */
+const OutputSourceSchema = z.union([
+  z.object({ build: z.string(), path: z.string() }),
+  z.object({ delivery: z.string(), path: z.string() }),
+  z.object({ file: z.string().min(1).max(4096) }),
+]);
+const MeasuredFileSchema = z.object({ label: z.string(), digest: z.string(), size: z.number() });
+
+/** The file a source names, for an operation of the engine, with its digest and size. */
+async function measuredFile(engine: Engine, projectId: string, source: OutputSource, person: boolean) {
+  const { project } = await engine.projects.open(projectId);
+  const { file, label } = await sourceFile(
+    {
+      projectRoot: project.root,
+      projectFile: (rel) => engine.projects.projectFile(projectId, rel),
+      buildFile: (id, rel) => engine.outputs.outputPlace(projectId, id, rel),
+      deliveryFile: (id, rel) => engine.deliveries.file(projectId, id, rel),
+    },
+    source,
+    person,
+  );
+  return { file, root: project.root, info: { label, digest: await fileDigest(file), size: (await fsp.stat(file)).size } };
+}
+
+/** What the independent checks can read: a PDF or a Word file, by its name. */
+const measurable = (p: string) => /\.(pdf|docx)$/i.test(p);
+const MeasurableSchema = z.object({
+  source: z.union([z.object({ build: z.string(), path: z.string() }), z.object({ delivery: z.string(), path: z.string() })]),
+  at: z.number(),
+  /** For a build: its purpose's name, or its formats. For a delivery: its title. */
+  name: z.string(),
+  purpose: z.boolean(),
+});
+
 export const outputOperations = [
+  op({
+    name: "outputs.measurable",
+    class: "query",
+    summary:
+      "The PDF and Word outputs whose files are still kept, which outputs.formatReport and outputs.compare can read: each build's outputs, newest first (a build whose files were cleared is left out), then each delivery's files.",
+    input: z.object({ projectId }),
+    output: z.object({ outputs: z.array(MeasurableSchema) }),
+    effects: [],
+    policy: "free",
+    host: [],
+    run: async ({ engine }, { projectId }) => {
+      const { project } = await engine.projects.open(projectId);
+      const outputs: z.infer<typeof MeasurableSchema>[] = [];
+      for (const b of await engine.outputs.list(projectId)) {
+        if (b.cleared || b.status === "running") continue;
+        for (const o of b.outputs.filter((o) => measurable(o.path))) {
+          const file = await engine.outputs.outputFile(projectId, b.id, o.path).catch(() => null);
+          if (!file || !(await fsp.stat(file).catch(() => null))?.isFile()) continue;
+          outputs.push({ source: { build: b.id, path: o.path }, at: b.endedAt ?? b.createdAt, name: b.purposeName ?? b.formats.join(", "), purpose: !!b.purposeName });
+        }
+      }
+      for (const d of await engine.deliveries.list(projectId))
+        for (const f of d.files.filter((f) => measurable(f.path)))
+          if ((await fsp.stat(contentFile(project.root, f.digest)).catch(() => null))?.isFile()) outputs.push({ source: { delivery: d.id, path: f.path }, at: d.createdAt, name: d.title, purpose: false });
+      return { outputs };
+    },
+  }),
   op({
     name: "outputs.builds",
     class: "query",
@@ -41,6 +107,51 @@ export const outputOperations = [
     policy: "free",
     host: [],
     run: ({ engine }, { projectId, purpose, formats }) => engine.outputs.start(projectId, purpose ? { purpose } : formats!),
+  }),
+  op({
+    name: "outputs.compare",
+    class: "query",
+    summary:
+      "Compare two PDF or two Word files independently of the build's own checks: two builds' outputs, two deliveries' files, or an output against a reference file (in the project; a person may name one anywhere). Each is read from the file itself (text of each page, page numbers and restarts, running headers, fonts and embedding, images, every page's pixels; Word's text, notes, sections, styles, fonts, spacing, captions, contents fields, and its pages as LibreOffice lays them out), and every fact is said to be the same or to differ, with the pages, notes or paragraphs that differ. It says what was measured and what was not; it judges no layout, which stays a person's review.",
+    input: z.object({ projectId, reference: OutputSourceSchema, candidate: OutputSourceSchema, pixels: z.boolean().default(true), paginate: z.boolean().default(true) }),
+    output: z.object({
+      kind: z.enum(outputKinds),
+      reference: MeasuredFileSchema,
+      candidate: MeasuredFileSchema,
+      rows: z.array(RowSchema),
+      same: z.number(),
+      total: z.number(),
+      measured: z.array(NoteSchema),
+      notMeasured: z.array(UnmeasuredSchema),
+    }),
+    effects: [],
+    policy: "free",
+    host: [],
+    run: async ({ engine, caller }, { projectId, reference, candidate, pixels, paginate }) => {
+      const person = caller !== "agent";
+      const a = await measuredFile(engine, projectId, reference, person);
+      const b = await measuredFile(engine, projectId, candidate, person);
+      const r = await compareOutputs(a.file, b.file, { stage: inspectStage(engine.dataDir), deny: [a.root], pixels, paginate });
+      return { ...r, reference: a.info, candidate: b.info };
+    },
+  }),
+  op({
+    name: "outputs.formatReport",
+    class: "query",
+    summary:
+      "The measured facts of one PDF or Word file, read from the file itself and not from the build that made it: for a PDF its pages, size, each page's first and last line, the page numbers printed in runs (a new run is a restart), fonts and those not embedded, images; for Word its paragraphs, footnote markers and notes, numbering restart, sections (size, margins, page-number format and start, headers and footers), styles, fonts, sizes, line spacing, indentation, captions, tables, pictures, the contents' fields and whether Word is asked to update them, language marks, and the pages as LibreOffice lays them out. It says what was measured and what was not. No verdict: a person reviews the layout. An assistant gets the per-page or per-note entries only if it asks for items.",
+    input: z.object({ projectId, output: OutputSourceSchema, items: z.boolean().optional(), paginate: z.boolean().default(true) }),
+    output: z.object({ kind: z.enum(outputKinds), file: MeasuredFileSchema, facts: z.array(FactSchema), measured: z.array(NoteSchema), notMeasured: z.array(UnmeasuredSchema) }),
+    effects: [],
+    policy: "free",
+    host: [],
+    run: async ({ engine, caller }, { projectId, output, items, paginate }) => {
+      const f = await measuredFile(engine, projectId, output, caller !== "agent");
+      const r = await inspectOutput(f.file, { stage: inspectStage(engine.dataDir), deny: [f.root], paginate });
+      // A long thesis has thousands of paragraphs: an assistant gets the entries only when it asks for them.
+      const keep = items ?? caller !== "agent";
+      return { ...r, file: f.info, facts: keep ? r.facts : r.facts.map(({ items: _, ...f }) => f) };
+    },
   }),
   op({
     name: "outputs.stop",

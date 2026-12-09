@@ -1,4 +1,4 @@
-// Data outside the vault (writing-model 3.4, docs/milestones/r15.md): a file or folder registered by path and the
+// Data outside the vault (writing-model 3.4, milestone R15): a file or folder registered by path and the
 // digest of every file in it, never copied or written; checked quickly or in full; found again when it moved only
 // if every file is the same; registered again as a newer version when it changed.
 import test from "node:test";

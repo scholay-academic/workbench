@@ -7,6 +7,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { engineFixture } from "../helpers.ts";
 import { digest } from "../../packages/engine/kernel/files.ts";
+import { sandboxState } from "../../packages/engine/outputs/sandbox.ts";
 
 const have = (p: string) => {
   try {
@@ -16,7 +17,7 @@ const have = (p: string) => {
     return false;
   }
 };
-const canConvert = process.platform === "darwin" && have("pandoc");
+const canConvert = !!(await sandboxState()).backend && have("pandoc");
 const canBuild = canConvert && have("latexmk") && have("xelatex") && have("biber");
 
 const one = String.raw`% Evidence: S-1
@@ -66,7 +67,7 @@ async function latexProject(f: Awaited<ReturnType<typeof engineFixture>>) {
   return { id, root };
 }
 
-test("a LaTeX manuscript is converted to Markdown chapters as one version, and only if each comes back as it was", { skip: canConvert ? false : "needs macOS and Pandoc" }, async () => {
+test("a LaTeX manuscript is converted to Markdown chapters as one version, and only if each comes back as it was", { skip: canConvert ? false : "needs a sandbox and Pandoc" }, async () => {
   const f = await engineFixture("scholay-convert-");
   try {
     const p = await latexProject(f);
@@ -137,7 +138,7 @@ test("a LaTeX manuscript is converted to Markdown chapters as one version, and o
   }
 });
 
-test("Markdown chapters set in the manuscript's own LaTeX build as the LaTeX they are written back to", { skip: canBuild ? false : "needs macOS, Pandoc, XeLaTeX and Biber" }, async () => {
+test("Markdown chapters set in the manuscript's own LaTeX build as the LaTeX they are written back to", { skip: canBuild ? false : "needs a sandbox, Pandoc, XeLaTeX and Biber" }, async () => {
   const f = await engineFixture("scholay-convert-build-");
   try {
     const p = await latexProject(f);

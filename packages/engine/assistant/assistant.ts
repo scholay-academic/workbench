@@ -19,7 +19,7 @@ import { agentPath } from "../kernel/platform.ts";
 import { AcpConnection, AcpError, currentOf, optionOf, valuesOf, type ConfigOption, type McpServer } from "../doors/acp/connection.ts";
 import type { Host, Operation, Said } from "../catalogue.ts";
 import { OperationError } from "../errors.ts";
-import type { Engine } from "../engine.ts";
+import { engineVersion, type Engine } from "../engine.ts";
 import { digest } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
 import { datasetVersions } from "../projects/datasets.ts";
@@ -368,7 +368,7 @@ export class Assistant {
         args: agent.args,
         cwd: this.engine.dataDir,
         env: agentEnv(),
-        clientInfo: { name: "scholay-workbench", version: "0.1.0" },
+        clientInfo: { name: "scholay-workbench", version: engineVersion },
         onRequest: (method, params) => this.agentRequest(link, method, params),
         onNotification: (method, params) => this.agentNotification(link, method, params),
       });

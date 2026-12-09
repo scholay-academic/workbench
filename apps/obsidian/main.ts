@@ -5,6 +5,7 @@ import { partRoleNames } from "../../packages/core/genres.ts";
 import type { Looking } from "../../packages/core/assistant.ts";
 import { EngineLink, findNode } from "./engine-link.ts";
 import { hostFunctions } from "./host.ts";
+import { offerEngine } from "./engine-download.ts";
 import { t, tError } from "./i18n.ts";
 import { LIBRARY_VIEW, LibraryView } from "./views/library.ts";
 import { PROJECTS_VIEW, ProjectsView, newProject, type PageKind } from "./views/projects.ts";
@@ -398,6 +399,19 @@ export default class ScholayPlugin extends Plugin {
     const adapter = this.app.vault.adapter as FileSystemAdapter;
     const enginePath = path.join(adapter.getBasePath(), this.manifest.dir ?? "", "engine.mjs");
     this.link = new EngineLink(enginePath, () => this.settings, hostFunctions(this.app));
+    // A plugin installed from its release's three files fetches the engine of its version, when the person agrees.
+    const pluginDir = path.dirname(enginePath);
+    this.app.workspace.onLayoutReady(() => void offerEngine(this.app, pluginDir));
+    this.addCommand({ id: "download-engine", name: t("Download Scholay's engine"), callback: () => void offerEngine(this.app, pluginDir, true) });
+    // An engine of a version this plugin does not work with is refused, and said once.
+    let refusedSaid = "";
+    this.register(
+      this.link.onRefused((said) => {
+        if (said === refusedSaid) return;
+        refusedSaid = said;
+        new Notice(said, 0);
+      }),
+    );
 
     this.registerView(PROJECTS_VIEW, (leaf) => new ProjectsView(leaf, this.link, this));
     this.registerView(LIBRARY_VIEW, (leaf) => new LibraryView(leaf, this.link, (assetId, page) => void this.openSource(assetId, page), this.project));
@@ -954,10 +968,10 @@ class ScholaySettings extends PluginSettingTab {
       return;
     }
     for (const tool of tools) {
-      const row = new Setting(el).setName(tool.id).setDesc([t(tool.purpose), tool.found ? t("Found: {path}", { path: tool.found }) : t("Not found"), tool.detail ?? ""].filter(Boolean).join(" · "));
+      const row = new Setting(el).setName(tool.id).setDesc([t(tool.purpose), tool.found ? t("Found: {path}", { path: tool.found }) : t("Not found"), tool.detail ? t(tool.detail, tool.vars) : ""].filter(Boolean).join(" · "));
       if (tool.found && tool.install !== "scholay") continue;
       if (tool.install === "manual") {
-        row.descEl.createDiv({ cls: "scholay-meta", text: t("Install it yourself: {command}", { command: tool.command ?? "" }) });
+        if (tool.command) row.descEl.createDiv({ cls: "scholay-meta", text: t("Install it yourself: {command}", { command: tool.command ?? "" }) });
         continue;
       }
       row.addButton((b) =>

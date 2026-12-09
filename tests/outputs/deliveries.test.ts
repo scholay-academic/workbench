@@ -1,4 +1,4 @@
-// Works and progress (docs/milestones/r10.md): the earlier releases taken in
+// Works and progress (milestone R10): the earlier releases taken in
 // as deliveries kept by content, occasions and what came back on them, and a
 // companion shown out of date once the main manuscript has moved on.
 import test from "node:test";
@@ -127,6 +127,62 @@ test("a companion is shown out of date once the main manuscript has a newer vers
     const r = await f.call("manuscript.record", { projectId: p.id });
     assert.equal(r.held.length, 0);
     await assert.rejects(f.call("manuscripts.anchor", { projectId: p.id, manuscriptId: "main" }), /Only a companion/);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a delivery takes a build's files only from that build's own folder: a forged record cannot have another file kept", async () => {
+  const f = await engineFixture("scholay-deliveries-forged-");
+  try {
+    const a = await f.call("projects.create", { name: "Invented", folder: path.join(f.root, "projects", "Invented") });
+    const b = await f.call("projects.create", { name: "Other", folder: path.join(f.root, "projects", "Other") });
+    // The other project's candidate, in the engine's data folder.
+    const theirs = f.engine.outputs.candidateDir(b.id, "b1");
+    await fs.mkdir(theirs, { recursive: true });
+    const secret = "A note of the other project.";
+    await fs.writeFile(path.join(theirs, "secret.pdf"), secret);
+    const secretDigest = digest(secret);
+    // This project's own candidate, with a link in its folder to the other one's file.
+    const own = "b0000000-0000-4000-8000-000000000001";
+    const ownDir = f.engine.outputs.candidateDir(a.id, own);
+    await fs.mkdir(path.join(ownDir, "generated"), { recursive: true });
+    await fs.writeFile(path.join(ownDir, "Own.pdf"), "own pdf");
+    await fs.writeFile(path.join(ownDir, "generated", "references.json"), "[]");
+    await fs.symlink(path.join(theirs, "secret.pdf"), path.join(ownDir, "link.pdf"));
+    await fs.symlink(path.join(theirs, "secret.pdf"), path.join(ownDir, "generated", "link.json"));
+    const builds = path.join(a.root, ".scholay", "builds");
+    await fs.mkdir(builds, { recursive: true });
+    // A record that has passed its checks and its person's review, as an assistant could write it.
+    const record = (outputs: [string, string][], generated: Record<string, string> = {}, extra: Record<string, unknown> = {}) =>
+      fs.writeFile(path.join(builds, `${own}.json`), JSON.stringify({
+        id: own, createdAt: 2, endedAt: 3, status: "candidate", formats: ["pdf"], inputs: {}, outputRoot: "data", generated,
+        outputs: outputs.map(([p, version]) => ({ path: p, version, size: 1, format: "pdf" })),
+        review: { structural: { at: 3, ok: true, checks: [] }, layout: { pdf: { at: 4, note: "Seen." } } },
+        ...extra,
+      }));
+    const deliver = () => f.call("deliveries.make", { projectId: a.id, buildIds: [own], title: "Forged" });
+    const ownPdf: [string, string] = ["Own.pdf", digest("own pdf")];
+
+    await record([ownPdf, [`../../${b.id}/b1/secret.pdf`, secretDigest]]);
+    await assert.rejects(deliver(), /leaves its build's folder/);
+    await record([ownPdf, ["link.pdf", secretDigest]]);
+    await assert.rejects(deliver(), /leaves its build's folder/);
+    await record([ownPdf], { [`../../../${b.id}/b1/secret.pdf`]: secretDigest });
+    await assert.rejects(deliver(), /leaves its build's folder/);
+    await record([ownPdf], { "link.json": secretDigest });
+    await assert.rejects(deliver(), /leaves its build's folder/);
+    await record([ownPdf], { "template/../../../candidates/x": secretDigest }, { template: "scholay-paper@1" });
+    await assert.rejects(deliver(), /leaves its build's folder/);
+    // Nothing of the other project was kept, and no delivery was made.
+    assert.ok(!(await fs.stat(path.join(a.root, ".scholay", "files")).catch(() => null)) || !(await fs.readdir(path.join(a.root, ".scholay", "files"), { recursive: true })).some((x) => String(x).includes(secretDigest)));
+    assert.equal((await f.call("deliveries.list", { projectId: a.id })).deliveries.length, 0);
+
+    // The build's own files are still delivered.
+    await record([ownPdf], { "references.json": digest("[]") });
+    const delivery = await deliver();
+    assert.deepEqual(delivery.files.map((x: any) => [x.path, x.role]).sort(), [["Own.pdf", "output"], ["generated/references.json", "generated"]]);
+    assert.ok((await fs.stat(path.join(theirs, "secret.pdf"))).isFile());
   } finally {
     await f.close();
   }

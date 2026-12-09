@@ -20,7 +20,8 @@ import { tr } from "../../core/i18n.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
 import { findProgram, here, installCommand, officeDirs, pythonNames, venvPython } from "../kernel/platform.ts";
-import type { ExternalTool } from "../../core/platform.ts";
+import { sandboxInstallOf, sandboxOf, type ExternalTool } from "../../core/platform.ts";
+import { sandboxState } from "../outputs/sandbox.ts";
 import { resourceDir } from "../outputs/templates.ts";
 
 const exec = promisify(execFile);
@@ -35,6 +36,8 @@ export type ToolStatus = {
   /** The command that installs it, where one command does. */
   command?: string;
   detail?: string;
+  /** Values for the placeholders of `detail`, where it is a message of the catalogues. */
+  vars?: Record<string, string>;
 };
 
 const environments = { writing: "writing.txt", analysis: "analysis.txt", sources: "sources.txt" } as const;
@@ -95,7 +98,7 @@ export class Tools {
     return null;
   }
 
-  status(): ToolStatus[] {
+  async status(): Promise<ToolStatus[]> {
     const brew = here().system === "darwin" && findProgram("brew");
     const out: ToolStatus[] = [];
     for (const [id, purpose] of [
@@ -121,7 +124,19 @@ export class Tools {
     }
     for (const [id, b] of Object.entries(brewed))
       out.push({ id, purpose: b.purpose, found: findProgram(b.program, id === "libreoffice" ? officeDirs() : []), install: brew ? "homebrew" : "manual", command: installCommand(id as ExternalTool) });
-    out.push({ id: "tex", purpose: tr("PDF builds (latexmk and XeLaTeX)"), found: findProgram("latexmk") && findProgram("xelatex") ? findProgram("latexmk") : null, install: "manual", command: installCommand("tex"), ...(here().system === "darwin" ? { detail: "about 5 GB, and asks for the computer's password" } : {}) });
+    // The sandbox every build and analysis runs in; without it nothing is built, and the reason is given.
+    const sandbox = await sandboxState();
+    const backend = sandboxOf(here().system);
+    out.push({
+      id: "sandbox",
+      purpose: tr("Isolation for builds and analyses"),
+      found: sandbox.backend ? sandbox.program : null,
+      install: "manual",
+      // The install command only where the program is missing, not where it is there and blocked.
+      ...(backend && sandboxInstallOf(backend) && !sandbox.backend && sandbox.vars?.command ? { command: sandbox.vars.command } : {}),
+      ...(sandbox.backend ? {} : { detail: sandbox.reason, ...(sandbox.vars ? { vars: sandbox.vars } : {}) }),
+    });
+    out.push({ id: "tex", purpose: tr("PDF builds (latexmk and XeLaTeX)"), found: findProgram("latexmk") && findProgram("xelatex") ? findProgram("latexmk") : null, install: "manual", command: installCommand("tex"), ...(here().system === "darwin" ? { detail: tr("about 5 GB, and asks for the computer's password") } : {}) });
     return out;
   }
 
@@ -169,7 +184,7 @@ export class Tools {
       this.installing = null;
     }
     this.engine.events.emit({ type: "engine/notice", message: `tools:${id}` });
-    return this.status().find((t) => t.id === id)!;
+    return (await this.status()).find((t) => t.id === id)!;
   }
 
   /**

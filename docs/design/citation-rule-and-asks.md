@@ -10,7 +10,7 @@ Status: **built, 2026-12-03,** on the user's go-ahead in chat. It follows decisi
 - neither a proposal nor its acceptance looked at citations, so changes carrying the keys were accepted on 2026-12-02 and 2026-12-03 without a word;
 - the keys came in with the history imported from the earlier app.
 
-**The rule.** One rule says which record a key stands for (`engine/manuscript/citations.ts`). It is now met in three places:
+**The rule.** One rule says which record a key stands for (`packages/engine/manuscript/citations.ts`). It is now met in three places:
 
 | Where | What happens |
 | --- | --- |

@@ -21,6 +21,7 @@ import { bibEntries } from "../../core/citation-check.ts";
 import { chapterReader } from "../../core/latex-markdown.ts";
 import { crossReferences, findTableBlocks, numberTables, tablesForPandoc } from "../../core/table-blocks.ts";
 import { tr } from "../../core/i18n.ts";
+import { parsePdfFonts, wordFootnotes } from "../../core/output-facts.ts";
 import {
   BuildSchema,
   buildFormats,
@@ -41,7 +42,7 @@ import {
 import type { Project } from "../../core/records.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest } from "../kernel/files.ts";
+import { atomicJson, digest, isWithin } from "../kernel/files.ts";
 import { contentFile } from "../manuscript/gate.ts";
 import { manuscriptEntry, projectPath, readManuscriptFile, type ManuscriptFile, type ProjectConfig } from "../projects/config.ts";
 import { manuscriptParts, partsForPurpose, type Purpose } from "../../core/genres.ts";
@@ -87,6 +88,26 @@ type Ctx = {
   purpose?: Purpose;
   parts?: { file: string; role: string }[];
 };
+
+/** A name with no folder in it, that does not begin with a dot: a build's id, a release's folder. */
+const plainName = (s: unknown) => typeof s === "string" && !!s && !/[\\/\0]/.test(s) && !s.startsWith(".");
+
+/**
+ * A path inside a folder, by its relative path: refused if it leaves the folder, by its name or through a link
+ * (the same real-path rule as a project's files). A file that exists is returned as the real one; one that does
+ * not, by its path in the folder. Deliveries use the same rule for the files they keep.
+ */
+export async function within(root: string, rel: string) {
+  const leaves = () => new OperationError("refused", tr("The output's path leaves its build's folder"));
+  if (!rel || rel.includes("\0") || path.isAbsolute(rel) || rel.split(/[\\/]/).includes("..")) throw leaves();
+  const full = path.join(root, rel);
+  if (full === root || !isWithin(root, full)) throw leaves();
+  const real = await fsp.realpath(full).catch(() => null);
+  if (!real) return full;
+  const realRoot = await fsp.realpath(root).catch(() => null);
+  if (!realRoot || real === realRoot || !isWithin(realRoot, real)) throw leaves();
+  return real;
+}
 
 export class Outputs {
   readonly templates: Templates;
@@ -174,7 +195,8 @@ export class Outputs {
     for (const f of await fsp.readdir(dir).catch(() => [])) {
       if (!f.endsWith(".json")) continue;
       const raw = await fsp.readFile(path.join(dir, f), "utf8").then(JSON.parse, () => null);
-      if (!raw?.id) continue;
+      // A record's id names its folder of candidates and its own record file: one that is not a plain name is not a build.
+      if (!raw?.id || !plainName(raw.id)) continue;
       const parsed = BuildSchema.safeParse({ inputs: {}, ...raw });
       // An earlier build whose record does not fit is still listed, with what can be read of it.
       out.push(
@@ -200,6 +222,16 @@ export class Outputs {
 
   /** Where one output of a build is on disk. */
   async outputFile(projectId: string, id: string, rel: string) {
+    return (await this.outputPlace(projectId, id, rel)).file;
+  }
+
+  /**
+   * Where one output of a build is on disk, and the folder it must stay in: the build's own candidates folder for
+   * a build kept in the engine's data, the project for one built into the project or taken in as a release. The
+   * build record is a file of the project, which an assistant can write: an output path that leaves that folder,
+   * by its name or through a link, is refused, and a file that exists is returned as the real one.
+   */
+  async outputPlace(projectId: string, id: string, rel: string): Promise<{ file: string; root: string }> {
     const { project } = await this.engine.projects.open(projectId);
     const build = await this.get(projectId, id);
     const o = build.outputs.find((x) => x.path === rel);
@@ -207,11 +239,15 @@ export class Outputs {
     if (build.cleared) throw new OperationError("not_found", tr("The files of that build were cleared; build it again"));
     if (build.release) {
       // A release taken in as a delivery may have been moved away by the person; its files are in the store by digest.
-      const there = path.join(project.root, "releases", build.release, path.basename(rel));
-      const kept = contentFile(project.root, o.version);
-      return !fs.existsSync(there) && fs.existsSync(kept) ? kept : there;
+      const there = await within(project.root, path.join("releases", build.release, path.basename(rel)));
+      const kept = await within(project.root, path.relative(project.root, contentFile(project.root, o.version)));
+      return { file: !fs.existsSync(there) && fs.existsSync(kept) ? kept : there, root: project.root };
     }
-    return build.outputRoot === "data" ? path.join(this.candidateDir(projectId, id), rel) : projectPath(project.root, rel);
+    if (build.outputRoot === "data") {
+      const root = await within(path.join(this.engine.dataDir, "candidates", projectId), build.id);
+      return { file: await within(root, rel), root };
+    }
+    return { file: await within(project.root, rel), root: project.root };
   }
 
   async log(projectId: string, id: string, tail = 16000) {
@@ -365,7 +401,11 @@ export class Outputs {
     if (this.closed) return;
     for (const old of supersededBuilds(await this.list(project.id), latest)) {
       const dir = this.candidateDir(project.id, old.id);
-      for (const o of old.outputs) await fsp.rm(path.join(dir, o.path), { force: true });
+      // Only a file in the build's own folder is removed: a record whose output path leaves it is passed over.
+      for (const o of old.outputs) {
+        const file = await within(dir, o.path).catch(() => null);
+        if (file) await fsp.rm(file, { force: true });
+      }
       await fsp.rm(path.join(dir, "generated"), { recursive: true, force: true });
       await this.save(project, { ...old, cleared: Date.now() });
     }
@@ -928,10 +968,10 @@ export class Outputs {
     const pdffonts = this.tools().pdffonts;
     if (!pdffonts) return { id: "pdf-fonts", format: "pdf", ok: true, detail: "Not checked: pdffonts was not found" };
     const { stdout } = await exec(pdffonts, [pdf], { maxBuffer: 16_000_000 });
-    const rows = stdout.split("\n").slice(2).filter((l) => l.trim());
-    // Columns end with: emb sub uni object-id generation.
-    const loose = rows.filter((l) => l.trim().split(/\s+/).at(-5) !== "yes").map((l) => l.trim().split(/\s+/)[0]);
-    return { id: "pdf-fonts", format: "pdf", ok: !loose.length, detail: loose.length ? `Not embedded: ${[...new Set(loose)].join(", ")}` : `All ${rows.length} fonts are embedded` };
+    // The same reading of pdffonts' table as the independent checks' (core/output-facts.ts).
+    const fonts = parsePdfFonts(stdout);
+    const loose = [...new Set(fonts.filter((f) => !f.embedded).map((f) => f.name))];
+    return { id: "pdf-fonts", format: "pdf", ok: !loose.length, detail: loose.length ? `Not embedded: ${loose.join(", ")}` : `All ${fonts.length} fonts are embedded` };
   }
 
   private async docxPart(docx: string, part: string) {
@@ -944,8 +984,10 @@ export class Outputs {
   private async wordNotes(docx: string, expected: number, what: string): Promise<Check> {
     const body = await this.docxPart(docx, "word/document.xml");
     const notes = await this.docxPart(docx, "word/footnotes.xml").catch(() => "");
-    const markers = [...body.matchAll(/<w:footnoteReference\b/g)].length;
-    const real = [...notes.matchAll(/<w:footnote\b([^>]*)>/g)].filter((x) => !/w:type="(?:separator|continuationSeparator|continuationNotice)"/.test(x[1])).length;
+    // The same count as the independent checks' (core/output-facts.ts).
+    const written = wordFootnotes(body, notes);
+    const markers = written.markers;
+    const real = written.notes.length;
     return {
       id: "word-footnotes",
       format: "word",

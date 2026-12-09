@@ -54,6 +54,14 @@ export function officeDirsOf(place: Place): string[] {
   return ["/usr/lib/libreoffice/program", "/opt/libreoffice/program"];
 }
 
+/** The system's font folders, named to LibreOffice when it lays a Word file out, so that it finds the same fonts as a person's Word would. */
+export function fontDirsOf(place: Place): string[] {
+  const { system, home, env } = place;
+  if (system === "darwin") return ["/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts", join(system, home, "Library", "Fonts")];
+  if (system === "win32") return [join(system, folder(system, env.SystemRoot) ?? "C:\\Windows", "Fonts"), join(system, folder(system, env.LOCALAPPDATA) ?? join(system, home, "AppData", "Local"), "Microsoft", "Windows", "Fonts")];
+  return ["/usr/share/fonts", "/usr/local/share/fonts", join(system, home, ".local", "share", "fonts"), join(system, home, ".fonts")];
+}
+
 /** Folders an agent's own command is looked for in, besides `PATH` and the tool folders. */
 export function agentDirsOf(place: Place): string[] {
   const { system, home, env } = place;
@@ -126,5 +134,143 @@ export const pythonNamesOf = (system: System) => ["python3.12", "python3.13", "p
 /** Whether a folder can be synced to disk after a rename in it. Windows refuses a sync of a folder; a rename there is the file system's own to keep. */
 export const folderSyncOf = (system: System) => system !== "win32";
 
-/** Whether builds and analyses can be isolated on this system yet (the sandbox backends are per system). */
-export const sandboxOf = (system: System): "sandbox-exec" | null => (system === "darwin" ? "sandbox-exec" : null);
+/**
+ * The sandbox builds and analyses run in on each system: macOS's `sandbox-exec`, Linux's bubblewrap.
+ * Windows has none yet, so there nothing is built (a restricted token in a job object, an AppContainer
+ * or a container would be needed; `docs/design/sandbox-backends.md`). On Linux the backend named here
+ * may still be unusable on a given machine (bubblewrap missing, user namespaces blocked): the engine
+ * tries it before the first build and says why it cannot.
+ */
+export type SandboxBackend = "sandbox-exec" | "bubblewrap";
+export const sandboxOf = (system: System): SandboxBackend | null => (system === "darwin" ? "sandbox-exec" : system === "linux" ? "bubblewrap" : null);
+
+/** The program a sandbox backend runs, by name, and how a person installs it where it may be missing. */
+export const sandboxProgramOf = (backend: SandboxBackend) => (backend === "sandbox-exec" ? "/usr/bin/sandbox-exec" : "bwrap");
+export const sandboxInstallOf = (backend: SandboxBackend) => (backend === "bubblewrap" ? "sudo apt install bubblewrap" : null);
+
+/**
+ * Why unprivileged user namespaces, which bubblewrap needs when it is not set-uid, are refused on a
+ * Linux machine, from the values of the kernel settings that refuse them (null where a setting is
+ * not there): the setting, its value here, and the value that allows them. Ubuntu 23.10 and later
+ * refuse them through AppArmor unless a profile allows them; Debian can turn them off.
+ */
+export function userNamespaceBlockOf(settings: { apparmorRestrict: string | null; unprivilegedClone: string | null; maxUserNamespaces: string | null }): { setting: string; value: string; allow: string } | null {
+  if (settings.apparmorRestrict?.trim() === "1") return { setting: "kernel.apparmor_restrict_unprivileged_userns", value: "1", allow: "0" };
+  if (settings.unprivilegedClone?.trim() === "0") return { setting: "kernel.unprivileged_userns_clone", value: "0", allow: "1" };
+  if (settings.maxUserNamespaces?.trim() === "0") return { setting: "user.max_user_namespaces", value: "0", allow: "15000" };
+  return null;
+}
+
+/**
+ * Whether bubblewrap's last words say it was refused a namespace or a permission, which is when a
+ * kernel setting that blocks user namespaces is the likely cause; any other failure is reported as
+ * bubblewrap gave it.
+ */
+export const namespaceRefusalIn = (said: string) => /operation not permitted|permission denied|user namespace|uid map|setting up uid|creating new namespace|no permissions to create/i.test(said);
+
+/**
+ * The seccomp filter bubblewrap loads (`--seccomp`) so that a program in the sandbox reaches no Unix
+ * socket outside it. A network namespace cuts the network and the abstract socket names (they belong
+ * to the namespace) but not a socket file: one the file system shows (the session bus in
+ * `$XDG_RUNTIME_DIR`, Docker's socket) can still be connected or sent to through a read-only mount,
+ * and the service behind it would act for the person. macOS's `(deny network*)` refuses those; here a
+ * socket file can be reached in two ways only, and the filter closes both:
+ *
+ * - a stream or packet socket that `connect`s to it. `socket(AF_UNIX, …)` is refused with EPERM, as
+ *   macOS does, and `socketpair` is allowed for AF_UNIX stream sockets alone: such a pair is connected
+ *   to itself from the start, and `connect` on it fails (EISCONN), so it names nothing outside;
+ * - a datagram socket that `sendto`s or `sendmsg`s to the file's path, or `connect`s to it and sends.
+ *   No datagram (nor packet) Unix socket can be made: `socket` refuses it and `socketpair` refuses
+ *   every type but SOCK_STREAM with EPERM. On a stream socket the kernel refuses an address in
+ *   `sendto` or `sendmsg` (EISCONN or EOPNOTSUPP), so neither call needs filtering: seccomp could not
+ *   read `sendmsg`'s address in any case, which lies in memory it does not see.
+ *
+ * LibreOffice (`office`) needs a socket of its own to listen on, in the sandbox's own /tmp, as macOS
+ * allows it its `/tmp/OSL_PIPE_…` file: `socket(AF_UNIX, SOCK_STREAM)`, `bind`, `listen` and `accept`.
+ * For it a stream socket is allowed, and `connect` is refused (ECONNREFUSED, which LibreOffice takes as
+ * "no other instance runs") for every family, so the socket can be listened on but nothing outside can
+ * be reached through it; a datagram socket stays refused, as above.
+ *
+ * io_uring, which can make a socket or connect without the system calls the filter sees, is refused
+ * with ENOSYS, so a program falls back to ordinary calls. A call from another processor's ABI (32-bit,
+ * whose `socketcall` carries its arguments where the filter cannot read them, and x32) is refused. Classic BPF, one 8-byte instruction
+ * each (code u16, jt u8, jf u8, k u32, little-endian); null for a processor with no filter here, where
+ * the sandbox must then refuse.
+ */
+export function unixSocketFilterOf(arch: string, options: { office?: boolean } = {}): Uint8Array | null {
+  const abi: Record<string, { audit: number; socket: number; socketpair: number; connect: number; x32?: boolean }> = {
+    x64: { audit: 0xc000003e, socket: 41, socketpair: 53, connect: 42, x32: true },
+    arm64: { audit: 0xc00000b7, socket: 198, socketpair: 199, connect: 203 },
+  };
+  const a = abi[arch];
+  if (!a) return null;
+  const allow = 0x7fff0000;
+  const errno = (n: number) => 0x00050000 | n;
+  const [EPERM, ENOSYS, ECONNREFUSED] = [1, 38, 111];
+  const [AF_UNIX, SOCK_STREAM] = [1, 1];
+  // Each instruction; a jump names the label it goes to, resolved below.
+  type Ins = { code: number; k: number; jt?: string; jf?: string; label?: string };
+  const ld = (offset: number, label?: string): Ins => ({ code: 0x20, k: offset, label });
+  const and = (k: number): Ins => ({ code: 0x54, k });
+  const jeq = (k: number, jt: string, jf: string, label?: string): Ins => ({ code: 0x15, k, jt, jf, label });
+  const jge = (k: number, jt: string, jf: string): Ins => ({ code: 0x35, k, jt, jf });
+  const ret = (k: number, label?: string): Ins => ({ code: 0x06, k, label });
+  const program: Ins[] = [
+    ld(4), // the ABI
+    jeq(a.audit, "nr", "deny"),
+    ld(0, "nr"), // the call's number
+    ...(a.x32 ? [jge(0x40000000, "deny", "socket")] : []),
+    jeq(a.socket, "domain", "pair", "socket"),
+    jeq(a.socketpair, "pairDomain", options.office ? "connect" : "uring", "pair"),
+    ...(options.office ? [jeq(a.connect, "refused", "uring", "connect")] : []),
+    jeq(425, "nosys", "u2", "uring"), // io_uring_setup
+    jeq(426, "nosys", "u3", "u2"), // io_uring_enter
+    jeq(427, "nosys", "allow", "u3"), // io_uring_register
+    ld(16, "domain"), // socket's first argument, its low 32 bits: the address family
+    jeq(AF_UNIX, options.office ? "type" : "deny", "allow"),
+    ld(16, "pairDomain"), // socketpair's: only AF_UNIX has pairs, and only a stream pair is allowed
+    jeq(AF_UNIX, "type", "deny"),
+    ld(24, "type"), // the second argument: the type, its flags (non-blocking, close-on-exec) masked off
+    and(0xf),
+    jeq(SOCK_STREAM, "allow", "deny"),
+    ret(allow, "allow"),
+    ret(errno(EPERM), "deny"),
+    ret(errno(ENOSYS), "nosys"),
+    ...(options.office ? [ret(errno(ECONNREFUSED), "refused")] : []),
+  ];
+  const at = new Map(program.flatMap((ins, i) => (ins.label ? [[ins.label, i] as const] : [])));
+  const out = new Uint8Array(program.length * 8);
+  const view = new DataView(out.buffer);
+  program.forEach((ins, i) => {
+    const jump = (label?: string) => {
+      if (!label) return 0;
+      const offset = at.get(label)! - i - 1;
+      if (!(offset >= 0 && offset <= 255)) throw new Error(`bad jump to ${label}`);
+      return offset;
+    };
+    view.setUint16(i * 8, ins.code, true);
+    view.setUint8(i * 8 + 2, jump(ins.jt));
+    view.setUint8(i * 8 + 3, jump(ins.jf));
+    view.setUint32(i * 8 + 4, ins.k, true);
+  });
+  return out;
+}
+
+/**
+ * The programs a smaller copy of an image is made with, in the order they are tried: `sips` where
+ * macOS has it, then ImageMagick (`magick`, or `convert` of version 6, a name Windows gives to a disk
+ * tool). Where none is found the original is shown as it is.
+ */
+export const imageResizersOf = (system: System) => [...(system === "darwin" ? ["sips"] : []), "magick", ...(system === "win32" ? [] : ["convert"])];
+
+/** ImageMagick's name for an image file's format, by its extension, so a file is never read as another format than its name says. */
+const magickFormats: Record<string, string> = { jpg: "jpeg", jpeg: "jpeg", png: "png", gif: "gif", webp: "webp", tif: "tiff", tiff: "tiff", heic: "heic", bmp: "bmp" };
+
+/** The arguments that make a JPEG of at most `size` pixels on its long edge from an image, for one of `imageResizersOf`; null for an image it does not read. */
+export function imageResizeArgsOf(program: string, input: string, output: string, size: number): string[] | null {
+  if (program === "sips") return ["-Z", String(size), "-s", "format", "jpeg", input, "--out", output];
+  const format = magickFormats[input.split(".").pop()?.toLowerCase() ?? ""];
+  if (!format) return null;
+  // The first frame only, turned as the camera recorded it, never enlarged.
+  return [`${format}:${input}[0]`, "-auto-orient", "-thumbnail", `${size}x${size}>`, "-quality", "85", `jpeg:${output}`];
+}

@@ -36,8 +36,8 @@ Nothing else is allowed in the head. Every key has a LaTeX meaning (caption, lab
 
 ## Where each rule lives
 
-- `core/table-blocks.ts` holds the rules, used by both the engine and the plugin: parsing, number formats, numbering in manuscript order, references, and the Pandoc form.
-- **The plugin** (`obsidian/table-blocks.ts`) draws a block in the editor's preview, the reading view and the whole text. It draws from the block alone, without the engine, so it is immediate. Table numbers are worked out from the manuscript's chapters (through `manuscript.overview` and `manuscript.chapter`) and recomputed 400 ms after a chapter changes. Captions and references already on screen are relabelled in place, not drawn again.
+- `packages/core/table-blocks.ts` holds the rules, used by both the engine and the plugin: parsing, number formats, numbering in manuscript order, references, and the Pandoc form.
+- **The plugin** (`apps/obsidian/table-blocks.ts`) draws a block in the editor's preview, the reading view and the whole text. It draws from the block alone, without the engine, so it is immediate. Table numbers are worked out from the manuscript's chapters (through `manuscript.overview` and `manuscript.chapter`) and recomputed 400 ms after a chapter changes. Captions and references already on screen are relabelled in place, not drawn again.
 - **The engine**, when it builds:
   1. numbers the tables across the chapters and refuses the build on a block that does not parse, on an id used twice, or on a reference to no table;
   2. hands Pandoc each table as a bold caption line ("表 N · caption") followed by a pipe table with the block's alignment and formatted cells. This is the shape the chapters had, so PDF and Word layout stay as they were.
