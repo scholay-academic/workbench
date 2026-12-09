@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { findProgram } from "../../packages/engine/kernel/platform.ts";
 import { engineFixture } from "../helpers.ts";
 import { makePdf, paragraph } from "../pdf.ts";
 
@@ -28,14 +28,7 @@ const houses = () =>
     ],
   ]);
 
-const has = (program: string) => {
-  try {
-    execFileSync("/usr/bin/which", [program], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-};
+const has = (program: string) => !!findProgram(program);
 
 async function imported(f: Awaited<ReturnType<typeof engineFixture>>, name: string, bytes: Buffer) {
   const file = await f.file(name, bytes);

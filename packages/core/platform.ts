@@ -274,3 +274,45 @@ export function imageResizeArgsOf(program: string, input: string, output: string
   // The first frame only, turned as the camera recorded it, never enlarged.
   return [`${format}:${input}[0]`, "-auto-orient", "-thumbnail", `${size}x${size}>`, "-quality", "85", `jpeg:${output}`];
 }
+
+/** The well-known accounts an SDDL names by two letters, as their security identifiers. */
+const sddlAliases: Record<string, string> = {
+  SY: "S-1-5-18", // the system itself
+  BA: "S-1-5-32-544", // Administrators
+  BU: "S-1-5-32-545", // Users
+  AU: "S-1-5-11", // Authenticated Users
+  WD: "S-1-1-0", // Everyone
+  IU: "S-1-5-4", // interactive logons
+  AN: "S-1-5-7", // anonymous
+  OW: "S-1-3-4", // the owner's rights
+  CO: "S-1-3-0", // the creator-owner
+  CG: "S-1-3-1",
+  NU: "S-1-5-2",
+  SU: "S-1-5-6",
+  NS: "S-1-5-20",
+  LS: "S-1-5-19",
+  PU: "S-1-5-32-547",
+  RD: "S-1-5-32-555",
+  AC: "S-1-15-2-1", // every application package
+};
+
+/**
+ * What a Windows access list, as SDDL (the form `icacls /save` writes), lets in: whether it inherits from its
+ * folder (no P after D:), and the accounts its allowing entries name, as security identifiers. An account the
+ * SDDL names by a two-letter alias this table does not know is returned as the alias, so it is never taken
+ * for one of the kept accounts.
+ */
+export function sddlAccessOf(sddl: string): { inherits: boolean; allowed: string[] } {
+  const dacl = sddl.slice(sddl.indexOf("D:") + 2).split(/[SO]:\(?/)[0];
+  const flags = dacl.match(/^[A-Z]*/)?.[0] ?? "";
+  const allowed = [...dacl.matchAll(/\(([A-Z]+);[^;]*;[^;]*;[^;]*;[^;]*;([^)]+)\)/g)]
+    .filter((m) => m[1] === "A")
+    .map((m) => sddlAliases[m[2]] ?? m[2]);
+  return { inherits: !flags.includes("P"), allowed: [...new Set(allowed)] };
+}
+
+/**
+ * The accounts a private file is left to on Windows: the person's own, and the two that read every file there
+ * whatever its list says, as root does on macOS and Linux (the system itself and Administrators).
+ */
+export const keptAccountsOf = (account: string) => [account, "S-1-5-18", "S-1-5-32-544"];

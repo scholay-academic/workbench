@@ -4,19 +4,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { findProgram } from "../../packages/engine/kernel/platform.ts";
 import { engineFixture } from "../helpers.ts";
 import { digest } from "../../packages/engine/kernel/files.ts";
 import { sandboxState } from "../../packages/engine/outputs/sandbox.ts";
 
-const have = (p: string) => {
-  try {
-    execFileSync("/usr/bin/which", [p], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-};
+const have = (program: string) => !!findProgram(program);
 const canConvert = !!(await sandboxState()).backend && have("pandoc");
 const canBuild = canConvert && have("latexmk") && have("xelatex") && have("biber");
 

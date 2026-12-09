@@ -4,6 +4,8 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   agentDirsOf,
+  keptAccountsOf,
+  sddlAccessOf,
   dataDirOf,
   folderSyncOf,
   imageResizeArgsOf,
@@ -161,4 +163,13 @@ test("a smaller copy of an image is made by sips on macOS, else by ImageMagick, 
   assert.deepEqual(imageResizeArgsOf("magick", "/a/photo.JPG", "/o/p.jpg", 800), ["jpeg:/a/photo.JPG[0]", "-auto-orient", "-thumbnail", "800x800>", "-quality", "85", "jpeg:/o/p.jpg"]);
   assert.equal(imageResizeArgsOf("convert", "/a/b.tif", "/o/p.jpg", 10)![0], "tiff:/a/b.tif[0]");
   assert.equal(imageResizeArgsOf("magick", "/a/drawing.svg", "/o/p.jpg", 10), null);
+});
+
+test("a Windows access list read from its SDDL: inherited or not, and the accounts it lets in", () => {
+  const me = "S-1-5-21-1-2-3-500";
+  assert.deepEqual(sddlAccessOf(`D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;${me})`), { inherits: false, allowed: ["S-1-5-18", "S-1-5-32-544", me] });
+  assert.deepEqual(sddlAccessOf(`O:BAG:SYD:AI(A;ID;FA;;;${me})(A;ID;0x1200a9;;;BU)(D;;FA;;;WD)S:AI(AU;SA;FA;;;WD)`), { inherits: true, allowed: [me, "S-1-5-32-545"] });
+  // An alias the table does not know stays an alias, never one of the kept accounts.
+  assert.deepEqual(sddlAccessOf("D:P(A;;FA;;;XX)").allowed, ["XX"]);
+  assert.deepEqual(keptAccountsOf(me), [me, "S-1-5-18", "S-1-5-32-544"]);
 });

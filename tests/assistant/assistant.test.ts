@@ -670,27 +670,19 @@ test("what the agent's own tools reach outside the project is said once in the t
 
 test("an agent that keeps its own login (as Cursor does) has it taken up when it starts; without that it is refused a session", async () => {
   process.env.STAND_IN_AUTH = "kept_login";
-  const trace = (w: string) => process.env.SCHOLAY_TRACE_ACP && console.error(`TEMP-DIAG ${Date.now()} test: ${w}`); // TEMP-DIAG
-  trace("serving");
   const s = await served("agent");
-  trace("served");
   try {
     const failed = await s.turn("read", []);
-    trace(`first turn ${failed.state}`);
     assert.equal(failed.state, "failed");
     assert.match(failed.error ?? "", /Authentication required/);
     // Named as the agent's sign-in, the method is called when the agent starts, and the turn runs.
     const agent = (await s.call("assistant.agents", {})).find((a: any) => a.id === "stand-in");
     await s.call("assistant.saveAgent", { ...agent, signIn: "kept_login" });
-    trace("saved");
     const job = await s.turn("read", []);
-    trace(`second turn ${job.state}`);
     assert.equal(job.state, "completed", job.error);
   } finally {
     delete process.env.STAND_IN_AUTH;
-    trace("closing");
     await s.close();
-    trace("closed");
   }
 });
 

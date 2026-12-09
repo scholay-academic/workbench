@@ -7,7 +7,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { agentDirsOf, dataDirOf, folderSyncOf, fontDirsOf, installCommandOf, officeDirsOf, pathDirsOf, programNamesOf, pythonNamesOf, systemOf, toolDirsOf, venvPythonOf, type ExternalTool, type Place } from "../../core/platform.ts";
+import { agentDirsOf, dataDirOf, keptAccountsOf, sddlAccessOf, folderSyncOf, fontDirsOf, installCommandOf, officeDirsOf, pathDirsOf, programNamesOf, pythonNamesOf, systemOf, toolDirsOf, venvPythonOf, type ExternalTool, type Place } from "../../core/platform.ts";
 
 export const here = (): Place => ({ system: systemOf(process.platform), home: os.homedir(), env: process.env });
 
@@ -77,17 +77,42 @@ export function windowsAccountSid(): string {
   return (accountSid = sid);
 }
 
+/** A file's access list on Windows, as SDDL, read with `icacls /save` (which writes it, in UTF-16, to a file). */
+export function windowsAccessOf(file: string) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "scholay-acl-"));
+  try {
+    const out = path.join(dir, "acl");
+    execFileSync(windowsProgram("icacls.exe"), [file, "/save", out], { stdio: "ignore", windowsHide: true });
+    const sddl = fs.readFileSync(out, "utf16le").split(/\r?\n/).find((l) => l.includes("D:"));
+    if (!sddl) throw new Error(`No access list was read for ${file}`);
+    return sddlAccessOf(sddl);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /**
- * Leave a file to the person's own account: mode 0600, which the file was created with, on macOS and Linux;
- * on Windows, where a mode means nothing, an access list that grants the account alone, with nothing
- * inherited from the folder. A file that cannot be closed to others is an error, never left open.
+ * Leave a file to the person's own account: mode 0600 on macOS and Linux; on Windows, where a mode means
+ * nothing, an access list with nothing inherited from the folder that lets in the account, the system and
+ * Administrators (who read every file there, as root does elsewhere) and no one else. A file that cannot be
+ * closed to others is an error, never left open.
  */
 export function restrictToOwner(file: string) {
   if (here().system !== "win32") {
     fs.chmodSync(file, 0o600);
     return;
   }
-  execFileSync(windowsProgram("icacls.exe"), [file, "/inheritance:r", "/grant:r", `*${windowsAccountSid()}:(F)`], { stdio: "ignore", windowsHide: true });
+  const kept = keptAccountsOf(windowsAccountSid());
+  const icacls = windowsProgram("icacls.exe");
+  execFileSync(icacls, [file, "/inheritance:r", "/grant:r", ...kept.map((sid) => `*${sid}:(F)`)], { stdio: "ignore", windowsHide: true });
+  // An entry the file was made with (a default list, not inherited) is taken away by its account.
+  const others = windowsAccessOf(file).allowed.filter((sid) => !kept.includes(sid));
+  for (const sid of others) {
+    if (!sid.startsWith("S-")) throw new Error(`The access list of ${file} names an account Scholay cannot remove: ${sid}`);
+    execFileSync(icacls, [file, "/remove:g", `*${sid}`], { stdio: "ignore", windowsHide: true });
+  }
+  const after = windowsAccessOf(file);
+  if (after.inherits || after.allowed.some((sid) => !kept.includes(sid))) throw new Error(`The access list of ${file} could not be closed to other accounts`);
 }
 
 /**

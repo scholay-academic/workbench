@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import zlib from "node:zlib";
+import { findProgram } from "../../packages/engine/kernel/platform.ts";
 import { engineFixture } from "../helpers.ts";
 import { makePdf, type PdfLine } from "../pdf.ts";
 import { makeDocx } from "../docx.ts";
@@ -18,14 +19,7 @@ import { digest } from "../../packages/engine/kernel/files.ts";
 import { contentFile } from "../../packages/engine/manuscript/gate.ts";
 import { agentTools } from "../../packages/engine/assistant/tools.ts";
 
-const have = (p: string) => {
-  try {
-    execFileSync("/usr/bin/which", [p], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-};
+const have = (program: string) => !!findProgram(program);
 // A sandbox the reading programs run in: sandbox-exec on macOS, bubblewrap on Linux where it can run.
 const sandboxed = Boolean((await sandboxState()).backend);
 const poppler = sandboxed && ["pdfinfo", "pdftotext", "pdffonts", "pdfimages", "pdftoppm"].every(have);
