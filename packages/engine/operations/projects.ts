@@ -9,8 +9,7 @@ import { operation, type CallContext } from "../catalogue.ts";
 import type { Engine } from "../engine.ts";
 import { CommentSchema, addComments, readComments, setDisposition } from "../manuscript/comments.ts";
 import path from "node:path";
-import fs from "node:fs/promises";
-import { digest } from "../kernel/files.ts";
+import { digest, readReplaced } from "../kernel/files.ts";
 import { genreIds, partRoleNames, startOfKind } from "../../core/genres.ts";
 import { DatasetVersionSchema, datasetNote, datasetVersions, readDataset, registerDataset, registerLink, selectDataset } from "../projects/datasets.ts";
 import { projectCard, projectSummary } from "../projects/summary.ts";
@@ -175,7 +174,7 @@ export const projectOperations = [
     host: [],
     run: async ({ engine }, { projectId, kind }) => {
       await engine.projects.setKind(projectId, kind, async (root, rel) => {
-        await engine.manuscripts.gate.record(root, [{ path: rel, digest: digest(await fs.readFile(path.join(root, rel))) }]);
+        await engine.manuscripts.gate.record(root, [{ path: rel, digest: digest(await readReplaced(path.join(root, rel))) }]);
       });
       return { ok: true as const };
     },

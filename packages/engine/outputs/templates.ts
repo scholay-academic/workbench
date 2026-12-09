@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { parseTemplateName } from "../../core/outputs.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { digest } from "../kernel/files.ts";
+import { digest, readReplaced } from "../kernel/files.ts";
 
 export const defaultTemplate = "scholay-paper@1";
 
@@ -49,13 +49,13 @@ export class Templates {
   private async install(id: string, version: number) {
     const source = path.join(this.builtIn(), id, String(version));
     const target = this.home(id, version);
-    const manifest = JSON.parse(await fsp.readFile(path.join(source, "template.json"), "utf8"));
+    const manifest = JSON.parse(await readReplaced(path.join(source, "template.json"), "utf8"));
     const staging = `${target}.installing-${process.pid}`;
     await fsp.rm(staging, { recursive: true, force: true });
     await fsp.mkdir(staging, { recursive: true });
     const digests: Record<string, string> = {};
     for (const f of manifest.files as string[]) {
-      const bytes = await fsp.readFile(path.join(source, f));
+      const bytes = await readReplaced(path.join(source, f));
       digests[f] = digest(bytes);
       await fsp.writeFile(path.join(staging, f), bytes);
     }
@@ -78,9 +78,9 @@ export class Templates {
         throw new OperationError("not_found", tr("There is no template {name}"), { name });
       await this.install(parsed.id, parsed.version);
     }
-    const t = JSON.parse(await fsp.readFile(path.join(dir, "template.json"), "utf8"));
+    const t = JSON.parse(await readReplaced(path.join(dir, "template.json"), "utf8"));
     for (const f of t.files as string[]) {
-      const now = digest(await fsp.readFile(path.join(dir, f)));
+      const now = digest(await readReplaced(path.join(dir, f)));
       if (now !== t.digests[f]) throw new OperationError("conflict", tr("The template {name} was changed after it was installed: {path}"), { name, path: f });
     }
     return { ...t, dir };
@@ -92,7 +92,7 @@ export class Templates {
     const scan = async (base: string, installed: boolean) => {
       for (const id of await fsp.readdir(base).catch(() => []))
         for (const v of await fsp.readdir(path.join(base, id)).catch(() => [])) {
-          const t = await fsp.readFile(path.join(base, id, v, "template.json"), "utf8").then(JSON.parse, () => null);
+          const t = await readReplaced(path.join(base, id, v, "template.json"), "utf8").then(JSON.parse, () => null);
           if (t) out.set(`${t.id}@${t.version}`, { name: `${t.id}@${t.version}`, title: t.name, summary: t.summary, installed: installed || (out.get(`${t.id}@${t.version}`)?.installed ?? false) });
         }
     };

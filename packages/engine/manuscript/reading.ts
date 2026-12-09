@@ -5,7 +5,6 @@
  * are core/reading.ts and core/notes.ts; this reads the files and the records.
  * Nothing is written.
  */
-import fs from "node:fs/promises";
 import path from "node:path";
 import { readingChapter, type ReadingNote } from "../../core/reading.ts";
 import type { Engine } from "../engine.ts";
@@ -13,6 +12,7 @@ import { projectPath, readManuscriptFile } from "../projects/config.ts";
 import { OperationError } from "../errors.ts";
 import { tr } from "../../core/i18n.ts";
 import type { GenreId } from "../../core/genres.ts";
+import { readReplaced } from "../kernel/files.ts";
 
 export type ReadingView = {
   title: string;
@@ -40,7 +40,7 @@ export async function manuscriptReading(engine: Engine, projectId: string): Prom
   const chapters: ReadingView["chapters"] = [];
   const numbers = new Map<string, number>();
   for (const c of await engine.manuscripts.chapters(projectId)) {
-    const text = await fs.readFile(projectPath(project.root, c.path), "utf8").catch(() => null);
+    const text = await readReplaced(projectPath(project.root, c.path), "utf8").catch(() => null);
     if (text === null) {
       chapters.push({ path: c.path, title: c.title, missing: true, markdown: "", figures: 0, notes: [] });
       continue;

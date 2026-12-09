@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import { tr } from "../../core/i18n.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest } from "../kernel/files.ts";
+import { atomicJson, digest, readReplaced } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
 import { findProgram, readStaged, requireSandbox, runSandboxed } from "./sandbox.ts";
 
@@ -68,7 +68,7 @@ export class Analyses {
     const dir = path.join(project.root, ".scholay", "analyses");
     const out: AnalysisRun[] = [];
     for (const f of await fs.readdir(dir).catch(() => [])) {
-      const r = await fs.readFile(path.join(dir, f), "utf8").then(JSON.parse, () => null);
+      const r = await readReplaced(path.join(dir, f), "utf8").then(JSON.parse, () => null);
       if (r?.id) out.push(r);
     }
     return out.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
@@ -105,7 +105,7 @@ export class Analyses {
         const target = path.join(stage, "inputs", rel);
         await fs.mkdir(path.dirname(target), { recursive: true });
         await fs.copyFile(source, target);
-        inputs[rel] = digest(await fs.readFile(target));
+        inputs[rel] = digest(await readReplaced(target));
       }
       await fs.writeFile(path.join(stage, "analysis.py"), input.code);
       const log = path.join(stage, "log.txt");
@@ -167,7 +167,7 @@ export class Analyses {
     const dir = path.join(project.root, ".scholay", "checks");
     const runs: CheckRun[] = [];
     for (const f of await fs.readdir(dir).catch(() => [])) {
-      const r = await fs.readFile(path.join(dir, f), "utf8").then(JSON.parse, () => null);
+      const r = await readReplaced(path.join(dir, f), "utf8").then(JSON.parse, () => null);
       if (r?.id && r.checkId) runs.push(r);
     }
     runs.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
@@ -213,7 +213,7 @@ export class Analyses {
         const target = path.join(stage, rel);
         await fs.mkdir(path.dirname(target), { recursive: true });
         await fs.copyFile(source, target);
-        inputs[rel] = digest(await fs.readFile(target));
+        inputs[rel] = digest(await readReplaced(target));
       }
       const log = path.join(stage, ".scholay-check.log");
       await fs.writeFile(log, "");
@@ -264,7 +264,7 @@ export class Analyses {
   /** A candidate folder's manifest, as it was written. */
   async manifest(projectId: string, name: string) {
     const dir = await this.folder(projectId, name);
-    const m = await fs.readFile(path.join(dir, "manifest.json"), "utf8").then(JSON.parse, () => null);
+    const m = await readReplaced(path.join(dir, "manifest.json"), "utf8").then(JSON.parse, () => null);
     if (!m || typeof m !== "object") throw new OperationError("not_found", tr("This candidate folder has no manifest"));
     return m as Record<string, unknown>;
   }

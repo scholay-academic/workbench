@@ -19,7 +19,7 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { digest, safePath } from "../kernel/files.ts";
+import { digest, safePath, readReplaced } from "../kernel/files.ts";
 import { readManuscriptFile, type ProjectConfig } from "../projects/config.ts";
 import { defaultTemplate, type Templates } from "../outputs/templates.ts";
 
@@ -167,7 +167,7 @@ export class TemplateInspector {
       const stat = await fs.stat(full);
       if (!stat.isFile() || stat.size > MAX_FILE || total + stat.size > MAX_TOTAL) throw new Error("over the size limit of template inspection");
       total += stat.size;
-      const text = await fs.readFile(full, "utf8");
+      const text = await readReplaced(full, "utf8");
       result.sources.push({ path: rel, role, version: digest(text), bytes: stat.size });
       texts.set(rel, text);
       return text;
@@ -286,7 +286,7 @@ export class TemplateInspector {
         if (f === t.defaults) await documented(at(f), "defaults", "defaults", file);
         else if (f === t.csl) result.citationMode = cslCitationMode(await read(at(f), "citation-style", file));
         else if (f === t.word) {
-          const bytes = await fs.readFile(file);
+          const bytes = await readReplaced(file);
           result.sources.push({ path: at(f), role: "word-reference", version: digest(bytes), bytes: bytes.length });
         } else if (/\.lua$/i.test(f)) await read(at(f), "filter", file);
         else {
@@ -314,7 +314,7 @@ export class TemplateInspector {
     const t = /^template:([^/]+)\/(.+)$/.exec(rel);
     if (t) file = path.join((await this.templates.get(t[1])).dir, t[2]);
     else file = await safePath(root, rel);
-    const all = (await fs.readFile(file, "utf8")).split("\n");
+    const all = (await readReplaced(file, "utf8")).split("\n");
     const start = Math.max(1, from);
     return { path: rel, version: listed.version, from: start, lines: all.length, text: all.slice(start - 1, start - 1 + Math.min(lines, 2000)).join("\n") };
   }

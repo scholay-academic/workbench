@@ -20,7 +20,7 @@ import { markdownReferences, nociteKeys } from "../../core/citation-check.ts";
 import { tr } from "../../core/i18n.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest } from "../kernel/files.ts";
+import { atomicJson, digest, readReplaced } from "../kernel/files.ts";
 import { configFile, dumpManuscriptFile, projectPath, readManuscriptFile, storedConfig, type ProjectConfig } from "../projects/config.ts";
 import { findProgram, readStaged, runSandboxed } from "../outputs/sandbox.ts";
 import { chapterOrder } from "./anchors.ts";
@@ -70,7 +70,7 @@ async function plan(engine: Engine, projectId: string): Promise<Planned> {
   if (config.manuscript.format !== "latex" || !m.entry) throw new OperationError("refused", tr("Only a LaTeX manuscript is converted to Markdown"));
   const pandoc = findProgram("pandoc");
   if (!pandoc) throw new OperationError("unavailable", tr("{tool} is needed for this build and was not found"), { tool: "pandoc" });
-  const read = (rel: string) => fs.readFile(projectPath(project.root, rel), "utf8");
+  const read = (rel: string) => readReplaced(projectPath(project.root, rel), "utf8");
   // A chapter is what the entry inputs in the document's body; what it inputs before \begin{document} is its preamble.
   const main = (await read(m.entry)).replace(/(?<!\\)%[^\n]*/g, (c) => " ".repeat(c.length));
   const body = main.indexOf("\\begin{document}");
@@ -170,7 +170,7 @@ export async function convertManuscript(engine: Engine, projectId: string): Prom
   if (!report.citations.same)
     throw new OperationError("refused", tr("Not converted: these works would not be cited as they are now: {keys}"), { keys: report.citations.differing.map((d) => `${d.key} (${d.before ?? "–"} → ${d.after ?? "–"})`).join(", ") });
   const m = await readManuscriptFile(root, config);
-  const before = await fs.readFile(projectPath(root, config.manuscript.file), "utf8");
+  const before = await readReplaced(projectPath(root, config.manuscript.file), "utf8");
   const dir = path.posix.dirname(config.manuscript.file);
   const listed = report.chapters.map((c) => path.posix.relative(dir, c.markdown));
   const { entry, ...rest } = m;
@@ -208,7 +208,7 @@ export async function convertManuscript(engine: Engine, projectId: string): Prom
     protectedPaths: [...new Set([...config.protectedPaths, ...report.chapters.map((c) => c.latex)])],
   };
   await atomicJson(path.join(root, configFile), storedConfig(next));
-  await engine.manuscripts.gate.record(root, [{ path: configFile, digest: digest(await fs.readFile(path.join(root, configFile))) }]);
+  await engine.manuscripts.gate.record(root, [{ path: configFile, digest: digest(await readReplaced(path.join(root, configFile))) }]);
   await engine.manuscripts.fixedPoint(projectId);
   engine.events.emit({ type: "manuscript/changed", projectId });
   return { ...report, converted: { changeId: accepted.id, at: accepted.acceptedAt ?? Date.now() } };

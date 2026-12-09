@@ -3,11 +3,10 @@
  * the project and its manuscript; `manuscript/manuscript.yaml` holds the
  * manuscript's title, authors, chapter order, citation style and template.
  */
-import fs from "node:fs/promises";
 import path from "node:path";
 import yaml from "js-yaml";
 import { z } from "zod/v4";
-import { isWithin } from "../kernel/files.ts";
+import { isWithin, readReplaced } from "../kernel/files.ts";
 import { genreIds, genreOfKind } from "../../core/genres.ts";
 
 const ManuscriptRefSchema = z.object({
@@ -151,7 +150,7 @@ export const alwaysProtected = [configFile, ".scholay", ".git", ".obsidian", "re
 
 export async function readConfig(root: string, kind?: string | null): Promise<ProjectConfig | null> {
   try {
-    return normalizeConfig(JSON.parse(await fs.readFile(path.join(root, configFile), "utf8")), kind);
+    return normalizeConfig(JSON.parse(await readReplaced(path.join(root, configFile), "utf8")), kind);
   } catch (e: any) {
     if (e.code === "ENOENT") return null;
     throw new Error(`This project's ${configFile} cannot be read: ${e.message}`);
@@ -159,7 +158,7 @@ export async function readConfig(root: string, kind?: string | null): Promise<Pr
 }
 
 export async function readManuscriptFile(root: string, config: Pick<ProjectConfig, "manuscript">): Promise<ManuscriptFile> {
-  const text = await fs.readFile(path.join(root, config.manuscript.file), "utf8");
+  const text = await readReplaced(path.join(root, config.manuscript.file), "utf8");
   return ManuscriptFileSchema.parse(yaml.load(text) ?? {});
 }
 

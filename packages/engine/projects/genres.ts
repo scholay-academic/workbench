@@ -13,6 +13,7 @@ import { OperationError } from "../errors.ts";
 import { resourceDir } from "../outputs/templates.ts";
 import type { Projects } from "./projects.ts";
 import { manuscriptEntry, type ProjectConfig } from "./config.ts";
+import { readReplaced } from "../kernel/files.ts";
 
 /** Where a project lists its own purposes, relative to the project. */
 export const purposesFile = "purposes.yaml";
@@ -29,7 +30,7 @@ export class Genres {
   async profile(id: GenreId): Promise<Profile> {
     const known = this.cache.get(id);
     if (known) return known;
-    const text = await fs.readFile(path.join(this.dir(), `${id}.yaml`), "utf8").catch(() => null);
+    const text = await readReplaced(path.join(this.dir(), `${id}.yaml`), "utf8").catch(() => null);
     if (text === null) throw new OperationError("not_found", tr("There is no genre {name}"), { name: id });
     const profile = ProfileSchema.parse(yaml.load(text));
     this.cache.set(id, profile);
@@ -51,7 +52,7 @@ export class Genres {
   async purposes(projectId: string): Promise<{ genre: GenreId; source: "profile" | "project"; purposes: Purpose[] }> {
     const { project, config } = await this.projects.open(projectId);
     const profile = await this.profile(config.genre);
-    const text = await fs.readFile(path.join(project.root, purposesFile), "utf8").catch(() => null);
+    const text = await readReplaced(path.join(project.root, purposesFile), "utf8").catch(() => null);
     if (text === null) return { genre: config.genre, source: "profile", purposes: purposesOfKind(profile, config.kind) };
     let parsed;
     try {

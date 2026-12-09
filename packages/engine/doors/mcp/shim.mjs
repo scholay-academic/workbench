@@ -46,11 +46,20 @@ const inside = (root, p) => {
   const rel = path.relative(real(root), p);
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 };
+/**
+ * A file of the engine's, or null. On Windows the engine replacing the file by rename can make it look absent
+ * (ENOENT) or refused (EPERM) for a moment (docs/design/replacing-files.md; packages/engine/kernel/files.ts, "Reading a file while it is
+ * replaced"); this process cannot see the engine's replaces, so such a failure is tried again a few times, for
+ * up to about 40 ms, before the file counts as absent. Only a missing session or engine waits that long.
+ */
 const readJson = (file) => {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch (e) {
+      if (process.platform !== "win32" || attempt >= 4 || !["ENOENT", "EPERM", "EACCES", "EBUSY"].includes(e?.code)) return null;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4 * (attempt + 1));
+    }
   }
 };
 

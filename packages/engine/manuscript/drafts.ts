@@ -11,7 +11,7 @@ import { importedChange } from "../../core/imported-change.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
 import { zipPart } from "../kernel/zip.ts";
-import { atomicJson, digest, readJson } from "../kernel/files.ts";
+import { atomicJson, digest, readJson, readReplaced } from "../kernel/files.ts";
 
 const maxBytes = 30_000_000;
 const kinds = /\.(docx|md|markdown|tex|txt|json)$/i;
@@ -66,7 +66,7 @@ export async function importDraft(root: string, source: string): Promise<Draft> 
   const name = path.basename(source);
   await fs.mkdir(path.join(dir(root), id), { recursive: true });
   await fs.copyFile(source, path.join(dir(root), id, name));
-  const bytes = await fs.readFile(path.join(dir(root), id, name));
+  const bytes = await readReplaced(path.join(dir(root), id, name));
   const kind = path.extname(name).slice(1).toLowerCase();
   const draft: Draft = { id, name, bytes: bytes.length, version: digest(bytes), importedAt: Date.now(), kind, change: kind === "json" && !!importedChange(bytes.toString("utf8")) };
   await atomicJson(path.join(dir(root), id, "draft.json"), draft);
@@ -79,7 +79,7 @@ export async function readDraft(root: string, id: string, from = 1, lines = 400)
   const draft = (await listDrafts(root)).find((d) => d.id === id);
   if (!draft) throw new OperationError("not_found", tr("There is no such draft"));
   const file = path.join(dir(root), id, draft.name);
-  const text = draft.kind === "docx" ? (await docxParagraphs(file)).join("\n\n") : await fs.readFile(file, "utf8");
+  const text = draft.kind === "docx" ? (await docxParagraphs(file)).join("\n\n") : await readReplaced(file, "utf8");
   const all = text.split("\n");
   const start = Math.max(1, from);
   return { ...draft, from: start, lines: all.length, text: all.slice(start - 1, start - 1 + Math.min(lines, 2000)).join("\n"), ...(draft.kind === "json" ? { proposal: importedChange(text) } : {}) };

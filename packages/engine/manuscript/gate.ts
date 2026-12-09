@@ -17,7 +17,7 @@ import { randomUUID } from "node:crypto";
 import type { ChangeSet } from "../../core/manuscript.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest, readJson, replaceChecked } from "../kernel/files.ts";
+import { atomicJson, digest, readJson, replaceChecked, readReplaced } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
 
 export type Held = {
@@ -66,7 +66,7 @@ export const fileMarker = (d: string, size: number) => `[file sha256:${d}, ${siz
 
 async function readNow(root: string, rel: string) {
   try {
-    const bytes = await fs.readFile(projectPath(root, rel));
+    const bytes = await readReplaced(projectPath(root, rel));
     const d = digest(bytes);
     if (isBinary(bytes)) return { text: fileMarker(d, bytes.length), digest: d, bytes };
     return { text: bytes.toString("utf8"), digest: d };
@@ -114,7 +114,7 @@ export class Gate {
 
   async text(root: string, d: string) {
     if (!d) return "";
-    return fs.readFile(textFile(root, d), "utf8").catch(() => null);
+    return readReplaced(textFile(root, d), "utf8").catch(() => null);
   }
 
   /** Learn what a recorded operation wrote: these digests are now the recorded ones. */

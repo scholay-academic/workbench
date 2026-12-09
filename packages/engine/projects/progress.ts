@@ -5,8 +5,7 @@
  * quote, works cited against works in scope, comments still open, and the
  * last build of each format with whether the text has changed since.
  */
-import fs from "node:fs/promises";
-import { readJson } from "../kernel/files.ts";
+import { readJson, readReplaced } from "../kernel/files.ts";
 import { projectPath } from "./config.ts";
 import { readComments } from "../manuscript/comments.ts";
 import { lastOutputs } from "./summary.ts";
@@ -19,7 +18,7 @@ export async function projectProgress(engine: Engine, projectId: string) {
   let figures = 0;
   let tables = 0;
   for (const c of chapters) {
-    const text = await fs.readFile(projectPath(project.root, c.path), "utf8").catch(() => "");
+    const text = await readReplaced(projectPath(project.root, c.path), "utf8").catch(() => "");
     const clean = text.replace(/(^|[^\\])%.*$/gm, "$1");
     figures += (clean.match(/\\includegraphics\b|\\begin\{tikzpicture\}|!\[[^\]]*\]\([^)]+\)|!\[\[[^\]]+\]\]/g) ?? []).length;
     tables += (clean.match(/\\begin\{(?:tabular|longtable|tabularx)\*?\}|^\|?\s*:?-{3,}:?\s*\|/gm) ?? []).length;

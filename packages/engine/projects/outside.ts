@@ -19,7 +19,7 @@ import { z } from "zod/v4";
 import { tr } from "../../core/i18n.ts";
 import { compareListings, isLeftOut, listingLines, needsReading, type OutsideEntry } from "../../core/outside-files.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest, isWithin, readJson } from "../kernel/files.ts";
+import { atomicJson, digest, isWithin, readJson, readReplaced } from "../kernel/files.ts";
 
 export const OutsideCheckSchema = z.object({
   at: z.number(),
@@ -145,7 +145,7 @@ async function readAll(found: Found[]): Promise<OutsideEntry[]> {
 
 async function listing(root: string, record: OutsideRecord): Promise<OutsideEntry[]> {
   const file = path.join(root, listings, `${record.digest}.json`);
-  const text = await fs.readFile(file, "utf8").catch(() => null);
+  const text = await readReplaced(file, "utf8").catch(() => null);
   if (text === null) throw new OperationError("conflict", tr("The listing of this registration is missing from the project"));
   const entries = JSON.parse(text) as OutsideEntry[];
   if (digest(listingLines(entries)) !== record.digest) throw new OperationError("conflict", tr("The listing of this registration failed its digest check"));

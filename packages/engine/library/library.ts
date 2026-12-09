@@ -27,7 +27,7 @@ import { displayResourceForm } from "../../core/resource-classify.ts";
 import { patentOf } from "../../core/patents.ts";
 import { bibliography } from "../../core/bibtex.ts";
 import { citekeyFor } from "../../core/citations.ts";
-import { fileDigest, isWithin, renameOver } from "../kernel/files.ts";
+import { fileDigest, isWithin, renameOver, readReplaced } from "../kernel/files.ts";
 import { FileFingerprints } from "../kernel/fingerprints.ts";
 import { UndoShelf } from "../kernel/undo.ts";
 import type { EventBus } from "../kernel/events.ts";
@@ -486,12 +486,12 @@ export class Library {
           if (!program || !args) continue;
           const made = await new Promise<boolean>((resolve) => execFile(program, args, { timeout: 60_000 }, (e) => resolve(!e)));
           if (made && (await fs.stat(out).catch(() => null))?.size) {
-            hit = { bytes: await fs.readFile(out), type: "image/jpeg" };
+            hit = { bytes: await readReplaced(out), type: "image/jpeg" };
             break;
           }
         }
         // Without any of them the original is shown as it is.
-        hit ??= { bytes: await fs.readFile(file), type: `image/${/\.png$/i.test(asset.name) ? "png" : "jpeg"}` };
+        hit ??= { bytes: await readReplaced(file), type: `image/${/\.png$/i.test(asset.name) ? "png" : "jpeg"}` };
       } finally {
         await fs.rm(dir, { recursive: true, force: true });
       }

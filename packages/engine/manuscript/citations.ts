@@ -37,7 +37,7 @@ import type { Asset, Item } from "../../core/records.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
 import { projectPath, readManuscriptFile } from "../projects/config.ts";
-import { atomicJson, readJson } from "../kernel/files.ts";
+import { atomicJson, readJson, readReplaced } from "../kernel/files.ts";
 import type { EventBus } from "../kernel/events.ts";
 import type { Store } from "../store/store.ts";
 import type { Sources } from "../sources/sources.ts";
@@ -138,7 +138,7 @@ export class Citations {
       try {
         const file = projectPath(root, relative);
         if ((await fs.stat(file)).size > MAX_FILE) return null;
-        return await fs.readFile(file, "utf8");
+        return await readReplaced(file, "utf8");
       } catch {
         return null;
       }
@@ -491,7 +491,7 @@ export class Citations {
     for (const f of files) for (const k of keysOf(f.path, f.before)) cited.add(k);
     for (const rel of await this.manuscripts.sources(projectId).catch(() => [] as string[])) {
       const { project } = await this.projects.open(projectId);
-      for (const k of keysOf(rel, await fs.readFile(projectPath(project.root, rel), "utf8").catch(() => null))) cited.add(k);
+      for (const k of keysOf(rel, await readReplaced(projectPath(project.root, rel), "utf8").catch(() => null))) cited.add(k);
     }
     const added = new Set<string>();
     for (const f of files) for (const k of keysOf(f.path, f.after)) if (!cited.has(k)) added.add(k);
@@ -522,7 +522,7 @@ export class Citations {
     const match = await this.matcher(projectId);
     const out: ResolvedCitation[] = [];
     for (const ch of await this.manuscripts.chapters(projectId)) {
-      const text = await fs.readFile(projectPath(project.root, ch.path), "utf8").catch(() => null);
+      const text = await readReplaced(projectPath(project.root, ch.path), "utf8").catch(() => null);
       if (text === null) continue;
       for (const c of citationsIn(text, ch.path))
         out.push({ ...(await this.resolveOne(c, ch.path, match(refs.get(c.key) ?? this.bare(c.key)))), sentence: citingSentenceAt(text, ch.path, c.start, c.end) });

@@ -14,7 +14,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { digest, isWithin } from "../kernel/files.ts";
+import { digest, isWithin, readReplaced } from "../kernel/files.ts";
 import { fontDirs, officeDirs } from "../kernel/platform.ts";
 import { zipItems, type ZipItem } from "../kernel/zip.ts";
 import { tr } from "../../core/i18n.ts";
@@ -73,7 +73,7 @@ const wordLimits = { file: 1024 ** 3, part: 256 * 1024 ** 2, total: 1024 ** 3 };
 
 async function wordBytes(file: string) {
   if ((await fsp.stat(file)).size > wordLimits.file) throw new OperationError("invalid_input", tr("The Word file is too large to read here"));
-  return fsp.readFile(file);
+  return readReplaced(file);
 }
 
 /** Word's parts, each inflated when it is read and only up to the limits; media one at a time, by digest. */

@@ -3,10 +3,9 @@
  * computed once here so both say the same. Everything is read from the
  * records; nothing is written.
  */
-import fs from "node:fs/promises";
 import type { Project } from "../../core/records.ts";
 import type { Engine } from "../engine.ts";
-import { digest } from "../kernel/files.ts";
+import { digest, readReplaced } from "../kernel/files.ts";
 import { readComments } from "../manuscript/comments.ts";
 import { projectPath, readManuscriptFile } from "./config.ts";
 import { obsidianSyntax } from "../../core/obsidian-syntax.ts";
@@ -21,7 +20,7 @@ export async function lastOutputs(engine: Engine, projectId: string, root: strin
   const formats: Record<string, LastOutput> = {};
   const now = new Map<string, string>();
   const current = async (rel: string) => {
-    if (!now.has(rel)) now.set(rel, await fs.readFile(projectPath(root, rel)).then(digest, () => ""));
+    if (!now.has(rel)) now.set(rel, await readReplaced(projectPath(root, rel)).then(digest, () => ""));
     return now.get(rel)!;
   };
   for (const b of builds) {
@@ -105,7 +104,7 @@ export async function projectSummary(engine: Engine, projectId: string) {
     const kind = profile?.manuscripts.find((x) => x.role === m.role);
     const parts = [];
     for (const c of m.format === "file" ? [] : await engine.manuscripts.chapters(projectId, m.id).catch(() => [])) {
-      const text = c.missing ? null : await fs.readFile(projectPath(project.root, c.path), "utf8").catch(() => null);
+      const text = c.missing ? null : await readReplaced(projectPath(project.root, c.path), "utf8").catch(() => null);
       parts.push({ path: c.path, role: c.role, title: c.title, words: c.words, missing: !!c.missing, changed: changed.has(c.path), obsidian: text === null || !c.path.endsWith(".md") ? 0 : obsidianSyntax(text).length });
     }
     const file = m.format === "markdown" ? await readManuscriptFile(project.root, { manuscript: { format: "markdown", file: m.file } }).catch(() => null) : null;

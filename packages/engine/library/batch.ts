@@ -16,7 +16,7 @@ import { tagNameProblem } from "../../core/tag-name.ts";
 import { normaliseDoi } from "../../core/records.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { digest } from "../kernel/files.ts";
+import { digest, readReplaced } from "../kernel/files.ts";
 import type { Library } from "./library.ts";
 
 const entrySchema = z.object({
@@ -49,7 +49,7 @@ export async function importBatchFile(library: Library, file: string) {
   if ((await fs.stat(file)).size > 2_000_000) throw refuse(tr("The publication batch is too large"));
   let raw: unknown;
   try {
-    raw = JSON.parse(await fs.readFile(file, "utf8"));
+    raw = JSON.parse(await readReplaced(file, "utf8"));
   } catch {
     throw new OperationError("invalid_input", tr("The publication batch is not valid JSON"));
   }
@@ -91,7 +91,7 @@ export async function importPublicationBatch(
     if (relative.startsWith(".." + path.sep) || relative === ".." || path.isAbsolute(relative)) throw refuse(tr("Batch file symlink escapes the batch folder: {key}"), { key: entry.key });
     const stat = await fs.stat(file);
     if (!stat.isFile() || stat.size > 55_000_000) throw refuse(tr("File cannot be imported: {key}"), { key: entry.key });
-    const bytes = await fs.readFile(file);
+    const bytes = await readReplaced(file);
     if (!bytes.subarray(0, 1024).includes(Buffer.from("%PDF-")) || digest(bytes) !== entry.sha256) throw refuse(tr("PDF or content digest mismatch: {key}"), { key: entry.key });
     for (const name of entry.collections) {
       const problem = tagNameProblem(name);

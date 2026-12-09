@@ -43,7 +43,7 @@ import {
 import type { Project } from "../../core/records.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest, isWithin } from "../kernel/files.ts";
+import { atomicJson, digest, isWithin, readReplaced } from "../kernel/files.ts";
 import { contentFile } from "../manuscript/gate.ts";
 import { manuscriptEntry, projectPath, readManuscriptFile, type ManuscriptFile, type ProjectConfig } from "../projects/config.ts";
 import { manuscriptParts, partsForPurpose, type Purpose } from "../../core/genres.ts";
@@ -64,7 +64,7 @@ const fill = (message: string, values?: Record<string, string | number>) => mess
 
 const exec = promisify(execFile);
 const stepNames: Record<BuildFormat, string> = { pdf: "PDF", word: "Word", html: "HTML", ppt: "Slides", filing: "Filing package" };
-const sha = async (file: string) => digest(await fsp.readFile(file));
+const sha = async (file: string) => digest(await readReplaced(file));
 const fileSlug = (s: string) =>
   s
     .normalize("NFKC")
@@ -195,7 +195,7 @@ export class Outputs {
     const out: Build[] = [];
     for (const f of await fsp.readdir(dir).catch(() => [])) {
       if (!f.endsWith(".json")) continue;
-      const raw = await fsp.readFile(path.join(dir, f), "utf8").then(JSON.parse, () => null);
+      const raw = await readReplaced(path.join(dir, f), "utf8").then(JSON.parse, () => null);
       // A record's id names its folder of candidates and its own record file: one that is not a plain name is not a build.
       if (!raw?.id || !plainName(raw.id)) continue;
       const parsed = BuildSchema.safeParse({ inputs: {}, ...raw });
@@ -253,7 +253,7 @@ export class Outputs {
 
   async log(projectId: string, id: string, tail = 16000) {
     await this.get(projectId, id);
-    const text = await fsp.readFile(path.join(this.candidateDir(projectId, id), "log.txt"), "utf8").catch(() => "");
+    const text = await readReplaced(path.join(this.candidateDir(projectId, id), "log.txt"), "utf8").catch(() => "");
     return { text: text.length > tail ? `…\n${text.slice(-tail)}` : text, cut: text.length > tail };
   }
 
@@ -264,7 +264,7 @@ export class Outputs {
       const dir = path.join(p.root, ".scholay", "builds");
       for (const f of await fsp.readdir(dir).catch(() => [])) {
         const file = path.join(dir, f);
-        const raw = await fsp.readFile(file, "utf8").then(JSON.parse, () => null);
+        const raw = await readReplaced(file, "utf8").then(JSON.parse, () => null);
         if (raw?.status !== "running") continue;
         await atomicJson(file, { ...raw, status: "interrupted", endedAt: Date.now(), error: "The engine stopped while this build ran" });
         await fsp.rm(this.stageDir(raw.id), { recursive: true, force: true });
@@ -342,7 +342,7 @@ export class Outputs {
     await fsp.mkdir(path.dirname(this.buildFile(project.root, build.id)), { recursive: true });
     await this.save(project, build);
     // A purpose of the project's own purposes.yaml is part of what the build read.
-    const listed = purpose ? await fsp.readFile(path.join(project.root, purposesFile)).catch(() => null) : null;
+    const listed = purpose ? await readReplaced(path.join(project.root, purposesFile)).catch(() => null) : null;
     const abort = new AbortController();
     const done = this.run(project, config, m, build, abort.signal, listed ? digest(listed) : undefined, purpose ?? undefined, allParts).finally(() => this.running.delete(projectId));
     this.running.set(projectId, { id: build.id, abort, done });
@@ -431,7 +431,7 @@ export class Outputs {
       if (!these.length) continue;
       let older = false;
       for (const [rel, d] of Object.entries(b.inputs)) {
-        const now = await fsp.readFile(projectPath(project.root, rel)).then(digest, () => "");
+        const now = await readReplaced(projectPath(project.root, rel)).then(digest, () => "");
         if (now !== d) {
           older = true;
           break;
@@ -468,7 +468,7 @@ export class Outputs {
     if (r.stopped) throw new OperationError("cancelled", "Build cancelled");
     if (r.timedOut) throw new OperationError("internal", `${path.basename(program)} took longer than 20 minutes and was stopped`);
     if (r.code !== 0) {
-      const tail = (await fsp.readFile(ctx.log, "utf8").catch(() => "")).trim().split("\n").slice(-12).join("\n");
+      const tail = (await readReplaced(ctx.log, "utf8").catch(() => "")).trim().split("\n").slice(-12).join("\n");
       throw new OperationError("internal", `${path.basename(program)} failed (${r.code})\n${tail}`);
     }
   }
@@ -514,7 +514,7 @@ export class Outputs {
     if (!m.chapters.length) throw new OperationError("refused", tr("The manuscript has no chapter"));
     const inputs = new Map<string, string>();
     for (const rel of [config.manuscript.file, ...m.chapters.map((c) => path.posix.join(mdir, c))]) {
-      const bytes = await fsp.readFile(projectPath(project.root, rel)).catch(() => null);
+      const bytes = await readReplaced(projectPath(project.root, rel)).catch(() => null);
       if (!bytes) throw new OperationError("refused", `${rel} cannot be read`);
       inputs.set(rel, digest(bytes));
     }
@@ -915,8 +915,8 @@ export class Outputs {
       if (against) {
         const table = amendmentsTable(ctx.m.title, amendments!, build.inputs);
         entries.push({ name: "amendments.json", bytes: Buffer.from(JSON.stringify(amendments, null, 1)) });
-        await fsp.writeFile(path.join(ctx.out, "Amendments.html"), await table(async (rel) => readStaged(ctx.stage, path.join(stage, rel)), async (d) => fsp.readFile(contentFile(project.root, d))));
-        const bytes = await fsp.readFile(path.join(ctx.out, "Amendments.html"));
+        await fsp.writeFile(path.join(ctx.out, "Amendments.html"), await table(async (rel) => readStaged(ctx.stage, path.join(stage, rel)), async (d) => readReplaced(contentFile(project.root, d))));
+        const bytes = await readReplaced(path.join(ctx.out, "Amendments.html"));
         build.outputs.push({ path: "Amendments.html", version: digest(bytes), size: bytes.length, format: "filing" });
       }
       const zip = writeZip(entries.filter((e) => e.name !== "amendments.json"), new Date(new Date().toDateString()));
@@ -931,7 +931,7 @@ export class Outputs {
     });
 
     await this.step(ctx, "Format check", async () => {
-      const back = readZip(await fsp.readFile(path.join(ctx.out, zipName)));
+      const back = readZip(await readReplaced(path.join(ctx.out, zipName)));
       const same = back.length === entries.filter((e) => e.name !== "amendments.json").length && back.every((e) => digest(e.bytes) === digest(entries.find((x) => x.name === e.name)?.bytes ?? Buffer.alloc(0)));
       ctx.checks.push({ id: "filing-zip", format: "filing", ok: same, detail: same ? `The ZIP reads back as written: ${back.length} files` : "The ZIP does not read back as written" });
       const xml = back.filter((e) => e.name.endsWith(".xml"));

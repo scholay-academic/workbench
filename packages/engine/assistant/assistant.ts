@@ -20,7 +20,7 @@ import { AcpConnection, AcpError, currentOf, optionOf, valuesOf, type ConfigOpti
 import type { Host, Operation, Said } from "../catalogue.ts";
 import { OperationError } from "../errors.ts";
 import { engineVersion, type Engine } from "../engine.ts";
-import { digest } from "../kernel/files.ts";
+import { digest, readReplaced, renameOver, renameOverSync } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
 import { datasetVersions } from "../projects/datasets.ts";
 import { agentTools, type AgentTool } from "./tools.ts";
@@ -492,7 +492,7 @@ export class Assistant {
   }
   async transcript(conversationId: string): Promise<TranscriptLine[]> {
     this.conversation(conversationId);
-    const text = await fsp.readFile(this.transcriptFile(conversationId), "utf8").catch(() => "");
+    const text = await readReplaced(this.transcriptFile(conversationId), "utf8").catch(() => "");
     const out: TranscriptLine[] = [];
     for (const l of text.split("\n")) {
       if (!l.trim()) continue;
@@ -693,7 +693,7 @@ export class Assistant {
       const stat = await fsp.stat(full).catch(() => null);
       if (!stat?.isFile()) continue;
       blocks.push({ type: "resource_link", uri: `file://${full.split(path.sep).map(encodeURIComponent).join("/")}`, name: rel, mimeType, size: stat.size });
-      if (images && mimeType.startsWith("image/") && stat.size <= 5_000_000) blocks.push({ type: "image", mimeType, data: (await fsp.readFile(full)).toString("base64") });
+      if (images && mimeType.startsWith("image/") && stat.size <= 5_000_000) blocks.push({ type: "image", mimeType, data: (await readReplaced(full)).toString("base64") });
     }
     return blocks;
   }
@@ -1129,7 +1129,7 @@ export class Assistant {
     const tmp = `${file}.${process.pid}.tmp`;
     fs.rmSync(tmp, { force: true });
     writePrivateFileSync(tmp, JSON.stringify({ port: this.door?.port ?? null, sessions: entries }, null, 1), { exclusive: true });
-    fs.renameSync(tmp, file);
+    renameOverSync(tmp, file);
   }
 
   // Asking the user --------------------------------------------------------
@@ -1555,7 +1555,7 @@ export class Assistant {
         throw new Error("Scholay reads files inside the project only.");
       }
       // The agent reads its own edits back: the turn's change set first, then the file as it stands.
-      const text = (await this.engine.manuscripts.staged(c.projectId, rel).catch(() => null)) ?? (await fsp.readFile(path.join(project.root, rel), "utf8"));
+      const text = (await this.engine.manuscripts.staged(c.projectId, rel).catch(() => null)) ?? (await readReplaced(path.join(project.root, rel), "utf8"));
       if (!params.line && !params.limit) return { content: text };
       const lines = text.split("\n");
       const from = Math.max(1, Number(params.line ?? 1));
@@ -1628,7 +1628,7 @@ export class Assistant {
   private async keepAsWas(r: Running, root: string, rels: string[]) {
     for (const rel of rels) {
       if (r.touched.has(rel)) continue;
-      const original = await fsp.readFile(projectPath(root, rel), "utf8").catch((e) => (e?.code === "ENOENT" ? null : Promise.reject(e)));
+      const original = await readReplaced(projectPath(root, rel), "utf8").catch((e) => (e?.code === "ENOENT" ? null : Promise.reject(e)));
       r.touched.set(rel, { original, agent: null });
       // The gate's word for it during the turn is not needed: it is taken into the turn's changes at the end.
       r.told.add(rel);
@@ -1651,7 +1651,7 @@ export class Assistant {
     if (update.sessionUpdate === "tool_call_update" && (update.status === "completed" || update.status === "failed"))
       for (const rel of r.editCalls.get(update.toolCallId) ?? []) {
         const t = r.touched.get(rel);
-        const now = await fsp.readFile(projectPath(root, rel)).catch(() => null);
+        const now = await readReplaced(projectPath(root, rel)).catch(() => null);
         if (t) t.agent = now ? digest(now) : "";
       }
   }
@@ -1666,7 +1666,7 @@ export class Assistant {
     const root = this.engine.projects.get(projectId).root;
     for (const [rel, t] of r.touched) {
       const full = projectPath(root, rel);
-      const now = await fsp.readFile(full, "utf8").catch((e) => (e?.code === "ENOENT" ? null : Promise.reject(e)));
+      const now = await readReplaced(full, "utf8").catch((e) => (e?.code === "ENOENT" ? null : Promise.reject(e)));
       if (now === t.original) continue;
       if (t.agent !== null && (now === null ? "" : digest(now)) !== t.agent) {
         this.line(conversationId, { kind: "system", jobId: r.jobId, text: `${rel} changed after the agent's last edit; it is left as it is.` });
@@ -1680,7 +1680,7 @@ export class Assistant {
       }
       await this.engine.manuscripts.stage(projectId, rel, now, t.original);
       // Put back only what the agent left: a write since then stays.
-      const still = await fsp.readFile(full, "utf8").catch(() => null);
+      const still = await readReplaced(full, "utf8").catch(() => null);
       if (still === now) {
         if (t.original === null) await fsp.rm(full, { force: true });
         else await atomicText(full, t.original);
@@ -1737,7 +1737,7 @@ function said(e: any): string {
 async function atomicText(full: string, text: string) {
   const tmp = `${full}.scholay-${process.pid}-${Date.now()}.tmp`;
   await fsp.writeFile(tmp, text);
-  await fsp.rename(tmp, full);
+  await renameOver(tmp, full);
 }
 
 /** The records a call created or changed, from its result: an id, or a list of things with ids. */

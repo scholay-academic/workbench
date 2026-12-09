@@ -9,7 +9,7 @@ import path from "node:path";
 import { latexCandidates, latexMacroValues, latexReferences, markdownImages, soleMacro, type LatexReference } from "../../core/outputs.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { digest } from "../kernel/files.ts";
+import { digest, readReplaced } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
 
 const maxFiles = 2000;
@@ -50,7 +50,7 @@ export async function latexInputs(root: string, entry: string, overlay: Map<stri
   const read = async (rel: string) => {
     const made = overlay.get(rel);
     if (made !== undefined) return Buffer.from(made);
-    const bytes = await fs.readFile(projectPath(root, rel));
+    const bytes = await readReplaced(projectPath(root, rel));
     files.set(rel, digest(bytes));
     return bytes;
   };
@@ -124,7 +124,7 @@ export async function markdownInputs(root: string, manuscriptFile: string, chapt
   const problems: string[] = [];
   const images = new Map<string, Map<string, string>>();
   const add = async (rel: string) => {
-    const bytes = await fs.readFile(projectPath(root, rel));
+    const bytes = await readReplaced(projectPath(root, rel));
     files.set(rel, digest(bytes));
     return bytes;
   };
@@ -172,7 +172,7 @@ export async function stageInputs(root: string, stage: string, files: Map<string
     const target = path.join(stage, rel);
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.copyFile(projectPath(root, rel), target);
-    const staged = digest(await fs.readFile(target));
+    const staged = digest(await readReplaced(target));
     if (staged !== expected) throw new OperationError("conflict", tr("An input changed while the build was being prepared: {path}"), { path: rel });
   }
 }

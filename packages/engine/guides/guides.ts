@@ -12,7 +12,7 @@ import path from "node:path";
 import { formatPolicy, inheritedNote, parseSkill, skillProblem, taskTemplate, taskTemplates } from "../../core/guides.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { digest, safePath } from "../kernel/files.ts";
+import { digest, safePath, readReplaced } from "../kernel/files.ts";
 import type { EventBus } from "../kernel/events.ts";
 import type { Store } from "../store/store.ts";
 import type { Projects } from "../projects/projects.ts";
@@ -77,14 +77,14 @@ export class Guides {
     ];
     const skills = path.join(this.resources(), "skills");
     for (const name of (await fsp.readdir(skills).catch(() => [])).sort()) {
-      const text = await fsp.readFile(path.join(skills, name, "SKILL.md"), "utf8").catch(() => null);
+      const text = await readReplaced(path.join(skills, name, "SKILL.md"), "utf8").catch(() => null);
       const s = text && parseSkill(text);
       if (s) out.push({ id: `skill:${s.name}`, kind: "skill", name: s.name, description: s.description, files: await this.filesOf(path.join(skills, name)) });
     }
     const guides = path.join(this.resources(), "guides");
     for (const set of (await fsp.readdir(guides).catch(() => [])).sort())
       for (const name of (await fsp.readdir(path.join(guides, set)).catch(() => [])).sort()) {
-        const text = await fsp.readFile(path.join(guides, set, name, "SKILL.md"), "utf8").catch(() => null);
+        const text = await readReplaced(path.join(guides, set, name, "SKILL.md"), "utf8").catch(() => null);
         const s = text && parseSkill(text);
         if (s) out.push({ id: `guide:${set}/${name}`, kind: "guide", name: s.name || name, description: s.description, set, files: await this.filesOf(path.join(guides, set, name)) });
       }
@@ -100,7 +100,7 @@ export class Guides {
     const on = projectId ? this.enabledIn(projectId) : new Set<string>();
     const out: GuideEntry[] = [];
     for (const name of (await fsp.readdir(this.home()).catch(() => [])).sort()) {
-      const record = await fsp.readFile(path.join(this.home(), name, "skill.json"), "utf8").then(JSON.parse, () => null);
+      const record = await readReplaced(path.join(this.home(), name, "skill.json"), "utf8").then(JSON.parse, () => null);
       if (!record) continue;
       out.push({ id: `installed:${record.name}`, kind: "installed", name: record.name, description: record.description, files: record.files, installedAt: record.installedAt, ...(projectId ? { enabled: on.has(record.name) } : {}) });
     }
@@ -134,7 +134,7 @@ export class Guides {
   /** One file of a guide, a page of lines at a time. An inherited guide says what it is first. */
   async read(id: string, file?: string, from = 1, lines = 400) {
     const { entry, rel, full } = await this.locate(id, file);
-    const text = full === null ? formatPolicy : await fsp.readFile(full, "utf8");
+    const text = full === null ? formatPolicy : await readReplaced(full, "utf8");
     const all = text.split("\n");
     const start = Math.max(1, from);
     return {
@@ -160,7 +160,7 @@ export class Guides {
     const { project } = await this.projects.open(projectId);
     const file = await safePath(project.root, rel);
     if (path.basename(file) !== "SKILL.md") throw new OperationError("invalid_input", tr("Name the skill's SKILL.md file"));
-    const text = await fsp.readFile(file, "utf8").catch(() => null);
+    const text = await readReplaced(file, "utf8").catch(() => null);
     if (text === null) throw new OperationError("not_found", tr("There is no such file in the project"));
     const problem = skillProblem(text);
     if (problem) throw new OperationError("refused", problem);
@@ -179,7 +179,7 @@ export class Guides {
       for (const f of files) {
         const source = path.join(from, f);
         if ((await fsp.lstat(source)).isSymbolicLink()) continue;
-        const bytes = await fsp.readFile(source);
+        const bytes = await readReplaced(source);
         total += bytes.length;
         if (total > MAX_BYTES) throw new OperationError("refused", tr("A skill holds at most 20 MB"));
         digests[f] = digest(bytes);

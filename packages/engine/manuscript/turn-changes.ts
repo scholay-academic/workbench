@@ -9,12 +9,11 @@
  * turn first wrote it (its base), and the text the turn left. Its hunks are
  * the difference between the two (core/hunks.ts).
  */
-import fs from "node:fs/promises";
 import { applyHunks, applyHunksTo, hunkCounts, lineHunks, type Hunk } from "../../core/hunks.ts";
 import { tr } from "../../core/i18n.ts";
 import { NEW_FILE, type ChangeInput, type ChangeSet } from "../../core/manuscript.ts";
 import { OperationError } from "../errors.ts";
-import { digest } from "../kernel/files.ts";
+import { digest, readReplaced } from "../kernel/files.ts";
 import type { ChangeService } from "./changes.ts";
 
 type Edit = ChangeInput["edits"][number];
@@ -32,7 +31,7 @@ export type Review = { id: string; status: ChangeSet["status"]; turn: string | n
 const baseOf = (e: Edit) => (e.create ? null : e.before);
 
 async function readOr(full: string): Promise<string | null> {
-  return fs.readFile(full, "utf8").catch((e) => (e?.code === "ENOENT" ? null : Promise.reject(e)));
+  return readReplaced(full, "utf8").catch((e) => (e?.code === "ENOENT" ? null : Promise.reject(e)));
 }
 
 export class TurnChanges {

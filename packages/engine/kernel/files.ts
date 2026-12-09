@@ -1,15 +1,18 @@
 import { syncFolder } from "./platform.ts";
 import fs from "node:fs/promises";
-import { createReadStream } from "node:fs";
+import { createReadStream, renameSync } from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 
 export const digest = (content: string | Uint8Array) =>
   createHash("sha256").update(content).digest("hex");
-export async function fileDigest(file: string) {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(file)) hash.update(chunk);
-  return hash.digest("hex");
+/** The SHA-256 of a file, read as a stream; a file the engine is replacing is read once the replace has ended. */
+export function fileDigest(file: string) {
+  return readWhileReplaced(file, async () => {
+    const hash = createHash("sha256");
+    for await (const chunk of createReadStream(file)) hash.update(chunk);
+    return hash.digest("hex");
+  });
 }
 export function isWithin(root: string, candidate: string) {
   const rel = path.relative(root, candidate);
@@ -64,25 +67,138 @@ export async function atomicJson(file: string, value: unknown) {
   await syncFolder(path.dirname(file));
 }
 /**
- * Replaces `to` with `from`. Windows refuses to replace a file another handle has open (the engine reading the same
- * record, a virus scanner, an indexer) with EPERM, EACCES or EBUSY; that lasts milliseconds, so the rename is tried
- * again for up to about three seconds, as graceful-fs does. Elsewhere the first error is final.
+ * Replaces `to` with `from`. Windows refuses to replace a file another handle has open (a reader in another
+ * process, a virus scanner, an indexer) with EPERM, EACCES or EBUSY; that lasts milliseconds, so the rename is
+ * tried again for up to about three seconds, as graceful-fs does. The engine's own reads of the name wait while it
+ * runs (readWhileReplaced, below). Elsewhere the first error is final.
  */
 export async function renameOver(from: string, to: string, platform: NodeJS.Platform = process.platform) {
-  for (let attempt = 0, waited = 0; ; attempt++) {
+  const done = replaceBegins(to);
+  try {
+    for (let attempt = 0, waited = 0; ; attempt++) {
+      try {
+        return await fs.rename(from, to);
+      } catch (e: any) {
+        if (platform !== "win32" || !["EPERM", "EACCES", "EBUSY"].includes(e?.code) || waited >= 3000) throw e;
+        const pause = Math.min(10 * 2 ** attempt, 100);
+        await new Promise((r) => setTimeout(r, pause));
+        waited += pause;
+      }
+    }
+  } finally {
+    done();
+  }
+}
+
+/** renameOver for a caller that cannot wait: the pauses between tries block the thread. */
+export function renameOverSync(from: string, to: string, platform: NodeJS.Platform = process.platform) {
+  const done = replaceBegins(to);
+  try {
+    for (let attempt = 0, waited = 0; ; attempt++) {
+      try {
+        return renameSync(from, to);
+      } catch (e: any) {
+        if (platform !== "win32" || !["EPERM", "EACCES", "EBUSY"].includes(e?.code) || waited >= 1000) throw e;
+        const pause = Math.min(10 * 2 ** attempt, 100);
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pause);
+        waited += pause;
+      }
+    }
+  } finally {
+    done();
+  }
+}
+
+/*
+ * Reading a file while it is replaced (docs/design/replacing-files.md, with what Windows was measured to do).
+ *
+ * On macOS and Linux a rename over a file is atomic for readers and never refused: an open finds the old file or
+ * the new one. On Windows neither holds. Node's rename is MoveFileExW with MOVEFILE_REPLACE_EXISTING, which does
+ * not use POSIX semantics: although Node opens every file with FILE_SHARE_DELETE, the rename fails with EPERM for as
+ * long as any handle to the target is open (renameOver tries again), so readers that keep the file open in turn can
+ * hold a replace off for seconds; and an open that races a replace that does go through can fail with ENOENT, the
+ * name briefly not found, or EPERM, the old file pending deletion. A reader that took that ENOENT for "absent" would
+ * treat a real record as missing: readJson(file, fallback) would return the fallback.
+ *
+ * No replace Node offers avoids this (a POSIX-semantics rename needs FileRenameInformationEx, which Node does not
+ * call; writing in place would let a reader see half a file), so the engine's own reads and replaces are
+ * coordinated. Every replace goes through renameOver, which notes the name it is replacing while it runs. A read
+ * through readWhileReplaced (readJson, readReplaced, statReplaced, fileDigest, currentDigest) of a name being
+ * replaced first waits for that replace to end, so the engine's readers never hold off its own writer; and a read
+ * that fails with ENOENT, EPERM, EACCES or EBUSY is tried again only if a replace of that name began or ended while
+ * it read. Anything else is the answer at once: a file that is really absent costs nothing more than before,
+ * since no read waits on a timer. Names are kept by their last part, lower-cased, because a reader and a writer may
+ * reach one file by differently spelled folders (a short 8.3 name, a link resolved by realpath); two files of one
+ * name in different folders can only make a read wait for the other's rename, never answer wrongly. A replace by
+ * another process is not seen: the engine is the one writer of its data and its project records, and a reader in
+ * another process (the MCP shim) tries again on its own. Elsewhere than Windows nothing waits.
+ */
+type Replacing = { inFlight: number; touched: number; waiters: (() => void)[]; forget?: NodeJS.Timeout };
+const replacing = new Map<string, Replacing>();
+let replaceEpoch = 0;
+const replaceKey = (file: string) => path.basename(file).toLowerCase();
+
+/** Notes that `file` is being replaced; the function returned notes that the replace ended. */
+export function replaceBegins(file: string): () => void {
+  const key = replaceKey(file);
+  let r = replacing.get(key);
+  if (!r) replacing.set(key, (r = { inFlight: 0, touched: 0, waiters: [] }));
+  clearTimeout(r.forget);
+  r.inFlight++;
+  r.touched = ++replaceEpoch;
+  const entry = r;
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    entry.inFlight--;
+    entry.touched = ++replaceEpoch;
+    for (const wake of entry.waiters.splice(0)) wake();
+    // Kept a little while after it ends, for a read that began before it and fails after.
+    if (!entry.inFlight) entry.forget = setTimeout(() => !entry.inFlight && replacing.delete(key), 10_000).unref();
+  };
+}
+
+const whileReplacing = new Set(["ENOENT", "EPERM", "EACCES", "EBUSY"]);
+
+/**
+ * Runs `read` on `file`, a file the engine may be replacing. On Windows it first waits for a replace of that name to
+ * end, and a failure a replace explains is tried again once that replace has ended, for up to five seconds in all;
+ * any other failure is the answer.
+ */
+export async function readWhileReplaced<T>(file: string, read: () => Promise<T>, platform: NodeJS.Platform = process.platform): Promise<T> {
+  if (platform !== "win32") return read();
+  const started = Date.now();
+  const key = replaceKey(file);
+  for (;;) {
+    const now = replacing.get(key);
+    if (now?.inFlight && Date.now() - started < 5000) await new Promise<void>((wake) => now.waiters.push(wake));
+    const epoch = replaceEpoch;
     try {
-      return await fs.rename(from, to);
+      return await read();
     } catch (e: any) {
-      if (platform !== "win32" || !["EPERM", "EACCES", "EBUSY"].includes(e?.code) || waited >= 3000) throw e;
-      const pause = Math.min(10 * 2 ** attempt, 500);
-      await new Promise((r) => setTimeout(r, pause));
-      waited += pause;
+      const r = replacing.get(key);
+      if (!whileReplacing.has(e?.code) || !r || (!r.inFlight && r.touched <= epoch) || Date.now() - started > 5000) throw e;
     }
   }
 }
+
+/** fs.readFile for a file the engine may be replacing (records, versions, manuscript files, the journal). */
+export function readReplaced(file: string): Promise<Buffer>;
+export function readReplaced(file: string, encoding: BufferEncoding): Promise<string>;
+export function readReplaced(file: string, encoding?: BufferEncoding): Promise<string | Buffer> {
+  return readWhileReplaced<string | Buffer>(file, () => (encoding ? fs.readFile(file, encoding) : fs.readFile(file)));
+}
+
+/** fs.stat for a file the engine may be replacing. */
+export function statReplaced(file: string) {
+  return readWhileReplaced(file, () => fs.stat(file));
+}
+
+/** A JSON record; with a fallback, a record that does not exist is the fallback, and one being replaced is read. */
 export async function readJson<T>(file: string, fallback?: T): Promise<T> {
   try {
-    return JSON.parse(await fs.readFile(file, "utf8"));
+    return JSON.parse(await readReplaced(file, "utf8"));
   } catch (e: any) {
     if (e.code === "ENOENT" && fallback !== undefined) return fallback;
     throw e;
