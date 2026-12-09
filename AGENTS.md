@@ -5,7 +5,7 @@ Scholay's research-writing workbench: one library of sources, projects that draw
 ## How it is built
 
 - Read `docs/design/rewrite-architecture-plan.md` before any work. `docs/design/workspace-design.md` holds the guarantees and wins where the plan differs.
-- The interface is an Obsidian plugin. The engine is a separate process. No Electron app.
+- The interface here is an Obsidian plugin, the first shell; the other shells (the panel, the desktop application, the VS Code extension) have their own repositories and follow it (`ROADMAP.md`). The engine is a separate process, and no shell holds a rule.
 - An assistant is any agent that speaks the Agent Client Protocol. The engine is its client and serves Scholay's own tools to it. Do not write an agent loop, and do not make any operation, record or message depend on which agent is connected.
 - Every capability is declared once, in the operation catalogue (`packages/engine/operations/`), and reached through it by the plugin and by an agent alike.
 

@@ -6,7 +6,7 @@ A local workbench for research writing, inside Obsidian. A researcher keeps one 
 
 学术工作台（Scholay Workbench）：面向研究写作的本地工作台，运行在 Obsidian 里：一个资料库，多个取用它的项目；稿件的每次改动都是一条可回退的版本记录，PDF 和 Word 从固定的输入构建。助手可以是任何支持 Agent Client Protocol 的智能体。界面有英文、中文和日文。
 
-- **Interface:** an Obsidian plugin. It holds no rule; it calls the engine's named operations.
+- **Interface:** an Obsidian plugin, the first of several shells. A shell holds no rule; it calls the engine's named operations.
 - **Engine:** a separate Node process that holds every rule and every record, in a data folder on your machine.
 - **Assistant:** any agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com). The engine is its client and serves Scholay's tools to it. Scholay never reads an agent's credentials; you sign in with the agent itself.
 
@@ -73,7 +73,7 @@ scripts/     build, install and command-line helpers
 tests/       the tests
 ```
 
-The Obsidian plugin is the first shell. A command-line program, a local web panel, a desktop application and a VS Code extension are planned as further shells over the same engine; they will sit under `apps/`.
+The Obsidian plugin is the first shell, and the one the others follow. A command line and a local service are planned here; the panel for the browser, the desktop application and the VS Code extension have their own repositories ([workbench-web](https://github.com/scholay-workbench/workbench-web), [workbench-desktop](https://github.com/scholay-workbench/workbench-desktop), [workbench-vscode](https://github.com/scholay-workbench/workbench-vscode)), and the plugin's releases will be in [workbench-obsidian](https://github.com/scholay-workbench/workbench-obsidian). [ROADMAP.md](ROADMAP.md) says what exists, what is planned and in what order.
 
 Every capability is declared once, in `packages/engine/operations/`, and reached through it by the plugin and by an agent alike.
 
