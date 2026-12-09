@@ -197,10 +197,12 @@ test("a Word file that inflates beyond what the engine reads is refused, whateve
 test("a program whose output file cannot be written fails, and does not leave the call waiting", { skip: !sandboxed && "needs a sandbox" }, async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-inspect-stdout-"));
   try {
-    const run = runSandboxed("/bin/echo", ["invented"], { cwd: dir, stage: dir, deny: [], log: path.join(dir, "log.txt"), stdout: path.join(dir, "gone", "printed.txt") });
+    // Node prints, on every system (Windows has no /bin/echo).
+    const echo = ["-e", "process.stdout.write('invented\\n')"];
+    const run = runSandboxed(process.execPath, echo, { cwd: dir, stage: dir, deny: [], log: path.join(dir, "log.txt"), stdout: path.join(dir, "gone", "printed.txt") });
     await assert.rejects(Promise.race([run, new Promise((_, no) => setTimeout(() => no(new Error("still waiting")), 10_000))]), /ENOENT/);
     // The same program writing where it can: its output is in the file.
-    const ok = await runSandboxed("/bin/echo", ["invented"], { cwd: dir, stage: dir, deny: [], log: path.join(dir, "log.txt"), stdout: path.join(dir, "printed.txt") });
+    const ok = await runSandboxed(process.execPath, echo, { cwd: dir, stage: dir, deny: [], log: path.join(dir, "log.txt"), stdout: path.join(dir, "printed.txt") });
     assert.equal(ok.code, 0);
     assert.equal(await fs.readFile(path.join(dir, "printed.txt"), "utf8"), "invented\n");
   } finally {

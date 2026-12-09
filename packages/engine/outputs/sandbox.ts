@@ -314,17 +314,21 @@ function windowsEnv(): Record<string, string> {
 /**
  * The folders a program on Windows must read besides staging: its own installation (for TeX, the
  * distribution's root above its bin folder, where its trees are; for a Python environment, the environment
- * and the Python it was made from; otherwise the program's own folder).
+ * and the Python it was made from; for a Chocolatey shim, Chocolatey's package folder too; otherwise the
+ * program's own folder).
  */
-export function windowsReadRoots(program: string): string[] {
+export function windowsReadRoots(program: string): { read: string[]; readListed: string[] } {
   const dir = path.dirname(real(program));
   let up = dir;
   for (let i = 0; i < 4; i++) {
-    if (fs.existsSync(path.join(up, "texmf-dist")) || (fs.existsSync(path.join(up, "miktex")) && fs.existsSync(path.join(up, "tex")))) return [up];
+    // TeX finds its own long path (kpathsea stops where it cannot), which needs the folders above it listed.
+    if (fs.existsSync(path.join(up, "texmf-dist")) || (fs.existsSync(path.join(up, "miktex")) && fs.existsSync(path.join(up, "tex")))) return { read: [], readListed: [up] };
     const parent = path.dirname(up);
     if (parent === up) break;
     up = parent;
   }
+  // A Chocolatey shim starts the program it stands for from Chocolatey's own package folder.
+  if (path.basename(dir).toLowerCase() === "bin" && fs.existsSync(path.join(path.dirname(dir), "lib")) && fs.existsSync(path.join(path.dirname(dir), "choco.exe"))) return { read: [dir, path.join(path.dirname(dir), "lib")], readListed: [] };
   const venv = path.dirname(dir);
   const cfg = (() => {
     try {
@@ -333,9 +337,9 @@ export function windowsReadRoots(program: string): string[] {
       return null;
     }
   })();
-  if (cfg === null) return [dir];
+  if (cfg === null) return { read: [dir], readListed: [] };
   const home = /^\s*home\s*=\s*(.+?)\s*$/m.exec(cfg)?.[1];
-  return [...new Set([venv, ...(home ? [real(home)] : [])])];
+  return { read: [...new Set([venv, ...(home ? [real(home)] : [])])], readListed: [] };
 }
 
 /** The backend to run a build's programs with; a refusal that says why where there is none. */
@@ -388,7 +392,7 @@ export async function runSandboxed(program: string, programArgs: string[], optio
     if ("reason" in checked) throw new OperationError("unavailable", checked.reason, checked.vars);
     const helperArgs = appContainerArgs({
       write: [options.stage, ...(options.write ?? [])].map(real),
-      read: windowsReadRoots(program),
+      ...windowsReadRoots(program),
       deny: options.deny.map(real),
       denyTop: [os.homedir()],
     });
@@ -401,11 +405,11 @@ export async function runSandboxed(program: string, programArgs: string[], optio
     command = [sandbox.program, ...bubblewrapArgs({ write: [options.stage, ...(options.write ?? [])], deny: options.deny, temp: [os.tmpdir()], read, seccomp: 3 }), program, ...args];
   }
   await fsp.appendFile(options.log, `\n$ ${path.basename(program)} ${args.join(" ")}\n`);
-  const out = fs.createWriteStream(options.log, { flags: "a" });
-  const printed = options.stdout ? fs.createWriteStream(options.stdout) : null;
   // On Windows a program is given a home, temporary and application-data folders of its own, in staging:
   // the person's own are closed to it.
   if (windows) await makeOwnFolders(options.stage);
+  const out = fs.createWriteStream(options.log, { flags: "a" });
+  const printed = options.stdout ? fs.createWriteStream(options.stdout) : null;
   return new Promise((resolve, reject) => {
     const child = spawn(command[0], command.slice(1), {
       cwd: options.cwd,

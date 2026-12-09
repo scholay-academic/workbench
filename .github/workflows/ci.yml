@@ -107,21 +107,26 @@ jobs:
           sudo /Library/TeX/texbin/tlmgr update --self
           sudo /Library/TeX/texbin/tlmgr install latexmk
       - run: npm ci
-      # DIAGNOSTIC (temporary): what an AppContainer may see of the paths a build uses.
+      # DIAGNOSTIC (temporary): the build's programs run through the helper directly, each for at most a minute.
       - if: runner.os == 'Windows'
         shell: pwsh
         continue-on-error: true
+        timeout-minutes: 6
         run: |
-          icacls C:\ ; icacls C:\texlive ; icacls C:\texlive\bin\windows\latexmk.exe ; icacls C:\Users ; icacls $env:USERPROFILE
           $h = "$PWD\packaging\windows-sandbox\scholay-sandbox.exe"
           $st = (New-Item -ItemType Directory "$env:RUNNER_TEMP\diag").FullName
-          $node = (Get-Command node).Source
           Set-Location $st
-          & $h run --write $st --read C:\texlive --read (Split-Path $h) -- $h check --stat C:\ --stat C:\texlive --stat C:\texlive\bin\windows\latexmk.exe --long C:\texlive\bin\windows\latexmk.exe --list C:\ --list C:\texlive\bin\windows --read C:\texlive\bin\windows\latexmk.exe --stat C:\Users --stat $env:USERPROFILE --long $st --stat $st
-          & $h run --write $st --read C:\texlive -- C:\texlive\bin\windows\latexmk.exe -v
-          & $h run --write $st --read C:\texlive -- C:\texlive\bin\windows\xelatex.exe --version
-          & $h run --write $st --read (Split-Path $node) -- $node -e "console.log(require('os').tmpdir(), process.env.TEMP, process.env.LOCALAPPDATA)"
-          & $h run --write $st --read (Split-Path $node) -- (Get-Command pandoc).Source --version
+          function Try-It($argv) {
+            Write-Output "---- $argv"
+            $p = Start-Process -FilePath $h -ArgumentList $argv -NoNewWindow -PassThru -RedirectStandardOutput "$st\o.txt" -RedirectStandardError "$st\e.txt"
+            if (-not $p.WaitForExit(60000)) { Write-Output "STILL RUNNING after 60 s"; Stop-Process -Id $p.Id -Force }
+            Get-Content "$st\o.txt","$st\e.txt" -ErrorAction SilentlyContinue | Select-Object -First 30
+            Write-Output "exit $($p.ExitCode)"
+          }
+          Try-It @("run","--write",$st,"--read-listed","C:\texlive","--","C:\texlive\bin\windows\xelatex.exe","--version")
+          Try-It @("run","--write",$st,"--read-listed","C:\texlive","--","C:\texlive\bin\windows\latexmk.exe","-v")
+          Try-It @("run","--write",$st,"--read",(Split-Path $h),"--",$h,"check","--stat","C:\","--list","C:\","--long","C:\texlive\bin\windows\latexmk.exe","--long",$st)
+          Try-It @("run","--write",$st,"--","C:\Program Files\Pandoc\pandoc.exe","--version")
       - run: node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test tests/outputs/sandbox.test.ts
         env:
           SCHOLAY_REQUIRE_BUILDS: "1"

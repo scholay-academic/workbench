@@ -153,7 +153,7 @@ export const sandboxInstallOf = (backend: SandboxBackend) => (backend === "bubbl
  * file against it before each use and builds nothing with a helper that differs; CI builds the helper again
  * from its source and compares.
  */
-export const windowsSandboxSha256 = "b86540ef8cbc3e7537b7da39bb510c3878740468aee31cbf43d4cb020af267ac";
+export const windowsSandboxSha256 = "2b91de1fb1418771c6370dbb06028d545e56351176b698510f3e99474e58e9d2";
 
 /**
  * The Windows helper's arguments for one program: the folders the program may write (granted to this run's
@@ -162,12 +162,13 @@ export const windowsSandboxSha256 = "b86540ef8cbc3e7537b7da39bb510c3878740468aee
  * project) or the folder alone (the person's own folder), and the job's limits. The engine closes the
  * helper's standard input to stop the program.
  */
-export function appContainerArgs(o: { write: string[]; read: string[]; deny: string[]; denyTop: string[]; memoryMb?: number; processes?: number }) {
+export function appContainerArgs(o: { write: string[]; read: string[]; readListed?: string[]; deny: string[]; denyTop: string[]; memoryMb?: number; processes?: number }) {
   const each = (flag: string, list: string[]) => [...new Set(list)].flatMap((p) => [flag, p]);
   return [
     "run",
     ...each("--write", o.write),
     ...each("--read", o.read),
+    ...each("--read-listed", o.readListed ?? []),
     ...each("--deny", o.deny),
     ...each("--deny-top", o.denyTop),
     "--memory",

@@ -2,10 +2,11 @@
  * scholay-sandbox.exe: Scholay Workbench's build sandbox on Windows (MIT licence, as the rest of the
  * repository; docs/design/sandbox-backends.md says why it is built this way).
  *
- *   scholay-sandbox run [--read DIR]... [--write DIR]... [--deny DIR]... [--deny-top DIR]...
+ *   scholay-sandbox run [--read DIR]... [--read-listed DIR]... [--write DIR]... [--deny DIR]... [--deny-top DIR]...
  *                       [--memory MB] [--processes N] [--stop-on-input] -- PROGRAM [ARG]...
  *   scholay-sandbox check [--connect HOST:PORT]... [--read FILE]... [--list DIR]... [--write FILE]...
  *                         [--stat PATH]... [--long PATH]...
+ *   scholay-sandbox allow FOLDER...
  *   scholay-sandbox version
  *
  * `run` starts PROGRAM in an AppContainer of its own, made for this run and given no capability but
@@ -19,6 +20,12 @@
  *   --read DIR       (a tool's own folder) must be readable by Scholay's capability; where it is not, it is
  *                    granted read and execute to that capability once, and the grant stays (it lets
  *                    Scholay's containers read a program's files, nothing else).
+ *   --read-listed DIR  the same, and each folder above it,
+ *                    to the drive's root, must be listable by the capability, that folder alone, since
+ *                    programs look up their own long path (TeX does, and stops where it cannot): where it
+ *                    is not, an entry is added to that folder's own list, and where this account may not
+ *                    add it (a drive's root), nothing runs and the reason gives the `allow` command an
+ *                    administrator runs once.
  *   --deny DIR       (the project) is checked, every folder and file in it, as this run's AppContainer
  *                    would be checked: if any of it could be read or written, nothing is run.
  *   --deny-top DIR   (the person's own folder) is checked by itself the same way.
@@ -251,6 +258,126 @@ static void checkDenied(HANDLE token, wchar_t *path, size_t len, int recurse) {
   FindClose(h);
 }
 
+/**
+ * Add one entry for a SID to a folder's own access list, inherited by nothing under it, with SetFileSecurityW:
+ * the folder alone is changed, and nothing under it is walked (SetNamedSecurityInfoW would walk a whole drive
+ * from its root). The entry goes after the folder's explicit denials and before everything else.
+ */
+static DWORD addFolderOnly(const wchar_t *path, PSID sid, DWORD mask) {
+  DWORD need = 0;
+  GetFileSecurityW(path, DACL_SECURITY_INFORMATION, NULL, 0, &need);
+  if (!need) return GetLastError();
+  PSECURITY_DESCRIPTOR sd = (PSECURITY_DESCRIPTOR)malloc(need);
+  if (!sd) return ERROR_OUTOFMEMORY;
+  DWORD r = ERROR_SUCCESS;
+  PACL next = NULL;
+  if (!GetFileSecurityW(path, DACL_SECURITY_INFORMATION, sd, need, &need)) {
+    r = GetLastError();
+    goto done;
+  }
+  BOOL present = FALSE, defaulted = FALSE;
+  PACL dacl = NULL;
+  SECURITY_DESCRIPTOR_CONTROL control = 0;
+  DWORD revision = 0;
+  if (!GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) || !GetSecurityDescriptorControl(sd, &control, &revision)) {
+    r = GetLastError();
+    goto done;
+  }
+  if (!present || !dacl) {
+    r = ERROR_SUCCESS; /* No access list: open to all already. */
+    goto done;
+  }
+  ACL_SIZE_INFORMATION info;
+  ZeroMemory(&info, sizeof info);
+  GetAclInformation(dacl, &info, sizeof info, AclSizeInformation);
+  DWORD size = info.AclBytesInUse + sizeof(ACCESS_ALLOWED_ACE) + GetLengthSid(sid);
+  next = (PACL)malloc(size);
+  if (!next || !InitializeAcl(next, size, dacl->AclRevision)) {
+    r = next ? GetLastError() : ERROR_OUTOFMEMORY;
+    goto done;
+  }
+  int added = 0;
+  for (DWORD k = 0; k <= info.AceCount; k++) {
+    PACE_HEADER ace = NULL;
+    if (k < info.AceCount && !GetAce(dacl, k, (LPVOID *)&ace)) {
+      r = GetLastError();
+      goto done;
+    }
+    if (!added && (!ace || ace->AceType != ACCESS_DENIED_ACE_TYPE || (ace->AceFlags & INHERITED_ACE))) {
+      if (!AddAccessAllowedAceEx(next, dacl->AclRevision, 0, mask, sid)) {
+        r = GetLastError();
+        goto done;
+      }
+      added = 1;
+    }
+    if (ace && !AddAce(next, dacl->AclRevision, MAXDWORD, ace, ace->AceSize)) {
+      r = GetLastError();
+      goto done;
+    }
+  }
+  SECURITY_DESCRIPTOR updated;
+  InitializeSecurityDescriptor(&updated, SECURITY_DESCRIPTOR_REVISION);
+  SetSecurityDescriptorDacl(&updated, TRUE, next, FALSE);
+  SetSecurityDescriptorControl(&updated, SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED, control & (SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED));
+  if (!SetFileSecurityW(path, DACL_SECURITY_INFORMATION, &updated)) r = GetLastError();
+done:
+  free(next);
+  free(sd);
+  return r;
+}
+
+/** What a program needs of each folder above its tools: to list it and read its attributes, as finding a file's long name does. */
+static const DWORD listBits = FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | FILE_TRAVERSE;
+
+/** The folders above a path, from its drive's root down: "C:\\", "C:\\a" for "C:\\a\\b". None for a network path. */
+static int foldersAbove(const wchar_t *path, wchar_t out[][LONG_PATH / 64], int max) {
+  size_t len = wcslen(path);
+  if (len < 3 || path[1] != L':' || (path[2] != L'\\' && path[2] != L'/')) return 0;
+  int n = 0;
+  for (size_t i = 2; i < len && n < max; i++) {
+    if (path[i] != L'\\' && path[i] != L'/') continue;
+    size_t keep = i == 2 ? 3 : i;
+    if (keep >= LONG_PATH / 64) break;
+    wcsncpy(out[n], path, keep);
+    out[n][keep] = 0;
+    n++;
+  }
+  return n;
+}
+
+static wchar_t helperPath[LONG_PATH];
+
+/** Every folder above a tool's folder made listable by Scholay's containers: as this account can, or else refused with the command an administrator runs once. */
+static const wchar_t *closedTops[MAX_PATHS], *closedTrees[MAX_PATHS];
+static int closedTopCount = 0, closedTreeCount = 0;
+
+/** Whether a folder is one the sandbox must not list: the person's own folder, or the project or anything in it. */
+static int closed(const wchar_t *folder) {
+  for (int i = 0; i < closedTopCount; i++)
+    if (!_wcsicmp(folder, closedTops[i])) return 1;
+  for (int i = 0; i < closedTreeCount; i++) {
+    size_t l = wcslen(closedTrees[i]);
+    if (!_wcsnicmp(folder, closedTrees[i], l) && (folder[l] == 0 || folder[l] == L'\\')) return 1;
+  }
+  return 0;
+}
+
+static void openFoldersAbove(HANDLE token, const wchar_t *root, PSID capability) {
+  static wchar_t above[48][LONG_PATH / 64];
+  int n = foldersAbove(root, above, 48);
+  for (int k = 0; k < n; k++) {
+    int missing = 0;
+    if (closed(above[k]))
+      refuse(L"%ls is installed inside %ls, which must stay closed to the sandbox, and it needs the folders above it listed; install it outside your own folder (TeX Live's default, C:\\texlive, is)", root, above[k]);
+    DWORD access = grantedTo(token, above[k], &missing);
+    if (missing || (access & listBits) == listBits) continue;
+    DWORD r = addFolderOnly(above[k], capability, listBits | SYNCHRONIZE);
+    access = grantedTo(token, above[k], &missing);
+    if (r != ERROR_SUCCESS || (access & listBits) != listBits)
+      refuse(L"%ls must be listable in the sandbox for the programs under it to find their own files, and this account may not allow it (error %lu). An administrator can allow it once, for that folder alone, with: \"%ls\" allow \"%ls\"", above[k], r, helperPath, above[k]);
+  }
+}
+
 /** Take off what this run granted: its container's entries and the low label on each writable folder, and its profile if one was made. */
 static void undo(void) {
   for (int i = 0; i < grantedCount; i++) {
@@ -462,6 +589,7 @@ static FARPROC api(const wchar_t *dll, const char *name) {
 static int run(int argc, wchar_t **argv) {
   const wchar_t *reads[MAX_PATHS], *writes[MAX_PATHS], *denies[MAX_PATHS], *tops[MAX_PATHS];
   int nr = 0, nw = 0, nd = 0, nt = 0;
+  int listed[MAX_PATHS];
   unsigned long long memoryMb = 4096;
   DWORD processes = 64;
   int stopOnInput = 0;
@@ -478,8 +606,10 @@ static int run(int argc, wchar_t **argv) {
     }
     if (i + 1 >= argc) refuse(L"%ls needs a value", a);
     const wchar_t *v = argv[++i];
-    if (!wcscmp(a, L"--read") && nr < MAX_PATHS)
+    if ((!wcscmp(a, L"--read") || !wcscmp(a, L"--read-listed")) && nr < MAX_PATHS) {
+      listed[nr] = !wcscmp(a, L"--read-listed");
       reads[nr++] = v;
+    }
     else if (!wcscmp(a, L"--write") && nw < MAX_PATHS)
       writes[nw++] = v;
     else if (!wcscmp(a, L"--deny") && nd < MAX_PATHS)
@@ -531,6 +661,8 @@ static int run(int argc, wchar_t **argv) {
   if (!DuplicateTokenEx(lowbox, TOKEN_QUERY | TOKEN_IMPERSONATE, NULL, SecurityIdentification, TokenImpersonation, &checker))
     refuse(L"the AppContainer token could not be prepared for checking (error %lu)", GetLastError());
 
+  for (int k = 0; k < nt; k++) closedTops[closedTopCount++] = tops[k];
+  for (int k = 0; k < nd; k++) closedTrees[closedTreeCount++] = denies[k];
   int missing = 0;
   // Staging: read and write for this run's container, with the low label an AppContainer needs to write.
   for (int k = 0; k < nw; k++) {
@@ -544,9 +676,11 @@ static int run(int argc, wchar_t **argv) {
       refuse(L"%ls is still not writable in the sandbox (access 0x%lx)", writes[k], access);
   }
   // The tools' folders: readable through Scholay's capability; granted once where they are not.
+  GetModuleFileNameW(NULL, helperPath, LONG_PATH);
   for (int k = 0; k < nr; k++) {
     DWORD access = grantedTo(checker, reads[k], &missing);
     if (missing) continue;
+    if (listed[k]) openFoldersAbove(checker, reads[k], capabilitySids[0]);
     if ((access & readBits) == readBits) continue;
     DWORD r = setEntry(reads[k], capabilitySids[0], FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, GRANT_ACCESS);
     access = grantedTo(checker, reads[k], &missing);
@@ -651,8 +785,28 @@ static int run(int argc, wchar_t **argv) {
   return (int)code;
 }
 
+/** allow: Scholay's containers may list each folder named, that folder alone (run once by an administrator for a folder this account may not change, such as a drive's root). */
+static int allow(int argc, wchar_t **argv) {
+  DeriveCapabilityFn deriveCapability = (DeriveCapabilityFn)api(L"kernelbase.dll", "DeriveCapabilitySidsFromName");
+  PSID *groupSids = NULL, *capabilitySids = NULL;
+  DWORD groupCount = 0, capabilityCount = 0;
+  if (!deriveCapability || !deriveCapability(toolsCapability, &groupSids, &groupCount, &capabilitySids, &capabilityCount) || capabilityCount < 1) refuse(L"the sandbox's capability SID could not be made");
+  int failed = 0;
+  for (int i = 0; i < argc; i++) {
+    DWORD r = addFolderOnly(argv[i], capabilitySids[0], listBits | SYNCHRONIZE);
+    if (r == ERROR_SUCCESS)
+      say(GetStdHandle(STD_OUTPUT_HANDLE), L"%ls: Scholay's sandbox may list this folder (not what is in its files)\n", argv[i]);
+    else {
+      say(GetStdHandle(STD_ERROR_HANDLE), L"%ls: not changed (error %lu)\n", argv[i], r);
+      failed = 1;
+    }
+  }
+  return failed;
+}
+
 int wmain(int argc, wchar_t **argv) {
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+  if (argc >= 2 && !wcscmp(argv[1], L"allow")) return allow(argc - 2, argv + 2);
   if (argc >= 2 && !wcscmp(argv[1], L"run")) return run(argc - 2, argv + 2);
   if (argc >= 2 && !wcscmp(argv[1], L"check")) return check(argc - 2, argv + 2);
   if (argc >= 2 && !wcscmp(argv[1], L"version")) {

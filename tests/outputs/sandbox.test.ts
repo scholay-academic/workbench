@@ -18,6 +18,12 @@ import { engineFixture } from "../helpers.ts";
 const state = await sandboxState();
 const isolated = state.backend ? false : `no sandbox here: ${sandboxReason(state)}`;
 const have = (name: string) => !!findProgram(name);
+/**
+ * Node, as the program the tests run in the sandbox, is told not to resolve its script's real path: it would
+ * read the attributes of each folder above the script, and on Windows the drive's root and the person's own
+ * folder are closed to the sandbox. The programs a build runs do not walk up their working folder.
+ */
+const nodeFlags = ["--preserve-symlinks-main"];
 /** In the CI job for builds a skip is a failure: that job exists to build. */
 const required = !!process.env.SCHOLAY_REQUIRE_BUILDS;
 const unless = (reason: string | false) => (required ? false : reason);
@@ -100,7 +106,7 @@ test("a program in the sandbox cannot read or write the project, reach the netwo
     const homeFile = state.backend === "appcontainer" ? path.join(os.homedir(), `.scholay-sandbox-home-${randomUUID()}.txt`) : "";
     if (homeFile) await fs.writeFile(homeFile, "the person's own file");
     cleanups.push(async () => homeFile && fs.rm(homeFile, { force: true }));
-    const probeArgs = ["probe.cjs", path.join(project, "secret.txt"), project, outside, hostTemp, port, String(process.pid), socketPath, homeFile];
+    const probeArgs = [...nodeFlags, "probe.cjs", path.join(project, "secret.txt"), project, outside, hostTemp, port, String(process.pid), socketPath, homeFile];
     const r = await runSandboxed(process.execPath, probeArgs, { cwd: stage, stage, deny: [project], log, limitMs: 60_000 });
     assert.equal(r.code, 0, await fs.readFile(log, "utf8"));
     const said = JSON.parse(await fs.readFile(path.join(stage, "result.json"), "utf8"));
@@ -337,7 +343,7 @@ test("a program stopped in the sandbox ends with every process it started", { sk
     await fs.writeFile(path.join(stage, "spawner.cjs"), spawner);
     const log = path.join(stage, "log.txt");
     const stop = new AbortController();
-    const running = runSandboxed(process.execPath, ["spawner.cjs", "wait"], { cwd: stage, stage, deny: [], log, limitMs: 60_000, signal: stop.signal });
+    const running = runSandboxed(process.execPath, [...nodeFlags, "spawner.cjs", "wait"], { cwd: stage, stage, deny: [], log, limitMs: 60_000, signal: stop.signal });
     // Stopped once the child is beating.
     for (let i = 0; i < 100 && !(await fs.stat(path.join(stage, "beat.txt")).catch(() => null)); i++) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.ok(await fs.stat(path.join(stage, "beat.txt")), await fs.readFile(log, "utf8"));
@@ -364,7 +370,7 @@ test("a program's processes end with it in the sandbox, also one it left running
     await fs.mkdir(stage, { recursive: true });
     await fs.writeFile(path.join(stage, "spawner.cjs"), spawner);
     const log = path.join(stage, "log.txt");
-    const r = await runSandboxed(process.execPath, ["spawner.cjs", "leave"], { cwd: stage, stage, deny: [], log, limitMs: 60_000 });
+    const r = await runSandboxed(process.execPath, [...nodeFlags, "spawner.cjs", "leave"], { cwd: stage, stage, deny: [], log, limitMs: 60_000 });
     assert.equal(r.code, 0, await fs.readFile(log, "utf8"));
     assert.ok(await fs.stat(path.join(stage, "beat.txt")), "the child ran");
     assert.equal(await stillBeating(path.join(stage, "beat.txt")), false, "a child the program left running outlived it");
