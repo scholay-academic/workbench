@@ -4,6 +4,8 @@
  * read back to compare it with a delivery. Entries are stored deflated, with a
  * fixed time, so that the same files make the same archive.
  */
+import fs from "node:fs/promises";
+import path from "node:path";
 import zlib from "node:zlib";
 
 export type ZipEntry = { name: string; bytes: Buffer };
@@ -93,4 +95,22 @@ export function readZip(zip: Buffer): ZipEntry[] {
     else throw new Error(`The ZIP entry ${name} is compressed in a way that cannot be read (${method})`);
   }
   return out;
+}
+
+/** One file of a ZIP on disk, or null when it has none of that name. */
+export async function zipPart(file: string, name: string) {
+  return readZip(await fs.readFile(file)).find((e) => e.name === name)?.bytes ?? null;
+}
+
+/** Every file of a ZIP on disk written under a folder; an entry that names a place outside the folder is refused. */
+export async function unzipTo(file: string, dir: string) {
+  const root = path.resolve(dir);
+  const entries = readZip(await fs.readFile(file));
+  for (const e of entries) {
+    const to = path.resolve(root, e.name);
+    if (e.name.includes("\0") || path.isAbsolute(e.name) || !to.startsWith(root + path.sep)) throw new Error(`The ZIP names a place outside itself: ${e.name}`);
+    await fs.mkdir(path.dirname(to), { recursive: true });
+    await fs.writeFile(to, e.bytes);
+  }
+  return entries.map((e) => e.name);
 }

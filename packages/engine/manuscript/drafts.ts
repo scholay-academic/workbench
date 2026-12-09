@@ -6,15 +6,13 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { importedChange } from "../../core/imported-change.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
+import { zipPart } from "../kernel/zip.ts";
 import { atomicJson, digest, readJson } from "../kernel/files.ts";
 
-const exec = promisify(execFile);
 const maxBytes = 30_000_000;
 const kinds = /\.(docx|md|markdown|tex|txt|json)$/i;
 
@@ -25,7 +23,9 @@ const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"'
 
 /** Paragraph texts of a Word document's body, in order. */
 export async function docxParagraphs(file: string) {
-  const { stdout } = await exec("/usr/bin/unzip", ["-p", file, "word/document.xml"], { maxBuffer: 256_000_000 });
+  const part = await zipPart(file, "word/document.xml");
+  if (!part) throw new Error("The file has no word/document.xml: it is not a Word document");
+  const stdout = part.toString("utf8");
   return [...stdout.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)]
     .map((p) =>
       [...p[0].matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:tab\/>/g)]

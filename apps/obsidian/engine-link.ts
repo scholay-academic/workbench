@@ -6,17 +6,19 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { EngineClient, type HostHandlers } from "../../packages/protocol/client.ts";
 import type { EngineLock } from "../../packages/protocol/wire.ts";
+import { nodeCandidatesOf, systemOf } from "../../packages/core/platform.ts";
 
 export type LinkSettings = { nodePath: string; dataDir: string };
 
-const nodeCandidates = ["/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node"];
+const nodeCandidates = () => nodeCandidatesOf({ system: systemOf(process.platform), home: os.homedir(), env: process.env });
 
 export function findNode(configured: string) {
   if (configured) return configured;
-  return nodeCandidates.find((p) => fs.existsSync(p)) ?? "node";
+  return nodeCandidates().find((p) => fs.existsSync(p)) ?? "node";
 }
 
 function readLock(dataDir: string): EngineLock | null {

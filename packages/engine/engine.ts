@@ -60,9 +60,7 @@ export const earlierApp = {
   workspaces: path.join(os.homedir(), "Documents", "Scholay", "Workspaces"),
 };
 
-export const defaultDataDir = () =>
-  process.env.SCHOLAY_DATA_DIR ||
-  path.join(os.homedir(), "Library", "Application Support", "Scholay Workbench");
+export { defaultDataDir } from "./kernel/platform.ts";
 
 const real = (p: string) => {
   try {

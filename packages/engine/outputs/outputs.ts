@@ -14,6 +14,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
+import { officeDirs, venvPython } from "../kernel/platform.ts";
 import yaml from "js-yaml";
 import { latexCitations, latexFootnoteNotes, markdownCitations } from "../../core/citations.ts";
 import { bibEntries } from "../../core/citation-check.ts";
@@ -49,7 +50,7 @@ import { latexInputs, listFiles, markdownInputs, stageInputs } from "./inputs.ts
 import { findProgram, runSandboxed } from "./sandbox.ts";
 import { Templates, defaultTemplate, resourceDir } from "./templates.ts";
 import { Analyses } from "./analysis.ts";
-import { readZip, writeZip } from "../kernel/zip.ts";
+import { readZip, writeZip, zipPart } from "../kernel/zip.ts";
 import { pictureCandidates, readRequest, type Patents } from "../patent/patent.ts";
 import { abstractXml, briefDescriptionText, briefDescriptionXml, claimsXml, descriptionBlocks, descriptionXml, designViews, designViewsXml, drawingFileName, drawingsXml, filingText, jpegSize, millimetres, numberParagraphs, viewFileName } from "../../core/patent-application.ts";
 import { claimsForPandoc, parseClaims } from "../../core/claims.ts";
@@ -110,12 +111,12 @@ export class Outputs {
 
   /** The programs builds use, where they are, or null. */
   tools() {
-    const python = path.join(this.engine.dataDir, "tools", "writing", "bin", "python");
+    const python = venvPython(path.join(this.engine.dataDir, "tools", "writing"));
     return {
       latexmk: findProgram("latexmk"),
       xelatex: findProgram("xelatex"),
       pandoc: findProgram("pandoc"),
-      soffice: findProgram("soffice", ["/Applications/LibreOffice.app/Contents/MacOS"]),
+      soffice: findProgram("soffice", officeDirs()),
       pdffonts: findProgram("pdffonts"),
       python: fs.existsSync(python) ? python : null,
     };
@@ -934,8 +935,9 @@ export class Outputs {
   }
 
   private async docxPart(docx: string, part: string) {
-    const { stdout } = await exec("/usr/bin/unzip", ["-p", docx, part], { maxBuffer: 256_000_000 });
-    return stdout;
+    const bytes = await zipPart(docx, part);
+    if (!bytes) throw new Error(`The Word file has no ${part}`);
+    return bytes.toString("utf8");
   }
 
   /** Word's footnotes: the markers in the text and the notes themselves must each equal what the source has. */

@@ -1,3 +1,4 @@
+import { syncFolder } from "./platform.ts";
 import fs from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import path from "node:path";
@@ -60,12 +61,7 @@ export async function atomicJson(file: string, value: unknown) {
   } finally {
     await fs.rm(temp, { force: true });
   }
-  const dir = await fs.open(path.dirname(file), "r");
-  try {
-    await dir.sync();
-  } finally {
-    await dir.close();
-  }
+  await syncFolder(path.dirname(file));
 }
 export async function readJson<T>(file: string, fallback?: T): Promise<T> {
   try {

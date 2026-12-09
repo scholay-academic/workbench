@@ -12,18 +12,36 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    name: Type check, i18n check and tests
-    runs-on: macos-latest
+    name: Type check, i18n check and tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # Windows is run to see where it stands; it does not pass yet (roadmap A3), so it does not fail the run.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 23
           cache: npm
-      - run: brew install poppler tesseract
+      - if: runner.os == 'macOS'
+        run: brew install poppler tesseract
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr
+      - if: runner.os == 'Windows'
+        run: choco install poppler -y --no-progress
       - run: npm ci
-      - run: npm run check
+      - if: runner.os != 'Windows'
+        run: npm run check
+      # On Windows a test that hangs is cut off, so the run ends with a full list of what fails.
+      - if: runner.os == 'Windows'
+        run: |
+          npm run typecheck
+          npm run i18n:check
+          node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test --test-timeout=90000 --test-force-exit "tests/**/*.test.ts"
       - run: npm run build
   writing:
     name: Word exporter tests

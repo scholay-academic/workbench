@@ -10,12 +10,12 @@
  */
 import fs from "node:fs";
 import fsp from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { AgentSchema, acceptingOps, ownToolAsk, decide, defaultAgents, outsideAgentId, type OutsideUntil, refusalReason, turnInstructions, type Agent, type Conversation, type Decision, type Job, type LedgerEntry, type TranscriptLine, type TurnScope, answerText, type Answer, type QuestionInput, type Looking } from "../../core/assistant.ts";
 import { tr, translate, type MessageVars } from "../../core/i18n.ts";
+import { agentPath } from "../kernel/platform.ts";
 import { AcpConnection, AcpError, currentOf, optionOf, valuesOf, type ConfigOption, type McpServer } from "../doors/acp/connection.ts";
 import type { Host, Operation, Said } from "../catalogue.ts";
 import { OperationError } from "../errors.ts";
@@ -77,9 +77,7 @@ function shimPath() {
 
 /** An agent started from Obsidian inherits a short PATH; add the usual places for command-line tools. */
 function agentEnv(): NodeJS.ProcessEnv {
-  const extra = [path.dirname(process.execPath), "/opt/homebrew/bin", "/usr/local/bin", path.join(os.homedir(), ".local", "bin"), path.join(os.homedir(), ".npm-global", "bin")];
-  const PATH = [...new Set([...(process.env.PATH ?? "").split(path.delimiter).filter(Boolean), ...extra])].join(path.delimiter);
-  return { ...process.env, PATH };
+  return { ...process.env, PATH: agentPath() };
 }
 
 /**

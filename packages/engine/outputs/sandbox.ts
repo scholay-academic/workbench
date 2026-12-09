@@ -7,6 +7,8 @@
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import { here, toolPath } from "../kernel/platform.ts";
+import { sandboxOf } from "../../core/platform.ts";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -43,22 +45,7 @@ export function sandboxProfile(options: { write: string[]; deny: string[]; offic
   ].join("\n");
 }
 
-/** Where command-line tools live when the engine was started from an app with a short PATH. */
-export const toolPath = () =>
-  [...new Set(["/Library/TeX/texbin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin", ...(process.env.PATH ?? "").split(path.delimiter).filter(Boolean)])].join(path.delimiter);
-
-export function findProgram(name: string, extra: string[] = []) {
-  for (const dir of [...extra, ...toolPath().split(path.delimiter)]) {
-    const p = path.join(dir, name);
-    try {
-      fs.accessSync(p, fs.constants.X_OK);
-      return p;
-    } catch {
-      // Not here.
-    }
-  }
-  return null;
-}
+export { findProgram, toolPath } from "../kernel/platform.ts";
 
 export type RunOptions = {
   cwd: string;
@@ -78,7 +65,7 @@ export type RunOptions = {
 
 /** Run one program in the sandbox, its output appended to the log. Resolves with the exit code. */
 export async function runSandboxed(program: string, args: string[], options: RunOptions): Promise<{ code: number; stopped: boolean; timedOut: boolean }> {
-  if (process.platform !== "darwin") throw new OperationError("unavailable", tr("Builds need the macOS sandbox; this system has none"));
+  if (!sandboxOf(here().system)) throw new OperationError("unavailable", tr("Builds need the macOS sandbox; this system has none"));
   const profile = path.join(options.stage, ".scholay-sandbox.sb");
   const tmp = path.join(options.stage, ".tmp");
   await fsp.mkdir(tmp, { recursive: true });

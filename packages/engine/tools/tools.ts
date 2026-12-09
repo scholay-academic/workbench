@@ -19,7 +19,8 @@ import { promisify } from "node:util";
 import { tr } from "../../core/i18n.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { findProgram } from "../outputs/sandbox.ts";
+import { findProgram, here, installCommand, officeDirs, pythonNames, venvPython } from "../kernel/platform.ts";
+import type { ExternalTool } from "../../core/platform.ts";
 import { resourceDir } from "../outputs/templates.ts";
 
 const exec = promisify(execFile);
@@ -68,7 +69,7 @@ export class Tools {
   }
   /** The Python of an environment Scholay installed, when it is ready. */
   python(id: EnvironmentId) {
-    const p = path.join(this.root(), id, "bin", "python");
+    const p = venvPython(path.join(this.root(), id));
     return fs.existsSync(p) ? p : null;
   }
   /** The layout model's weights, when they are there. */
@@ -87,7 +88,7 @@ export class Tools {
   }
   /** A Python new enough for the pinned wheels and old enough to have them. */
   private basePython() {
-    for (const name of ["python3.12", "python3.13", "python3.11"]) {
+    for (const name of pythonNames()) {
       const found = findProgram(name);
       if (found) return found;
     }
@@ -95,7 +96,7 @@ export class Tools {
   }
 
   status(): ToolStatus[] {
-    const brew = findProgram("brew");
+    const brew = here().system === "darwin" && findProgram("brew");
     const out: ToolStatus[] = [];
     for (const [id, purpose] of [
       ["writing", tr("The native Word exporter")],
@@ -115,12 +116,12 @@ export class Tools {
         purpose,
         found: ready,
         install: "scholay",
-        detail: ready ? (record?.python ? `Python ${record.python}, ${record.packages?.length ?? 0} packages` : "installed by hand") : this.basePython() ? `${this.requirements(id).length} pinned packages` : "needs Python 3.12 or 3.13 first (brew install python@3.12)",
+        detail: ready ? (record?.python ? `Python ${record.python}, ${record.packages?.length ?? 0} packages` : "installed by hand") : this.basePython() ? `${this.requirements(id).length} pinned packages` : `needs Python 3.12 or 3.13 first (${installCommand("python")})`,
       });
     }
     for (const [id, b] of Object.entries(brewed))
-      out.push({ id, purpose: b.purpose, found: findProgram(b.program, id === "libreoffice" ? ["/Applications/LibreOffice.app/Contents/MacOS"] : []), install: brew ? "homebrew" : "manual", command: `brew ${b.command.join(" ")}` });
-    out.push({ id: "tex", purpose: tr("PDF builds (latexmk and XeLaTeX)"), found: findProgram("latexmk") && findProgram("xelatex") ? findProgram("latexmk") : null, install: "manual", command: "brew install --cask mactex-no-gui", detail: "about 5 GB, and asks for the computer's password" });
+      out.push({ id, purpose: b.purpose, found: findProgram(b.program, id === "libreoffice" ? officeDirs() : []), install: brew ? "homebrew" : "manual", command: installCommand(id as ExternalTool) });
+    out.push({ id: "tex", purpose: tr("PDF builds (latexmk and XeLaTeX)"), found: findProgram("latexmk") && findProgram("xelatex") ? findProgram("latexmk") : null, install: "manual", command: installCommand("tex"), ...(here().system === "darwin" ? { detail: "about 5 GB, and asks for the computer's password" } : {}) });
     return out;
   }
 
@@ -225,13 +226,13 @@ export class Tools {
    */
   private async environment(id: EnvironmentId, log: string) {
     const base = this.basePython();
-    if (!base) throw new OperationError("unavailable", tr("Python 3.12 or 3.13 is needed first: brew install python@3.12"));
+    if (!base) throw new OperationError("unavailable", tr("Python 3.12 or 3.13 is needed first: {command}"), { command: installCommand("python") });
     const requirements = this.requirements(id);
     const target = path.join(this.root(), "environments", `${id}-${Date.now()}`);
     await fsp.mkdir(path.dirname(target), { recursive: true });
     try {
       await this.run(base, ["-m", "venv", target], log, 5 * 60_000);
-      const python = path.join(target, "bin", "python");
+      const python = venvPython(target);
       const extra = (process.env.SCHOLAY_PIP_ARGS ?? "").split(/\s+/).filter(Boolean);
       const exact = exactLists[id];
       await this.run(python, ["-m", "pip", "install", "--only-binary=:all:", ...(exact ? ["--no-deps"] : []), ...extra, ...requirements], log, 20 * 60_000);
