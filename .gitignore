@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+*.log
+.DS_Store
+__pycache__/
+
+# Never in version control: credentials and the user's data
+.env
+.env.*
+!.env.example
+auth.json
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

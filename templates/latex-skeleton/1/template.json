@@ -1,0 +1,9 @@
+{
+  "id": "latex-skeleton",
+  "version": 1,
+  "name": "LaTeX skeleton",
+  "summary": "For a manuscript typeset in its own LaTeX sources (an entry file, a style, a bibliography): Markdown chapters are written back as the LaTeX the skeleton inputs. The layout is the skeleton's; this template only turns chapters into LaTeX.",
+  "writer": "writer.lua",
+  "files": ["writer.lua"],
+  "provenance": "writer.lua is Scholay's."
+}

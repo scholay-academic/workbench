@@ -1,0 +1,46 @@
+{
+  "name": "scholay-workbench",
+  "version": "0.1.0",
+  "description": "Scholay's research-writing workbench: an engine process and an Obsidian plugin",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/scholay-workbench/workbench.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=23.3"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test \"tests/**/*.test.ts\"",
+    "i18n:check": "node scripts/i18n-check.mjs",
+    "build:engine": "node scripts/build.mjs engine",
+    "build:plugin": "node scripts/build.mjs plugin",
+    "build": "node scripts/build.mjs engine plugin claude-code",
+    "build:claude-code": "node scripts/build.mjs claude-code",
+    "check": "npm run typecheck && npm run i18n:check && npm test",
+    "engine": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx packages/engine/main.ts",
+    "trial:copy": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx scripts/trial-copy.ts",
+    "build:editions": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx scripts/build-editions.ts",
+    "install:plugin": "npm run build && node scripts/install-plugin.mjs",
+    "assistant:turn": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx scripts/assistant-turn.ts",
+    "build:outputs": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx scripts/build-outputs.ts",
+    "check:citations": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx scripts/check-citations.ts",
+    "convert:manuscript": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx scripts/convert-manuscript.ts",
+    "compare:outputs": "node --import tsx scripts/compare-outputs.ts",
+    "test:writing": "\"${SCHOLAY_WRITING_PYTHON:-python3}\" -m unittest discover -s tests/writing -p \"test_*.py\""
+  },
+  "dependencies": {
+    "js-yaml": "4.3.2",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "4.0.9",
+    "@types/node": "24.19.2",
+    "esbuild": "0.28.2",
+    "obsidian": "1.14.4",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,18 @@
+# No genre: every page works, nothing is assumed.
+id: general
+name: General
+summary: Any writing, with nothing assumed about it.
+manuscripts:
+  - role: main
+    ordered: true
+    parts: [chapter]
+  - role: companion
+    ordered: true
+    parts: [section]
+purposes:
+  - { id: review-copy, name: PDF, formats: [pdf] }
+  - { id: editable-copy, name: Editable copy, formats: [word] }
+  - { id: web-page, name: Web page, formats: [html] }
+  - { id: slides, name: Slides, formats: [ppt] }
+literatureRoles: [cited, to-cite, consulted, own]
+occasions: [delivery]

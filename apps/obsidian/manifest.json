@@ -1,0 +1,9 @@
+{
+  "id": "scholay-workbench",
+  "name": "Scholay Workbench",
+  "version": "0.1.0",
+  "minAppVersion": "1.10.0",
+  "description": "Scholay's research-writing workbench: one library of sources, projects that draw on it, a manuscript changed only through recorded versions.",
+  "author": "Scholay",
+  "isDesktopOnly": true
+}

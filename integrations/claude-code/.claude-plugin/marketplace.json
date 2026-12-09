@@ -1,0 +1,11 @@
+{
+  "name": "scholay-workbench",
+  "owner": { "name": "Scholay" },
+  "plugins": [
+    {
+      "name": "scholay",
+      "source": "./scholay",
+      "description": "Scholay Workbench's tools in Claude Code, for a session the person opens in Scholay."
+    }
+  ]
+}

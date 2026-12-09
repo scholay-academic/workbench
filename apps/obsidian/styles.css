@@ -1,0 +1,1248 @@
+.scholay-library, .scholay-projects { display: flex; flex-direction: column; gap: var(--size-4-2); font-size: var(--font-ui-small); }
+.scholay-counts { color: var(--text-muted); }
+.scholay-toolbar { display: flex; gap: var(--size-4-1); align-items: center; }
+.scholay-toolbar input[type="search"] { flex: 1; min-width: 0; }
+.scholay-tags, .scholay-row-tags { display: flex; flex-wrap: wrap; gap: var(--size-4-1); }
+.scholay-tag { font-size: var(--font-ui-smaller); padding: 0 var(--size-4-2); border-radius: var(--radius-s); background: var(--background-modifier-hover); color: var(--text-normal); border: 1px solid transparent; height: auto; line-height: 1.6; }
+.scholay-tag.is-active { border-color: var(--interactive-accent); color: var(--text-accent); }
+.scholay-tag[data-tone="red"] { background: rgba(var(--color-red-rgb), 0.15); }
+.scholay-tag[data-tone="green"] { background: rgba(var(--color-green-rgb), 0.15); }
+.scholay-tag[data-tone="amber"] { background: rgba(var(--color-yellow-rgb), 0.2); }
+.scholay-tag[data-tone="blue"] { background: rgba(var(--color-blue-rgb), 0.15); }
+.scholay-tag[data-tone="ink"] { background: var(--background-modifier-border); }
+.scholay-list { display: flex; flex-direction: column; }
+.scholay-list-head { display: flex; gap: var(--size-4-2); align-items: center; color: var(--text-muted); padding: var(--size-4-1) 0; border-bottom: 1px solid var(--background-modifier-border); }
+.scholay-row { display: flex; gap: var(--size-4-2); padding: var(--size-4-2) 0; border-bottom: 1px solid var(--background-modifier-border); }
+.scholay-row.is-removed { opacity: 0.55; }
+.scholay-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.scholay-row-body.is-clickable { cursor: pointer; }
+.scholay-title { color: var(--text-normal); font-weight: var(--font-medium); overflow-wrap: anywhere; }
+.scholay-meta, .scholay-path { color: var(--text-muted); font-size: var(--font-ui-smaller); overflow-wrap: anywhere; }
+.scholay-warning { color: var(--text-warning); }
+.scholay-error { color: var(--text-error); }
+.scholay-empty { color: var(--text-faint); }
+.scholay-text-input { width: 100%; }
+textarea.scholay-text-input { resize: vertical; min-height: 6em; }
+.scholay-source { display: flex; flex-direction: column; gap: var(--size-4-2); font-size: var(--font-ui-small); padding: var(--size-4-3); container-type: inline-size; }
+.scholay-source-head { display: flex; flex-direction: column; gap: var(--size-4-1); }
+.scholay-page-input { width: 4.5em; }
+.scholay-task { color: var(--text-accent); display: flex; gap: var(--size-4-2); }
+.scholay-source-body { display: grid; grid-template-columns: minmax(150px, 210px) minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--size-4-3); align-items: start; min-height: 0; }
+@container (max-width: 1100px) {
+  .scholay-source-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .scholay-outline { grid-column: 1 / -1; max-height: 9em; }
+}
+@container (max-width: 700px) {
+  .scholay-source-body { grid-template-columns: minmax(0, 1fr); }
+}
+.scholay-outline { display: flex; flex-direction: column; gap: 2px; max-height: 80vh; overflow: auto; }
+.scholay-section-head { color: var(--text-muted); font-weight: var(--font-semibold); margin-top: var(--size-4-2); }
+.scholay-outline-row { cursor: pointer; padding: 2px var(--size-4-1); border-radius: var(--radius-s); overflow-wrap: anywhere; }
+.scholay-outline-row:hover { background: var(--background-modifier-hover); }
+.scholay-outline-row.is-here { color: var(--text-accent); }
+.scholay-page-chips { display: flex; flex-wrap: wrap; gap: 2px; }
+.scholay-page-frame { position: relative; width: 100%; border: 1px solid var(--background-modifier-border); user-select: none; }
+.scholay-page-frame img { display: block; width: 100%; height: auto; }
+.scholay-page-frame.is-drawing { cursor: crosshair; }
+.scholay-box { position: absolute; border: 1px solid transparent; background: transparent; cursor: pointer; }
+.scholay-box:hover { background: rgba(var(--color-blue-rgb), 0.08); border-color: rgba(var(--color-blue-rgb), 0.4); }
+.scholay-box.is-selected { background: rgba(var(--color-yellow-rgb), 0.25); border-color: rgba(var(--color-yellow-rgb), 0.9); }
+.scholay-box.is-checked { border-color: rgba(var(--color-green-rgb), 0.7); }
+.scholay-box.is-region { border: 2px dashed rgba(var(--color-purple-rgb), 0.8); }
+.scholay-page-text { display: flex; flex-direction: column; gap: var(--size-4-2); max-height: 80vh; overflow: auto; }
+.scholay-text-head { color: var(--text-muted); }
+.scholay-slices { display: flex; flex-direction: column; gap: var(--size-4-2); }
+.scholay-slice { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: var(--size-4-2); cursor: pointer; }
+.scholay-slice.is-selected { border-color: rgba(var(--color-yellow-rgb), 0.9); background: rgba(var(--color-yellow-rgb), 0.08); }
+.scholay-slice.is-hidden { border-style: dashed; color: var(--text-muted); }
+.scholay-slice-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--size-4-1) 0; font-size: var(--font-ui-medium); line-height: 1.6; }
+.scholay-lang-list { display: flex; flex-wrap: wrap; gap: var(--size-4-1) var(--size-4-3); max-height: 40vh; overflow: auto; }
+.scholay-lang.is-more { color: var(--text-muted); }
+.scholay-wide-modal { width: min(900px, 90vw); }
+.scholay-textarea { width: 100%; min-height: 50vh; font-family: var(--font-text); }
+.scholay-manuscript { display: flex; flex-direction: column; gap: var(--size-4-2); font-size: var(--font-ui-small); }
+.scholay-row.is-current .scholay-title { color: var(--text-accent); }
+.scholay-held { border: 1px solid var(--text-warning); border-radius: var(--radius-m); padding: var(--size-4-2); display: flex; flex-direction: column; gap: var(--size-4-1); }
+/* The versions' history as a timeline: a head for each day, kept in view while its versions scroll; a mark for each version on a line down the side. */
+.scholay-timeline { font-size: var(--font-ui-small); }
+.scholay-timeline-day { position: sticky; top: calc(-1 * var(--size-4-4)); z-index: 1; padding: var(--size-4-3) 0 var(--size-4-1) 28px; background: var(--background-primary); color: var(--text-muted); font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); }
+.scholay-version-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 var(--size-4-2); align-items: start; border-radius: var(--radius-s); }
+.scholay-version-row:hover { background: var(--background-modifier-hover); }
+.scholay-version-mark { position: relative; align-self: stretch; min-height: 100%; }
+.scholay-version-mark::before { content: ""; position: absolute; left: 9px; top: 0; bottom: 0; width: 2px; background: var(--background-modifier-border); }
+.scholay-version-mark::after { content: ""; position: absolute; left: 5px; top: 11px; width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--text-faint); background: var(--background-primary); }
+.scholay-version-row.is-current .scholay-version-mark::after { border-color: var(--interactive-accent); background: var(--interactive-accent); }
+.scholay-version-row.is-outside .scholay-version-mark::after { border-color: var(--color-orange); border-style: dotted; }
+.scholay-version-row.is-start .scholay-version-mark::before { bottom: calc(100% - 16px); }
+.scholay-version-body { min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: var(--size-4-1) 0 var(--size-4-2); }
+.scholay-version-head { display: flex; align-items: baseline; gap: var(--size-4-2); min-width: 0; }
+.scholay-version-number { flex: none; font-weight: var(--font-semibold); font-variant-numeric: tabular-nums; }
+.scholay-version-title { min-width: 0; overflow-wrap: anywhere; color: var(--text-normal); }
+.scholay-version-row.is-outside .scholay-version-title { color: var(--color-orange); flex: none; }
+/* An outside edit that changed no chapter is noted, not warned of: grey, its mark still dotted. */
+.scholay-version-row.is-outside.is-no-chapter .scholay-version-mark::after { border-color: var(--text-faint); }
+.scholay-version-row.is-outside.is-no-chapter .scholay-version-title { color: var(--text-muted); }
+.scholay-version-files { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-monospace); font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.scholay-version-now { flex: none; margin-left: auto; font-size: var(--font-ui-smaller); line-height: 1.6; padding: 0 var(--size-4-2); border-radius: var(--radius-l); background: hsla(var(--interactive-accent-hsl), 0.12); color: var(--text-accent); white-space: nowrap; }
+.scholay-version-reason { color: var(--text-muted); font-size: var(--font-ui-smaller); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; cursor: pointer; }
+.scholay-version-reason.is-open { display: block; }
+.scholay-version-row > .clickable-icon { margin-top: 2px; opacity: 0.45; }
+.scholay-version-row:hover > .clickable-icon, .scholay-version-row > .clickable-icon:focus-visible { opacity: 1; }
+.scholay-version-text { white-space: pre-wrap; max-height: 60vh; overflow: auto; font-size: var(--font-ui-small); }
+.scholay-cite-hover { max-width: 420px; padding: var(--size-4-2); display: flex; flex-direction: column; gap: var(--size-4-2); font-size: var(--font-ui-small); }
+.scholay-cite-hover-item { display: flex; flex-direction: column; gap: 2px; }
+.scholay-cite-excerpt { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.scholay-cite { text-decoration: underline dotted; }
+.scholay-cite-suggestion .scholay-meta { font-size: var(--font-ui-smaller); }
+/* Assistant */
+.scholay-assistant { display: flex; flex-direction: column; gap: var(--size-4-2); height: 100%; }
+.scholay-assistant-head select { max-width: 40%; }
+.scholay-assistant-log { flex: 1; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: var(--size-4-3); padding-right: var(--size-4-1); }
+/* The conversation never scrolls sideways: whatever is wider than its column scrolls or wraps in its own box. */
+.scholay-assistant-log > * { min-width: 0; max-width: 100%; }
+.scholay-turn { display: flex; flex-direction: column; gap: var(--size-4-1); padding-bottom: var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); }
+.scholay-message { border-radius: var(--radius-m); padding: var(--size-4-2) var(--size-4-3); overflow-wrap: anywhere; }
+.scholay-message.is-user { background: var(--background-secondary); white-space: pre-wrap; }
+.scholay-message.is-agent > :first-child { margin-top: 0; }
+.scholay-message.is-agent > :last-child { margin-bottom: 0; }
+.scholay-chip { display: inline-block; font-size: var(--font-ui-smaller); color: var(--text-accent); border: 1px solid var(--text-accent); border-radius: var(--radius-s); padding: 0 var(--size-4-1); margin-bottom: var(--size-4-1); }
+.scholay-tool { display: flex; gap: var(--size-4-1); align-items: center; font-family: var(--font-monospace); font-size: var(--font-ui-smaller); color: var(--text-muted); overflow: hidden; }
+.scholay-tool-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scholay-tool.is-failed { color: var(--text-error); }
+.scholay-tool-icon svg { width: 14px; height: 14px; }
+.scholay-thought, .scholay-ledger { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.scholay-note { font-size: var(--font-ui-smaller); }
+.scholay-turn-foot { text-align: right; }
+.scholay-proposal { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: var(--size-4-2); display: flex; flex-direction: column; gap: var(--size-4-1); }
+.scholay-diff > div { white-space: pre-wrap; padding: 2px var(--size-4-1); border-radius: var(--radius-s); font-size: var(--font-ui-small); }
+.scholay-diff .is-before { background: rgba(var(--color-red-rgb), 0.12); text-decoration: line-through; text-decoration-color: rgba(var(--color-red-rgb), 0.5); }
+.scholay-diff .is-after { background: rgba(var(--color-green-rgb), 0.14); }
+.scholay-assistant-composer { display: flex; flex-direction: column; gap: var(--size-4-1); }
+.scholay-assistant-composer textarea { width: 100%; resize: vertical; }
+/* A narrow pane wraps the bar to a second line rather than squeezing the scope's help into one letter a line. */
+.scholay-assistant-composer .scholay-toolbar { flex-wrap: wrap; }
+.scholay-scope-help { flex: 1 1 12em; min-width: 12em; }
+.scholay-spacer { flex: 1; }
+.scholay-ask { border-color: var(--text-accent); }
+/* Output */
+/* The page: purposes as a grid of cards, the latest build of each in full, the earlier ones as a list. */
+.scholay-output-body { container-type: inline-size; font-size: var(--font-ui-small); }
+.scholay-output-body > * + * { margin-top: var(--size-4-2); }
+.scholay-output-body > .scholay-section-head { margin-top: var(--size-4-6); }
+.scholay-output-body > .scholay-section-head:first-child { margin-top: 0; }
+.scholay-output-body > .scholay-toolbar > .scholay-section-head { margin-top: 0; }
+.scholay-output-body > .scholay-toolbar:has(> .scholay-section-head) { margin-top: var(--size-4-6); }
+.scholay-check { display: inline-flex; align-items: center; gap: 4px; }
+/* A status as a small coloured label: of a build, a purpose's latest build, an analysis run. */
+.scholay-status { display: inline-flex; align-items: center; flex: none; font-size: var(--font-ui-smaller); line-height: 1.6; padding: 0 var(--size-4-2); border-radius: var(--radius-l); background: var(--background-modifier-hover); color: var(--text-muted); white-space: nowrap; }
+.scholay-status.is-candidate, .scholay-status.is-running { background: rgba(var(--color-blue-rgb), 0.12); color: var(--color-blue); }
+.scholay-status.is-delivered, .scholay-status.is-sealed, .scholay-status.is-completed { background: rgba(var(--color-green-rgb), 0.14); color: var(--color-green); }
+.scholay-status.is-failed, .scholay-status.is-timed-out { background: rgba(var(--color-red-rgb), 0.12); color: var(--color-red); }
+.scholay-purposes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--size-4-2); }
+@container (max-width: 440px) { .scholay-purposes { grid-template-columns: minmax(0, 1fr); } }
+.scholay-purpose-card { display: flex; flex-direction: column; gap: var(--size-4-1); padding: var(--size-4-2) var(--size-4-3); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.scholay-purpose-card.is-unbuilt { background: var(--background-secondary); }
+.scholay-purpose-card-head { display: flex; align-items: center; gap: var(--size-4-1); min-width: 0; }
+.scholay-purpose-card-head .scholay-title { font-weight: var(--font-semibold); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scholay-purpose-card-icon { display: inline-flex; color: var(--text-muted); }
+.scholay-purpose-card-icon svg { width: 16px; height: 16px; }
+.scholay-purpose-card-status { display: flex; align-items: center; flex-wrap: wrap; gap: 2px var(--size-4-2); }
+.scholay-purpose-card-status a.scholay-meta { text-decoration: none; }
+.scholay-purpose-card-status a.scholay-meta:hover { color: var(--text-accent); text-decoration: underline; }
+.scholay-purpose-card-foot { display: flex; justify-content: flex-end; margin-top: auto; padding-top: var(--size-4-1); }
+.scholay-build { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: var(--size-4-2) var(--size-4-3); display: flex; flex-direction: column; gap: var(--size-4-2); scroll-margin-top: var(--size-4-4); }
+.scholay-build.is-sealed { border-color: var(--text-success); }
+.scholay-build-head { display: flex; align-items: center; gap: var(--size-4-2); }
+.scholay-build-head .scholay-title { flex: 1; min-width: 0; font-weight: var(--font-semibold); }
+.scholay-build.is-failed .scholay-build-head .scholay-title { color: var(--text-error); }
+.scholay-build-files { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); }
+.scholay-output-file { display: flex; align-items: center; gap: var(--size-4-2); padding: 3px var(--size-4-1) 3px var(--size-4-2); }
+.scholay-output-file + .scholay-output-file { border-top: 1px solid var(--background-modifier-border); }
+.scholay-output-file-icon { display: inline-flex; color: var(--text-muted); }
+.scholay-output-file-icon svg { width: 14px; height: 14px; }
+.scholay-output-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scholay-layout-review { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 var(--size-4-2); }
+.scholay-layout-review-icon { display: inline-flex; }
+.scholay-layout-review-icon svg { width: 14px; height: 14px; }
+.scholay-layout-review.is-reviewed .scholay-layout-review-icon { color: var(--text-success); }
+.scholay-layout-review.is-waiting .scholay-layout-review-icon { color: var(--text-warning); }
+.scholay-layout-review-note { grid-column: 2 / -1; color: var(--text-muted); font-size: var(--font-ui-smaller); white-space: pre-wrap; overflow-wrap: anywhere; }
+.scholay-layout-review > button, .scholay-output-file > button:not(.clickable-icon), .scholay-build-actions > button, .scholay-purpose-card-foot > button { font-size: var(--font-ui-smaller); height: auto; padding: 2px var(--size-4-2); }
+.scholay-build-actions { display: flex; justify-content: flex-end; gap: var(--size-4-2); }
+.scholay-build-list, .scholay-run-list { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); overflow: hidden; }
+.scholay-build-row + .scholay-build-row, .scholay-run-row + .scholay-run-row, .scholay-build-list > .scholay-build-more { border-top: 1px solid var(--background-modifier-border); }
+.scholay-build-row > summary { display: flex; align-items: center; gap: var(--size-4-2); padding: 4px var(--size-4-3); cursor: pointer; list-style: none; }
+.scholay-build-row > summary::-webkit-details-marker { display: none; }
+.scholay-build-row > summary:hover { background: var(--background-modifier-hover); }
+.scholay-build-row > summary .scholay-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scholay-build-row > summary .scholay-meta { white-space: nowrap; }
+.scholay-build-row-chevron { display: inline-flex; color: var(--text-faint); }
+.scholay-build-row-chevron svg { width: 12px; height: 12px; transition: transform 0.1s; }
+.scholay-build-row[open] > summary .scholay-build-row-chevron svg { transform: rotate(90deg); }
+.scholay-build-detail { display: flex; flex-direction: column; gap: var(--size-4-2); padding: var(--size-4-2) var(--size-4-3) var(--size-4-3) calc(var(--size-4-3) + 12px + var(--size-4-2)); background: var(--background-secondary); }
+.scholay-build-list > .scholay-build-more { display: block; width: 100%; border-radius: 0; box-shadow: none; background: transparent; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.scholay-run-row { display: flex; align-items: center; gap: var(--size-4-2); padding: 4px var(--size-4-1) 4px var(--size-4-3); }
+.scholay-run-row .scholay-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In a list the labels share one width, so that the names after them line up. */
+.scholay-build-row > summary > .scholay-status, .scholay-run-row > .scholay-status { min-width: 6.5em; justify-content: center; }
+@container (max-width: 380px) { .scholay-build-row > summary > .scholay-meta { display: none; } }
+.scholay-steps { display: flex; flex-wrap: wrap; gap: var(--size-4-1) var(--size-4-3); font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.scholay-step { display: inline-flex; align-items: center; gap: 3px; }
+.scholay-step.is-passed { color: var(--text-success); }
+.scholay-step.is-failed { color: var(--text-error); }
+.scholay-step.is-running { color: var(--text-accent); }
+.scholay-build-error, .scholay-build-log { max-height: 16em; overflow: auto; white-space: pre-wrap; font-size: var(--font-ui-smaller); }
+.scholay-review { display: flex; flex-direction: column; gap: 2px; align-items: stretch; container: scholay-review / inline-size; }
+/* Comments */
+/* The Comments page: the filters and counts, then one card a comment. */
+.workspace-leaf-content[data-type="scholay-comments"] > .view-header { display: none; }
+.scholay-comments-body { container-type: inline-size; font-size: var(--font-ui-small); }
+.scholay-comments-body > * + * { margin-top: var(--size-4-3); }
+.scholay-comments-filter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); }
+.scholay-comments-filter .scholay-counts { margin-left: auto; display: flex; flex-wrap: wrap; gap: 0 var(--size-4-2); font-size: var(--font-ui-smaller); }
+.scholay-comments-filter .scholay-counts > * + *::before { content: "·"; display: inline-block; margin-right: var(--size-4-2); color: var(--text-faint); }
+.scholay-comments-waiting { color: var(--text-warning); }
+a.scholay-comments-waiting { text-decoration: underline dotted; }
+.scholay-comment-cards { display: flex; flex-direction: column; gap: var(--size-4-2); }
+.scholay-comment-card { display: flex; flex-direction: column; gap: var(--size-4-2); padding: var(--size-4-2) var(--size-4-3); border: 1px solid var(--background-modifier-border); border-left: 3px solid var(--color-orange); border-radius: var(--radius-m); }
+.scholay-comment-card.is-recorded { border-left: 1px solid var(--background-modifier-border); padding-left: calc(var(--size-4-3) + 2px); }
+.scholay-comment-card-head { display: flex; align-items: center; gap: var(--size-4-2); min-width: 0; font-size: var(--font-ui-smaller); }
+.scholay-comment-author, .scholay-comment-round { flex: none; line-height: 1.6; padding: 0 var(--size-4-2); border-radius: var(--radius-l); white-space: nowrap; }
+.scholay-comment-author { font-weight: var(--font-semibold); background: var(--background-modifier-hover); color: var(--text-muted); }
+.scholay-comment-author.is-supervisor { background: rgba(var(--color-purple-rgb), 0.12); color: var(--color-purple); }
+.scholay-comment-author.is-reviewer { background: rgba(var(--color-cyan-rgb), 0.14); color: var(--color-cyan); }
+.scholay-comment-author.is-writer { background: rgba(var(--color-blue-rgb), 0.12); color: var(--color-blue); }
+.scholay-comment-round { border: 1px solid var(--background-modifier-border); color: var(--text-muted); }
+.scholay-comment-place { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.scholay-comment-place.is-clickable { cursor: pointer; }
+.scholay-comment-place.is-clickable:hover { color: var(--text-accent); text-decoration: underline; }
+.scholay-comment-card-head > .scholay-meta { flex: none; white-space: nowrap; }
+.scholay-comment-card .scholay-comment-text { font-size: var(--font-ui-medium); line-height: 1.6; color: var(--text-normal); }
+.scholay-comment-done { display: flex; align-items: flex-start; gap: var(--size-4-2); padding: var(--size-4-1) var(--size-4-1) var(--size-4-1) var(--size-4-3); border-radius: var(--radius-s); background: var(--background-secondary); }
+.scholay-comment-done-text { flex: 1; min-width: 0; color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 0; }
+.scholay-comment-done-status { font-weight: var(--font-semibold); color: var(--text-normal); margin-right: var(--size-4-2); }
+.scholay-comment-done .clickable-icon { flex: none; opacity: 0.5; }
+.scholay-comment-card:hover .scholay-comment-done .clickable-icon, .scholay-comment-done .clickable-icon:focus-visible { opacity: 1; }
+.scholay-comment-done.is-empty { background: none; padding: 0; }
+.scholay-comment-done.is-empty > button { font-size: var(--font-ui-smaller); height: auto; padding: 2px var(--size-4-2); }
+@container (max-width: 420px) { .scholay-comment-card-head { flex-wrap: wrap; } .scholay-comment-place { flex-basis: 100%; order: 9; } }
+.scholay-comment { border-bottom: 1px solid var(--background-modifier-border); padding-bottom: var(--size-4-2); display: flex; flex-direction: column; gap: var(--size-4-1); }
+.scholay-comment-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Citations and template */
+.scholay-citations { display: flex; flex-direction: column; gap: var(--size-4-2); overflow-y: auto; font-size: var(--font-ui-small); }
+.scholay-citations-body { display: flex; flex-direction: column; gap: var(--size-4-2); }
+.scholay-citations summary { cursor: pointer; }
+.scholay-citations .scholay-toolbar { flex-wrap: wrap; }
+.scholay-title.is-clickable, .scholay-tag.is-clickable { cursor: pointer; }
+.scholay-comment.is-fresh { border-left: 2px solid var(--text-accent); padding-left: var(--size-4-2); }
+.scholay-tag.is-outside { border-color: var(--text-warning); }
+.scholay-tag.is-unknown { border-color: var(--text-error); color: var(--text-error); }
+/* The template inspection: a key/value table per file, the file named once above its entries. */
+.scholay-template-body { container-type: inline-size; font-size: var(--font-ui-small); }
+.scholay-template-body > * + * { margin-top: var(--size-4-3); }
+.scholay-template-facts { display: flex; flex-wrap: wrap; gap: var(--size-4-1); }
+.scholay-fact { display: inline-block; font-size: var(--font-ui-smaller); line-height: 1.6; padding: 0 var(--size-4-2); border-radius: var(--radius-l); background: var(--background-secondary); border: 1px solid var(--background-modifier-border); color: var(--text-muted); white-space: nowrap; }
+.scholay-template-notes { display: flex; gap: var(--size-4-2); padding: var(--size-4-2) var(--size-4-3); border-radius: var(--radius-m); background: var(--background-secondary); color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.scholay-template-notes-icon { display: inline-flex; padding-top: 2px; }
+.scholay-template-notes-icon svg { width: 14px; height: 14px; }
+.scholay-template-notes ul { margin: 0; padding-left: 1.1em; }
+.scholay-template-notes li + li { margin-top: 2px; }
+.scholay-template-filter { width: 100%; }
+.scholay-param-group > summary { cursor: pointer; margin: var(--size-4-3) 0 var(--size-4-2); }
+.scholay-param-file { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); overflow: hidden; margin-bottom: var(--size-4-3); }
+.scholay-param-file-head { display: flex; align-items: center; gap: var(--size-4-2); padding: var(--size-4-1) var(--size-4-3); background: var(--background-secondary); font-size: var(--font-ui-smaller); }
+.scholay-param-file-head a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-normal); }
+.scholay-param-file-icon { display: inline-flex; color: var(--text-faint); }
+.scholay-param-file-icon svg { width: 14px; height: 14px; }
+.scholay-param-prefix { padding: var(--size-4-2) var(--size-4-3) 2px; font-family: var(--font-monospace); font-size: var(--font-ui-smaller); color: var(--text-faint); border-top: 1px solid var(--background-modifier-border); }
+.scholay-param-row { display: grid; grid-template-columns: minmax(9em, 38%) minmax(0, 1fr) auto; gap: 2px var(--size-4-3); align-items: baseline; padding: 3px var(--size-4-3); border-top: 1px solid var(--background-modifier-border); cursor: pointer; }
+.scholay-param-prefix + .scholay-param-row { border-top: none; }
+.scholay-param-row:hover, .scholay-param-row:focus-visible { background: var(--background-modifier-hover); outline: none; }
+.scholay-param-key { font-family: var(--font-monospace); font-size: var(--font-ui-smaller); color: var(--text-muted); overflow-wrap: break-word; min-width: 0; }
+.scholay-param-value { color: var(--text-normal); overflow-wrap: break-word; min-width: 0; }
+.scholay-param-value.is-empty { color: var(--text-faint); }
+.scholay-param-line { justify-self: end; font-family: var(--font-monospace); font-size: var(--font-ui-smaller); color: var(--text-faint); visibility: hidden; }
+.scholay-param-row:hover .scholay-param-line, .scholay-param-line.is-shown { visibility: visible; }
+.scholay-param-row.is-declaration { grid-template-columns: 3.5em minmax(0, 1fr); }
+.scholay-param-row.is-declaration .scholay-param-line { justify-self: start; }
+.scholay-param-code { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-ui-smaller); }
+.scholay-param-row.is-source { grid-template-columns: minmax(0, 1fr) auto; }
+.scholay-param-row.is-source .scholay-meta { grid-column: 1 / -1; }
+@container (max-width: 420px) {
+  .scholay-param-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .scholay-param-row .scholay-param-value { grid-column: 1 / -1; }
+}
+.scholay-source-line { white-space: pre-wrap; }
+.scholay-source-line.is-here { background: rgba(var(--color-yellow-rgb), 0.25); }
+/* LaTeX files and progress */
+.scholay-tex { display: flex; flex-direction: column; height: 100%; }
+.scholay-tex-area { flex: 1; width: 100%; resize: none; border: none; font-family: var(--font-monospace); font-size: var(--font-ui-small); line-height: 1.6; background: var(--background-primary); color: var(--text-normal); }
+.scholay-progress { display: flex; flex-direction: column; gap: 2px; }
+/* The whole text */
+.scholay-wrap { flex-wrap: wrap; }
+.scholay-fulltext.view-content { padding: 0; overflow: hidden; container-type: inline-size; }
+.scholay-fulltext-layout { display: flex; height: 100%; position: relative; }
+.scholay-fulltext-toggle { display: none; }
+.scholay-fulltext-toc { flex: 0 0 13em; overflow-y: auto; padding: var(--size-4-3); border-right: 1px solid var(--background-modifier-border); font-size: var(--font-ui-small); }
+.scholay-fulltext-toc > div { padding: 2px 0; }
+.scholay-fulltext-toc-chapter { font-weight: var(--font-semibold); margin-top: var(--size-4-2); }
+.scholay-fulltext-toc-h2 { padding-left: var(--size-4-3) !important; color: var(--text-muted); }
+.scholay-fulltext-toc-h3 { padding-left: var(--size-4-6) !important; color: var(--text-faint); }
+.scholay-fulltext-toc .is-clickable:hover { color: var(--text-accent); }
+.scholay-fulltext-body { flex: 1; min-width: 0; overflow-y: auto; padding: var(--size-4-4) var(--size-4-6); }
+.scholay-fulltext-body > * { max-width: var(--file-line-width); margin-left: auto; margin-right: auto; }
+.scholay-fulltext-chapter { border-top: 1px solid var(--background-modifier-border); margin-top: var(--size-4-6); padding-top: var(--size-4-2); }
+.scholay-fulltext-chapter-head { display: flex; justify-content: flex-end; }
+.scholay-fulltext code.scholay-raw { color: var(--text-faint); background: none; font-size: 0.85em; }
+.scholay-fulltext pre.scholay-raw-block { opacity: 0.6; font-size: 0.85em; max-height: 12em; overflow: auto; }
+.scholay-fulltext-block { border-radius: var(--radius-s); }
+.scholay-fulltext-block:hover { background: var(--background-modifier-hover); }
+.scholay-fulltext-source { white-space: pre-wrap; font-size: var(--font-ui-smaller); }
+@container (max-width: 720px) {
+  .scholay-fulltext-toc { display: none; }
+  .scholay-fulltext-toggle { display: inline-block; margin-bottom: var(--size-4-2); }
+  .scholay-fulltext-layout.is-toc-open .scholay-fulltext-toc { display: block; position: absolute; inset: 0 auto 0 0; width: min(18em, 85%); z-index: 2; background: var(--background-primary); box-shadow: var(--shadow-s); }
+}
+.scholay-fulltext .scholay-cite { overflow-wrap: anywhere; }
+/* Assistant as a chat: header, conversation, composer */
+.scholay-chat.view-content { --scholay-chat-gutter: var(--size-4-5); padding: 0; gap: 0; container-type: inline-size; }
+.scholay-chat-head { display: flex; flex-direction: column; gap: var(--size-4-2); padding: var(--size-4-3) var(--scholay-chat-gutter); border-bottom: 1px solid var(--background-modifier-border); }
+.scholay-chat-head-row { display: flex; align-items: center; gap: var(--size-4-1); flex-wrap: wrap; }
+.scholay-chat-conversations { flex: 1; min-width: 0; font-weight: var(--font-semibold); }
+.scholay-chat-agent select { font-size: var(--font-ui-smaller); height: auto; padding-top: 2px; padding-bottom: 2px; }
+.scholay-chat-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--text-faint); }
+.scholay-chat-dot.is-ok { background: var(--color-green); }
+.scholay-chat-dot.is-down { background: var(--color-red); }
+.scholay-chat-dot.is-checking { background: var(--color-yellow); animation: scholay-pulse 1.2s ease-in-out infinite; }
+.scholay-chat-pill { display: inline-flex; align-items: center; font-size: var(--font-ui-smaller); color: var(--text-muted); background: var(--background-modifier-hover); border-radius: 999px; padding: 0 var(--size-4-2); line-height: 1.7; white-space: nowrap; }
+.scholay-chat-pill.is-completed { color: var(--color-green); }
+.scholay-chat-pill.is-failed, .scholay-chat-pill.is-uncertain { color: var(--text-error); }
+.scholay-chat-callout { margin: var(--size-4-3) var(--scholay-chat-gutter) 0; padding: var(--size-4-2) var(--size-4-3); border-radius: var(--radius-m); display: flex; flex-direction: column; gap: var(--size-4-1); font-size: var(--font-ui-small); background: var(--background-secondary); border-left: 3px solid var(--text-accent); }
+.scholay-chat-callout.is-warning { border-left-color: var(--text-warning); }
+.scholay-chat-callout.is-error { border-left-color: var(--text-error); }
+.scholay-chat-callout button { align-self: flex-start; }
+.scholay-chat-code { display: flex; align-items: center; gap: var(--size-4-1); background: var(--code-background); border-radius: var(--radius-s); padding: 2px var(--size-4-2); }
+.scholay-chat-code code { flex: 1; overflow-x: auto; white-space: nowrap; font-size: var(--font-ui-smaller); }
+.scholay-chat-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scholay-chat .scholay-assistant-log { flex: 1; overflow-y: auto; padding: var(--size-4-5) var(--scholay-chat-gutter) var(--size-4-6); gap: var(--size-4-6); }
+.scholay-chat-to-bottom { position: absolute; right: var(--scholay-chat-gutter); bottom: var(--size-4-3); border-radius: 50%; background: var(--background-primary); box-shadow: var(--shadow-s); display: none; }
+.scholay-chat-to-bottom.is-shown { display: flex; }
+.scholay-chat .scholay-turn { border-bottom: none; padding-bottom: 0; gap: var(--size-4-3); }
+.scholay-chat .scholay-message { padding: 0; border-radius: 0; }
+.scholay-chat .scholay-message.is-user { align-self: flex-end; max-width: 85%; background: var(--background-modifier-hover); border-radius: 14px 14px 4px 14px; padding: var(--size-4-2) var(--size-4-3); display: flex; flex-direction: column; gap: var(--size-4-1); }
+.scholay-message-meta { display: flex; gap: var(--size-4-1); align-items: center; flex-wrap: wrap; }
+.scholay-chat .scholay-message.is-user .scholay-message-text { white-space: pre-wrap; }
+.scholay-chat .scholay-message.is-agent { display: flex; flex-direction: column; gap: var(--size-4-3); max-width: 100%; }
+.scholay-message-who { display: flex; align-items: center; gap: var(--size-4-1); font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); color: var(--text-muted); }
+.scholay-message-avatar { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--interactive-accent); color: var(--text-on-accent); }
+.scholay-message-avatar svg { width: 12px; height: 12px; }
+.scholay-message-text { font-size: var(--font-text-size); line-height: var(--line-height-normal); overflow-wrap: anywhere; }
+.scholay-message-text > :first-child { margin-top: 0; }
+.scholay-message-text > :last-child { margin-bottom: 0; }
+.scholay-message-actions { display: flex; gap: 2px; opacity: 0; transition: opacity 120ms; }
+.scholay-message.is-agent:hover .scholay-message-actions { opacity: 1; }
+.scholay-message-label { font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); color: var(--text-muted); }
+.scholay-chat .scholay-tool { display: block; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); font-family: var(--font-interface); background: var(--background-primary-alt); }
+.scholay-chat .scholay-tool > summary { display: flex; align-items: center; gap: var(--size-4-2); padding: 6px var(--size-4-3); cursor: pointer; list-style: none; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.scholay-chat .scholay-tool > summary::-webkit-details-marker { display: none; }
+.scholay-chat .scholay-tool.is-empty > summary { cursor: default; }
+.scholay-chat .scholay-tool-title { flex: 1; min-width: 0; font-family: var(--font-monospace); }
+.scholay-tool-kind svg, .scholay-tool-icon svg { width: 14px; height: 14px; }
+.scholay-tool-icon.is-completed { color: var(--color-green); }
+.scholay-tool-icon.is-failed { color: var(--text-error); }
+.scholay-tool-icon.is-pending svg, .scholay-tool-icon.is-in_progress svg, .scholay-plan-item.is-in_progress svg { animation: scholay-spin 1s linear infinite; }
+.scholay-tool-detail { margin: 0; padding: var(--size-4-2); border-top: 1px solid var(--background-modifier-border); max-height: 240px; overflow: auto; white-space: pre-wrap; font-size: var(--font-ui-smaller); }
+.scholay-chat .scholay-thought { border-left: 2px solid var(--background-modifier-border); padding-left: var(--size-4-2); }
+.scholay-chat .scholay-thought > summary { cursor: pointer; }
+.scholay-chat .scholay-plan { display: flex; flex-direction: column; gap: 2px; padding: var(--size-4-2); border-radius: var(--radius-m); background: var(--background-secondary); }
+.scholay-plan-item { display: flex; align-items: center; gap: var(--size-4-1); font-size: var(--font-ui-small); }
+.scholay-plan-item svg { width: 14px; height: 14px; }
+.scholay-plan-item.is-completed { color: var(--text-muted); text-decoration: line-through; }
+.scholay-chat-note { font-size: var(--font-ui-smaller); color: var(--text-muted); padding-left: var(--size-4-2); border-left: 2px solid var(--background-modifier-border); }
+.scholay-chat-note.is-warning { color: var(--text-warning); border-left-color: var(--text-warning); }
+.scholay-chat .scholay-turn-foot { display: flex; align-items: center; gap: var(--size-4-2); flex-wrap: wrap; text-align: left; font-size: var(--font-ui-smaller); }
+.scholay-chat .scholay-ledger > summary { cursor: pointer; }
+.scholay-chat-card { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: var(--size-4-3) var(--size-4-4); display: flex; flex-direction: column; gap: var(--size-4-1); background: var(--background-primary-alt); }
+.scholay-chat-card.is-proposed, .scholay-chat-card.is-asking { border-color: var(--interactive-accent); }
+.scholay-chat-card.is-accepted { border-color: var(--color-green); }
+.scholay-chat-card.is-conflict { border-color: var(--text-warning); }
+.scholay-chat-card-head { display: flex; align-items: center; gap: var(--size-4-1); }
+.scholay-chat-card-head svg { width: 16px; height: 16px; }
+.scholay-typing { display: inline-flex; align-items: center; gap: 4px; padding: var(--size-4-1) 0; }
+.scholay-typing > span:not(.scholay-meta) { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); animation: scholay-bounce 1.2s infinite ease-in-out; }
+.scholay-typing > span:nth-child(2) { animation-delay: 0.15s; }
+.scholay-typing > span:nth-child(3) { animation-delay: 0.3s; }
+.scholay-chat-welcome { margin: auto; max-width: 30em; display: flex; flex-direction: column; align-items: center; gap: var(--size-4-2); text-align: center; padding: var(--size-4-6) 0; }
+.scholay-chat-welcome-icon { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--interactive-accent); color: var(--text-on-accent); }
+.scholay-chat-welcome-title { font-size: var(--font-ui-large); font-weight: var(--font-semibold); }
+.scholay-chat-suggestions { display: flex; flex-direction: column; gap: var(--size-4-1); width: 100%; margin-top: var(--size-4-2); }
+.scholay-chat-suggestion { height: auto; white-space: normal; text-align: left; justify-content: flex-start; padding: var(--size-4-2) var(--size-4-3); font-size: var(--font-ui-small); line-height: 1.4; }
+.scholay-chat-composer { padding: var(--size-4-3) var(--scholay-chat-gutter) var(--size-4-4); border-top: 1px solid var(--background-modifier-border); }
+.scholay-chat-input { display: flex; flex-direction: column; gap: var(--size-4-2); border: 1px solid var(--background-modifier-border); border-radius: 12px; padding: var(--size-4-2) var(--size-4-3); background: var(--background-primary); }
+.scholay-chat-input:focus-within { border-color: var(--interactive-accent); box-shadow: 0 0 0 1px var(--interactive-accent); }
+.scholay-chat .scholay-chat-input textarea { border: none; box-shadow: none; background: transparent; resize: none; padding: 2px; min-height: 2.4em; max-height: 260px; font-size: var(--font-text-size); }
+.scholay-chat .scholay-chat-input textarea:focus { box-shadow: none; }
+.scholay-chat-input-bar { gap: 2px; }
+.scholay-chat-input-bar select { font-size: var(--font-ui-smaller); height: auto; padding-top: 2px; padding-bottom: 2px; max-width: 9em; }
+.scholay-chat-send { width: 30px; height: 30px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+.scholay-chat-send svg { width: 16px; height: 16px; }
+.scholay-chat-send.is-stop { background: var(--background-modifier-hover); }
+.scholay-chat-file { display: inline-flex; align-items: center; gap: 4px; color: var(--text-normal); border-color: var(--background-modifier-border); margin: 0; }
+.scholay-chat-file svg { width: 12px; height: 12px; }
+.scholay-chat-help { padding: var(--size-4-1) var(--size-4-2) 0; }
+@container (max-width: 360px) { .scholay-chat-head, .scholay-chat-callout, .scholay-chat-body, .scholay-chat-composer { --scholay-chat-gutter: var(--size-4-3); } .scholay-chat-help { display: none; } .scholay-chat-input-bar select { max-width: 7em; } }
+@keyframes scholay-spin { to { transform: rotate(360deg); } }
+@keyframes scholay-pulse { 50% { opacity: 0.35; } }
+@keyframes scholay-bounce { 0%, 80%, 100% { transform: translateY(0); opacity: 0.4; } 40% { transform: translateY(-4px); opacity: 1; } }
+/* Projects as the way into the Workbench vault */
+.scholay-projects { padding: var(--size-4-2) var(--size-4-3); }
+/* Assistant: tool bodies, differences, suggestions, questions, results */
+.scholay-chat .scholay-tool.is-outside { border-color: var(--text-warning); }
+.scholay-chat-pill.is-warning { color: var(--text-warning); }
+.scholay-tool-body { display: flex; flex-direction: column; gap: var(--size-4-1); padding: var(--size-4-2) var(--size-4-3); border-top: 1px solid var(--background-modifier-border); }
+.scholay-tool-body .scholay-tool-detail { border-top: none; padding: 0; }
+.scholay-tool-locations { display: flex; flex-wrap: wrap; gap: var(--size-4-1); }
+.scholay-tool-location { font-family: var(--font-monospace); font-size: var(--font-ui-smaller); overflow-wrap: anywhere; }
+.scholay-tool-location.is-outside { color: var(--text-warning); }
+.scholay-tool-input > summary { cursor: pointer; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.scholay-chat-diff { font-family: var(--font-monospace); font-size: var(--font-ui-smaller); border-radius: var(--radius-s); overflow: auto; max-height: 320px; background: var(--background-primary); }
+.scholay-chat-diff-line { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 var(--size-4-2); }
+.scholay-chat-diff-line.is-add { background: rgba(var(--color-green-rgb), 0.14); }
+.scholay-chat-diff-line.is-remove { background: rgba(var(--color-red-rgb), 0.12); }
+.scholay-chat-diff-line.is-same { color: var(--text-muted); }
+.scholay-chat-diff-fold { padding: 0 var(--size-4-2); color: var(--text-faint); font-style: italic; }
+.scholay-chat-image { max-width: 100%; max-height: 360px; border-radius: var(--radius-m); align-self: flex-start; }
+.scholay-chat-input { position: relative; }
+.scholay-chat-suggest { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); max-height: 280px; overflow-y: auto; z-index: 10; background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); box-shadow: var(--shadow-s); padding: var(--size-4-1); }
+.scholay-chat-suggest-group { font-size: var(--font-ui-smaller); color: var(--text-faint); padding: var(--size-4-1) var(--size-4-2) 2px; text-transform: uppercase; letter-spacing: 0.03em; }
+.scholay-chat-suggest-item { display: flex; gap: var(--size-4-2); align-items: center; padding: 4px var(--size-4-2); border-radius: var(--radius-s); cursor: pointer; }
+.scholay-chat-suggest-item.is-active, .scholay-chat-suggest-item:hover { background: var(--background-modifier-hover); }
+.scholay-chat-suggest-icon { display: inline-flex; color: var(--text-muted); }
+.scholay-chat-suggest-icon svg { width: 14px; height: 14px; }
+.scholay-chat-suggest-text { min-width: 0; }
+.scholay-chat-suggest-label { font-size: var(--font-ui-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scholay-chat-suggest-detail { font-size: var(--font-ui-smaller); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scholay-message-actions.is-user { align-self: flex-end; }
+.scholay-chat .scholay-message.is-user:hover .scholay-message-actions { opacity: 1; }
+.scholay-chat-qa { display: flex; gap: var(--size-4-2); align-items: flex-start; padding: var(--size-4-2) var(--size-4-3); border-radius: var(--radius-m); background: var(--background-secondary); }
+.scholay-chat-qa-icon { display: inline-flex; color: var(--text-accent); }
+.scholay-chat-qa-icon svg { width: 16px; height: 16px; }
+.scholay-chat-qa-answer { font-weight: var(--font-semibold); }
+.scholay-chat-options { display: flex; flex-wrap: wrap; gap: var(--size-4-2); }
+.scholay-chat-option { height: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--size-4-2) var(--size-4-3); text-align: left; white-space: normal; border: 1px solid var(--background-modifier-border); }
+.scholay-chat-option.is-chosen { border-color: var(--interactive-accent); box-shadow: 0 0 0 1px var(--interactive-accent); }
+.scholay-chat-options.has-images .scholay-chat-option { width: calc(50% - var(--size-4-1)); }
+.scholay-chat-option img { width: 100%; max-height: 160px; object-fit: cover; border-radius: var(--radius-s); }
+.scholay-chat-option-label { font-weight: var(--font-semibold); }
+.scholay-chat-field { display: flex; flex-direction: column; gap: 2px; }
+.scholay-chat-field label { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.scholay-chat-answer { width: 100%; resize: vertical; }
+.scholay-chat-result.is-candidate, .scholay-chat-result.is-sealed { border-color: var(--color-green); }
+.scholay-chat-result.is-failed { border-color: var(--text-error); }
+.scholay-chat-steps { display: flex; flex-direction: column; gap: 2px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+/* A step's mark stands by the first line of its text, not by the middle of a step that wraps. */
+.scholay-chat-step { display: flex; gap: var(--size-4-1); align-items: flex-start; min-width: 0; }
+.scholay-chat-step > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.scholay-chat-step > span:first-child { flex: 0 0 auto; display: inline-flex; align-items: center; height: 1lh; }
+.scholay-chat-step svg { width: 12px; height: 12px; }
+.scholay-chat-step.is-passed svg { color: var(--color-green); }
+.scholay-chat-step.is-failed { color: var(--text-error); }
+.scholay-chat-step.is-running svg, .scholay-spin svg { animation: scholay-spin 1s linear infinite; }
+.scholay-chat-file-row { display: flex; align-items: center; gap: var(--size-4-2); min-width: 0; }
+.scholay-chat-file-row > button { flex: 0 0 auto; }
+.scholay-chat-file-row svg { width: 14px; height: 14px; }
+/* A file's name wraps rather than losing its extension to an ellipsis. */
+.scholay-chat-file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--font-monospace); font-size: var(--font-ui-smaller); }
+/* A link, not a button: Obsidian's own button rule (button:not(.clickable-icon)) outweighed the class alone and gave it
+   a grey ground, like code. */
+button.scholay-chat-link, button.scholay-chat-link:hover { align-self: flex-start; background: none; box-shadow: none; border: none; padding: 0; height: auto; color: var(--text-accent); font-size: var(--font-ui-smaller); }
+button.scholay-chat-link:hover { text-decoration: underline; }
+.scholay-chat-options.has-images .scholay-chat-option { min-width: 140px; }
+@container (max-width: 420px) { .scholay-chat-options.has-images .scholay-chat-option { width: 100%; } }
+/* The composer's bar stays on one row: the selects give way first. */
+.scholay-chat .scholay-chat-input-bar { flex-wrap: nowrap; }
+.scholay-chat .scholay-chat-input-bar select { min-width: 0; flex: 0 1 auto; }
+.scholay-chat .scholay-chat-input-bar .scholay-chat-send { flex: none; }
+
+/* The edition of a source: its text, its figures and a mark at each page break. */
+.scholay-edition-head {
+  margin-bottom: 1.2em;
+}
+.scholay-edition-head button {
+  margin-top: 0.5em;
+}
+.scholay-edition-doubt {
+  color: var(--text-warning);
+  font-size: var(--font-ui-smaller);
+}
+.scholay-edition-text span.scholay-page {
+  display: inline-block;
+  margin: 0 0.3em;
+  padding: 0 0.35em;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  color: var(--text-accent);
+  font-family: var(--font-interface);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+  cursor: pointer;
+  user-select: none;
+}
+.scholay-edition-text span.scholay-page:hover {
+  background: var(--background-modifier-hover);
+}
+.scholay-edition-text img.scholay-edition-figure {
+  display: block;
+  max-width: 100%;
+  min-height: 3em;
+  margin: 0.8em auto 0.2em;
+  background: var(--background-secondary);
+  border-radius: var(--radius-s);
+}
+.scholay-edition-text img.scholay-edition-figure[src] {
+  min-height: 0;
+  background: none;
+}
+.scholay-edition-text img.is-missing {
+  outline: 1px dashed var(--text-error);
+}
+.scholay-edition-text blockquote {
+  font-size: 0.9em;
+  color: var(--text-muted);
+}
+
+/* Projects: one card each. */
+.scholay-projects-head { display: flex; align-items: center; gap: var(--size-4-2); margin-bottom: var(--size-4-1); }
+.scholay-projects-head-icon { display: inline-flex; color: var(--text-muted); }
+.scholay-projects-head-icon svg { width: 16px; height: 16px; }
+.scholay-projects-head-title { flex: 1; font-weight: var(--font-semibold); font-size: var(--font-ui-medium); }
+.scholay-projects-new { display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-ui-smaller); padding: 2px 10px; height: auto; }
+.scholay-projects-new svg { width: 13px; height: 13px; }
+.scholay-project-card { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--size-4-3); padding: var(--size-4-3); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-l); background: var(--background-primary); }
+.scholay-project-card.is-clickable { cursor: pointer; }
+.scholay-project-card.is-clickable:hover { border-color: var(--background-modifier-border-hover); background: var(--background-primary-alt); }
+.scholay-project-card.is-current { border: 2px solid var(--interactive-accent); padding: calc(var(--size-4-3) - 1px); }
+.scholay-project-card.is-removed { opacity: 0.6; }
+.scholay-project-kind { width: 32px; height: 32px; border-radius: var(--radius-m); display: flex; align-items: center; justify-content: center; color: var(--text-muted); background: var(--background-secondary); border: 1px solid var(--background-modifier-border); }
+.scholay-project-kind svg { width: 17px; height: 17px; }
+.scholay-project-card.is-current .scholay-project-kind { color: var(--text-accent); background: hsla(var(--interactive-accent-hsl), 0.12); border-color: transparent; }
+.scholay-project-body { min-width: 0; }
+.scholay-project-top { display: flex; align-items: center; gap: var(--size-4-2); }
+.scholay-project-name { flex: 1; min-width: 0; font-weight: var(--font-semibold); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scholay-project-chip { font-size: var(--font-ui-smaller); padding: 0 6px; border-radius: var(--radius-s); color: var(--text-accent); background: hsla(var(--interactive-accent-hsl), 0.12); white-space: nowrap; }
+.scholay-project-chip.is-muted { color: var(--text-muted); background: var(--background-modifier-hover); }
+.scholay-project-more { padding: 2px; opacity: 0; }
+.scholay-project-card:hover .scholay-project-more, .scholay-project-more:focus-visible { opacity: 1; }
+.scholay-project-more svg { width: 15px; height: 15px; }
+.scholay-project-title { margin-top: 2px; color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.scholay-project-note { margin-top: 2px; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.scholay-project-facts { display: flex; flex-wrap: wrap; gap: 4px var(--size-4-4); margin-top: var(--size-4-2); font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.scholay-project-fact { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.scholay-project-fact-icon { display: inline-flex; color: var(--text-faint); }
+.scholay-project-fact-icon svg { width: 13px; height: 13px; }
+.scholay-project-fact-value { color: var(--text-normal); font-weight: var(--font-medium); font-variant-numeric: tabular-nums; }
+.scholay-project-fact.is-zero .scholay-project-fact-value { color: var(--text-faint); font-weight: var(--font-normal); }
+.scholay-project-fact.is-warning, .scholay-project-fact.is-warning .scholay-project-fact-icon, .scholay-project-fact.is-warning .scholay-project-fact-value { color: var(--text-warning); }
+.scholay-project-card button:not(.scholay-project-more) { margin-top: var(--size-4-2); }
+
+/* The workbench (design, 4): pages of the main area share a header; the left sidebar's Project page holds the entry points. */
+.scholay-page { display: flex; flex-direction: column; padding: 0 !important; }
+/* The head never shrinks under its contents (it did, and wrapped buttons lay on the page); the title gives way first, then
+   the buttons wrap among themselves at the right. */
+.scholay-page-head { display: flex; flex: none; align-items: center; gap: var(--size-4-2); min-height: 44px; padding: var(--size-4-2) var(--size-4-6); border-bottom: 1px solid var(--background-modifier-border); flex-wrap: wrap; }
+.scholay-page-head-icon { display: inline-flex; flex: none; color: var(--text-muted); }
+.scholay-page-head-icon svg { width: 16px; height: 16px; }
+.scholay-page-head-title { flex: 1 1 0; min-width: 6em; font-weight: var(--font-semibold); color: var(--text-normal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scholay-page-head-gap { display: none; }
+.scholay-page-head-actions { display: flex; flex: 0 1 auto; min-width: 0; margin-left: auto; align-items: center; justify-content: flex-end; gap: var(--size-4-2); flex-wrap: wrap; }
+.scholay-page-head-actions .scholay-meta { margin: 0; }
+/* The library's toolbar in a narrow sidebar: the search across the whole width, the icons and the switch under it. */
+.scholay-library-bar { flex-wrap: wrap; row-gap: var(--size-4-1); }
+.scholay-library-bar input[type="search"] { flex: 1 1 100%; }
+.scholay-library-other { height: auto; min-height: var(--input-height); max-width: 100%; white-space: normal; text-align: start; font-size: var(--font-ui-smaller); }
+/* The record dialog: text fields under their labels at full width; the files part set off from the note above it. */
+.scholay-record-modal .setting-item.scholay-field { flex-direction: column; align-items: stretch; gap: var(--size-4-1); }
+.scholay-record-modal .setting-item.scholay-field .setting-item-info { margin-right: 0; }
+.scholay-record-modal .setting-item.scholay-field .setting-item-control { justify-content: stretch; }
+.scholay-record-modal .setting-item.scholay-field input[type="text"] { width: 100%; }
+.scholay-record-where { padding: var(--size-4-2) 0; }
+.scholay-record-modal .setting-item-heading { padding-left: 0; margin-top: var(--size-4-3); }
+/* The delivery dialog: one build a line. */
+.scholay-deliver-builds { display: flex; flex-direction: column; gap: var(--size-4-1); margin: var(--size-4-2) 0; }
+/* Settings, "Add an agent": the description across, the four fields in two columns, the button at the end. */
+.setting-item.scholay-agent-add { flex-wrap: wrap; }
+.setting-item.scholay-agent-add .setting-item-info { flex: 1 1 100%; margin-right: 0; }
+.setting-item.scholay-agent-add .setting-item-control { flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--size-4-2); margin-top: var(--size-4-2); }
+.setting-item.scholay-agent-add .setting-item-control input { width: 100%; }
+.setting-item.scholay-agent-add .setting-item-control button { grid-column: 2; justify-self: end; }
+/* Scholay's tabs when many are open (Obsidian clips the tab bar, so a minimum width would hide tabs): the one in front
+   takes four times the room, and one too narrow for its title shows its icon alone; the title is on hover. */
+.mod-root .workspace-tab-header[data-type^="scholay-"] { container: scholay-tab / inline-size; }
+.mod-root .workspace-tab-header[data-type^="scholay-"].is-active { flex-grow: 4; }
+@container scholay-tab (max-width: 60px) {
+  .workspace-tab-header-inner-title { display: none; }
+  .workspace-tab-header-inner { justify-content: center; }
+}
+.scholay-page-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--size-4-4) var(--size-4-6); }
+.scholay-page-body > * { max-width: var(--file-line-width); margin-left: auto; margin-right: auto; }
+.scholay-segmented { display: inline-flex; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); overflow: hidden; }
+.scholay-segmented button { border: none; border-radius: 0; box-shadow: none; background: transparent; color: var(--text-muted); font-size: var(--font-ui-smaller); padding: 2px 10px; height: auto; }
+.scholay-segmented button + button { border-left: 1px solid var(--background-modifier-border); }
+.scholay-segmented button.is-on { background: hsla(var(--interactive-accent-hsl), 0.12); color: var(--text-accent); }
+.scholay-notice { display: flex; align-items: center; gap: var(--size-4-2); margin: var(--size-4-3) var(--size-4-6) 0; padding: var(--size-4-2) var(--size-4-3); border-radius: var(--radius-m); background: var(--background-secondary); color: var(--text-muted); font-size: var(--font-ui-small); }
+.scholay-page-body .scholay-notice { margin: var(--size-4-3) auto; }
+.scholay-notice > span:first-child { display: inline-flex; }
+.scholay-notice svg { width: 15px; height: 15px; }
+.scholay-notice a, .scholay-notice button { margin-left: auto; white-space: nowrap; }
+.scholay-edition-body .scholay-edition-head { margin-top: 0; }
+
+/* The Project page, inside a project. */
+.scholay-project-nav { display: flex; flex-direction: column; }
+.scholay-nav-head { display: flex; align-items: center; gap: var(--size-4-2); width: 100%; height: auto; padding: var(--size-4-2); border-radius: var(--radius-l); border: 1px solid var(--background-modifier-border); background: var(--background-primary); box-shadow: none; text-align: left; }
+.scholay-nav-head.is-open { border-color: var(--interactive-accent); }
+.scholay-nav-kind { width: 30px; height: 30px; flex-shrink: 0; border-radius: var(--radius-m); display: flex; align-items: center; justify-content: center; color: var(--text-accent); background: hsla(var(--interactive-accent-hsl), 0.12); }
+.scholay-nav-kind.is-empty { color: var(--text-muted); background: var(--background-secondary); }
+.scholay-nav-kind svg { width: 16px; height: 16px; }
+.scholay-nav-names { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.scholay-nav-name { font-weight: var(--font-semibold); color: var(--text-normal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scholay-nav-sub { font-size: var(--font-ui-smaller); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scholay-nav-switch { display: inline-flex; color: var(--text-faint); }
+.scholay-nav-switch svg { width: 15px; height: 15px; }
+.scholay-nav-switcher { margin-top: 6px; padding: 4px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-primary); }
+.scholay-nav-switcher { animation: scholay-switcher-in 120ms ease-out; transform-origin: top; }
+@keyframes scholay-switcher-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+/* A project picked, shown from its card until its summary is read. */
+.scholay-projects.is-pending .scholay-nav-number { color: var(--text-faint); }
+/* While the views change project, the main area is dimmed rather than emptied. */
+.workspace-split.mod-root .view-content { transition: opacity 120ms ease; }
+body.scholay-switching .workspace-split.mod-root .view-content { opacity: 0.55; transition-delay: 80ms; }
+@media (prefers-reduced-motion: reduce) { .scholay-nav-switcher { animation: none; } .workspace-split.mod-root .view-content { transition: none; } }
+.scholay-nav-rule { height: 1px; background: var(--background-modifier-border); margin: 4px 0; }
+.scholay-nav-section { font-size: var(--font-ui-smaller); color: var(--text-faint); margin: var(--size-4-4) 6px 2px; }
+.scholay-nav-entry { display: flex; align-items: center; gap: var(--size-4-2); padding: 5px 8px; border-radius: var(--radius-s); color: var(--text-normal); text-decoration: none; cursor: pointer; }
+.scholay-nav-entry:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.scholay-nav-entry.is-active { background: hsla(var(--interactive-accent-hsl), 0.12); color: var(--text-accent); }
+.scholay-nav-entry.is-indented { padding-left: 32px; font-size: var(--font-ui-small); }
+.scholay-nav-entry.is-quiet { color: var(--text-faint); }
+.scholay-nav-icon { display: inline-flex; color: var(--text-muted); }
+.scholay-nav-entry.is-active .scholay-nav-icon { color: var(--text-accent); }
+.scholay-nav-icon svg { width: 16px; height: 16px; }
+.scholay-nav-entry.is-indented .scholay-nav-icon svg { width: 14px; height: 14px; }
+.scholay-nav-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scholay-nav-number { font-size: var(--font-ui-smaller); color: var(--text-faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.scholay-nav-number.is-warning { color: var(--text-warning); }
+.scholay-nav-dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--text-warning); margin-left: -12px; }
+.scholay-nav-note { font-size: var(--font-ui-smaller); color: var(--text-faint); padding: 2px 8px 4px 32px; }
+.scholay-nav-start { margin-top: var(--size-4-4); padding: var(--size-4-3); border: 1px dashed var(--background-modifier-border-hover); border-radius: var(--radius-m); background: var(--background-primary); color: var(--text-muted); font-size: var(--font-ui-small); line-height: 1.6; }
+.scholay-nav-start-title { font-weight: var(--font-semibold); color: var(--text-normal); }
+.scholay-nav-tasks { margin-top: var(--size-4-4); padding-top: var(--size-4-2); border-top: 1px solid var(--background-modifier-border); display: flex; flex-direction: column; gap: var(--size-4-2); font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.scholay-nav-task-line { display: flex; align-items: center; gap: var(--size-4-2); }
+.scholay-nav-task-line .scholay-meta { margin-left: auto; }
+/* A job of an agent running in the project: a line of its own with a turning mark, not one more line of grey text. */
+.scholay-nav-job { display: flex; align-items: center; gap: var(--size-4-2); padding: 4px 8px; border-radius: var(--radius-s); background: hsla(var(--interactive-accent-hsl), 0.10); color: var(--text-accent); font-size: var(--font-ui-smaller); }
+.scholay-nav-job-icon { display: inline-flex; animation: scholay-spin 1.6s linear infinite; }
+.scholay-nav-job-icon svg { width: 13px; height: 13px; }
+@media (prefers-reduced-motion: reduce) { .scholay-nav-job-icon { animation: none; } }
+/* Rows that all open one page (the works, the timeline): with that page in front, their section's head is marked and each row only by a line at its edge. */
+.scholay-nav-section.is-active { color: var(--text-accent); }
+.scholay-nav-entry[data-group].is-active { background: none; color: var(--text-normal); box-shadow: inset 2px 0 0 hsla(var(--interactive-accent-hsl), 0.55); border-radius: 0 var(--radius-s) var(--radius-s) 0; }
+.scholay-nav-entry[data-group].is-active:hover { background: var(--background-modifier-hover); }
+.scholay-nav-entry[data-group].is-active .scholay-nav-icon { color: var(--text-muted); }
+.scholay-nav-bar { height: 4px; border-radius: 2px; background: var(--background-secondary); overflow: hidden; margin-top: 3px; }
+.scholay-nav-bar > div { height: 100%; background: var(--interactive-accent); }
+.scholay-projects.is-down > .is-stale { opacity: 0.45; pointer-events: none; margin-top: var(--size-4-3); }
+.scholay-down { border: 1px solid rgba(var(--color-red-rgb), 0.35); background: rgba(var(--color-red-rgb), 0.08); border-radius: var(--radius-m); padding: var(--size-4-3); color: var(--text-error); font-size: var(--font-ui-small); line-height: 1.6; display: flex; flex-direction: column; gap: 4px; }
+.scholay-down-title { display: flex; align-items: center; gap: 6px; font-weight: var(--font-semibold); }
+.scholay-down-title svg { width: 15px; height: 15px; }
+.scholay-down button { align-self: flex-start; margin-top: 6px; }
+
+/* Versions: proposals open in place, with the difference inline. */
+.scholay-proposal { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-l); margin-bottom: var(--size-4-2); background: var(--background-primary); }
+.scholay-proposal.is-open { border-color: var(--interactive-accent); }
+.scholay-proposal-head { display: flex; align-items: center; gap: var(--size-4-2); padding: var(--size-4-2) var(--size-4-3); flex-wrap: wrap; }
+.scholay-proposal-icon, .scholay-proposal-chevron { display: inline-flex; color: var(--text-muted); }
+.scholay-proposal.is-open .scholay-proposal-icon { color: var(--text-accent); }
+.scholay-proposal-icon svg, .scholay-proposal-chevron svg { width: 15px; height: 15px; }
+.scholay-proposal-title { font-weight: var(--font-semibold); flex: 1; min-width: 40%; }
+.scholay-proposal-head .scholay-meta { margin: 0; }
+.scholay-proposal-body { padding: 0 var(--size-4-3) var(--size-4-3); display: flex; flex-direction: column; gap: var(--size-4-2); }
+.scholay-proposal-path { font-size: var(--font-ui-smaller); color: var(--text-faint); margin-top: var(--size-4-1); }
+.scholay-diff-inline { line-height: 1.9; white-space: pre-wrap; word-break: break-word; }
+.scholay-diff-inline .is-del { background: rgba(var(--color-red-rgb), 0.12); color: var(--text-error); text-decoration: line-through; }
+.scholay-diff-inline .is-ins { background: rgba(var(--color-green-rgb), 0.14); color: var(--text-success); }
+
+/* Data: datasets, then the project's other files by folder. */
+.scholay-data-row, .scholay-data-folder { display: flex; align-items: center; gap: var(--size-4-2); padding: var(--size-4-2) 0; }
+.scholay-data-main { flex: 1; min-width: 0; }
+.scholay-data-icon { display: inline-flex; color: var(--text-muted); }
+.scholay-data-icon svg { width: 16px; height: 16px; }
+.scholay-data-group { margin-bottom: var(--size-4-3); }
+.scholay-data-folder .scholay-meta { margin-left: auto; }
+.scholay-data-head { display: flex; align-items: center; justify-content: space-between; }
+.scholay-data-actions { display: flex; align-items: center; gap: var(--size-4-1); }
+.scholay-data-file { display: block; padding: 2px 0 2px 26px; font-size: var(--font-ui-small); color: var(--text-normal); text-decoration: none; }
+.scholay-data-file:hover { color: var(--text-accent); }
+/* The Data page: datasets as cards; records moved for one reason as a framed list under that reason. */
+.scholay-data-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5em, 1fr)); gap: var(--size-4-2); margin: var(--size-4-2) 0 var(--size-4-3); }
+.scholay-data-card { display: flex; flex-direction: column; gap: 2px; padding: var(--size-4-2) var(--size-4-3); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); min-width: 0; }
+.scholay-data-card-head { display: flex; align-items: center; gap: var(--size-4-2); min-width: 0; }
+.scholay-data-card-head .scholay-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-semibold); }
+.scholay-data-used { flex: none; font-size: var(--font-ui-smaller); line-height: 1.6; padding: 0 var(--size-4-2); border-radius: var(--radius-l); background: rgba(var(--color-green-rgb), 0.14); color: var(--color-green); white-space: nowrap; }
+.scholay-data-card-line { display: flex; align-items: center; gap: var(--size-4-2); min-width: 0; }
+.scholay-data-card-line:empty { display: none; }
+.scholay-data-path { flex: 1; min-width: 0; font-family: var(--font-monospace); font-size: var(--font-ui-smaller); color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scholay-data-card-line .scholay-data-used { margin-left: auto; }
+.scholay-data-card-foot { display: flex; justify-content: flex-end; margin-top: auto; padding-top: var(--size-4-1); }
+.scholay-data-reason { margin: var(--size-4-2) 0 var(--size-4-1); }
+.scholay-data-list { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); margin-bottom: var(--size-4-2); }
+.scholay-data-list > .scholay-data-row { padding: var(--size-4-1) var(--size-4-3); }
+.scholay-data-list > .scholay-data-row + .scholay-data-row { border-top: 1px solid var(--background-modifier-border); }
+/* Data outside the vault: its path on one line, its last check, its actions below. */
+.scholay-outside-row { flex-wrap: wrap; align-items: flex-start; }
+.scholay-outside-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.scholay-outside-state.is-same { color: var(--text-success); }
+.scholay-outside-state.is-changed, .scholay-outside-state.is-missing, .scholay-outside-state.is-unreadable { color: var(--text-warning); }
+.scholay-outside-actions { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--size-4-1); padding-left: 24px; }
+
+/* The assistant: what it is looking at, above the box. */
+.scholay-chat-looking { display: flex; align-items: center; gap: 6px; font-size: var(--font-ui-smaller); color: var(--text-faint); padding: 0 2px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scholay-chat-looking.is-hidden { display: none; }
+.scholay-chat-looking-icon { display: inline-flex; flex: none; }
+/* What the assistant is looking at, cut with an ellipsis inside its frame; the whole name on hover. */
+.scholay-chat-looking-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scholay-chat-looking-icon svg { width: 13px; height: 13px; }
+
+/* Scholay's pages in the main area carry their own header: Obsidian's view header above it would repeat the title. */
+.workspace-leaf-content[data-type="scholay-fulltext"] > .view-header,
+.workspace-leaf-content[data-type="scholay-edition"] > .view-header,
+.workspace-leaf-content[data-type="scholay-source"] > .view-header,
+.workspace-leaf-content[data-type="scholay-manuscript"] > .view-header,
+.workspace-leaf-content[data-type="scholay-data"] > .view-header,
+.workspace-leaf-content[data-type="scholay-output"] > .view-header,
+.workspace-leaf-content[data-type="scholay-template"] > .view-header { display: none; }
+.scholay-page.view-content { overflow: hidden; }
+
+/* The whole text in reading mode (design, 4): set like the thesis. */
+.scholay-reading { --scholay-serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "Noto Serif", "Times New Roman", serif; font-family: var(--scholay-serif); font-size: 1.06em; line-height: 1.95; color: var(--text-normal); padding-bottom: var(--size-4-12); }
+.scholay-reading-title { text-align: center; font-size: 1.6em; font-weight: 700; line-height: 1.5; margin: var(--size-4-4) 0 var(--size-4-8); }
+.scholay-reading-chapter { margin-bottom: var(--size-4-12); }
+.scholay-reading-chapter + .scholay-reading-chapter { border-top: 1px solid var(--background-modifier-border); padding-top: var(--size-4-8); }
+.scholay-reading p { margin: 0 0 0.85em; text-indent: 2em; }
+.scholay-reading li p, .scholay-reading td p, .scholay-reading .scholay-reading-keywords, .scholay-reading .scholay-reading-note { text-indent: 0; }
+.scholay-reading h1 { font-size: 1.45em; font-weight: 700; margin: 0 0 0.9em; line-height: 1.5; }
+.scholay-reading h2 { font-size: 1.22em; font-weight: 700; margin: 1.3em 0 0.6em; }
+.scholay-reading h3 { font-size: 1.08em; font-weight: 700; margin: 1.1em 0 0.5em; }
+.scholay-reading h4, .scholay-reading h5, .scholay-reading h6 { font-size: 1em; font-weight: 700; margin: 1em 0 0.4em; }
+.scholay-reading h2.scholay-reading-abstract { text-align: center; letter-spacing: 0.4em; margin-top: 0.4em; }
+.scholay-reading-keywords { margin-top: 1em !important; }
+.scholay-reading-figure { margin: 1.2em 0; text-align: center; }
+.scholay-reading-image { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto 0.4em; border-radius: var(--radius-s); }
+.scholay-reading-caption { font-size: 0.88em; line-height: 1.7; color: var(--text-muted); text-align: center; text-indent: 0; }
+.scholay-reading-caption.is-table { margin: 1.2em 0 0.4em; }
+.scholay-reading-figure.is-drawn .scholay-raw summary { cursor: pointer; font-family: var(--font-interface); font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.scholay-reading-figure.is-drawn .scholay-raw { margin: 0 auto 0.4em; padding: var(--size-4-3); border: 1px dashed var(--background-modifier-border-hover); border-radius: var(--radius-m); background: var(--background-secondary); text-align: left; }
+.scholay-reading pre.scholay-raw, .scholay-reading .scholay-raw pre { font-size: var(--font-ui-smaller); color: var(--text-faint); white-space: pre-wrap; }
+.scholay-reading-missing { font-family: var(--font-interface); font-size: var(--font-ui-smaller); color: var(--text-error); padding: var(--size-4-3); border: 1px dashed var(--background-modifier-border-hover); border-radius: var(--radius-m); }
+.scholay-reading-note { font-size: 0.88em; color: var(--text-muted); }
+.scholay-reading-source { font-size: 0.8em; line-height: 1.6; color: var(--text-muted); text-align: center; margin-top: 0.2em; }
+.scholay-reading-source-label { margin-right: 0.25em; }
+.scholay-reading-list { margin: 0 0 1em; padding-left: 2em; }
+.scholay-reading-list li { margin-bottom: 0.4em; }
+/* A wide table scrolls sideways inside the column instead of squeezing its first column to one character. */
+.scholay-reading table { display: block; max-width: 100%; width: max-content; overflow-x: auto; border-collapse: collapse; font-family: var(--font-interface); font-size: 0.86em; line-height: 1.5; margin: 0 auto 1.2em; }
+.scholay-reading th, .scholay-reading td { border: 1px solid var(--background-modifier-border); padding: 4px 8px; vertical-align: top; text-indent: 0; min-width: 4.5em; }
+.scholay-reading th { background: var(--background-secondary); font-weight: var(--font-semibold); white-space: nowrap; }
+.scholay-reading th:first-child, .scholay-reading td:first-child { min-width: 8em; }
+.scholay-reading sup.scholay-note { color: var(--text-accent); cursor: pointer; font-family: var(--font-interface); font-size: 0.68em; padding: 0 1px; }
+.scholay-reading sup.scholay-note:hover, .scholay-reading sup.scholay-note:focus-visible { background: hsla(var(--interactive-accent-hsl), 0.12); border-radius: 3px; outline: none; }
+.scholay-reading sup.scholay-note.is-unmatched { color: var(--text-warning); }
+.scholay-reading sup.scholay-note-sep { color: var(--text-faint); font-family: var(--font-interface); font-size: 0.68em; }
+/* The works cited, once each, at the end of the whole text: [n] is the number the text carries. */
+.scholay-reading-works { border-top: 1px solid var(--background-modifier-border); padding-top: var(--size-4-8); }
+.scholay-reading-works h1 { text-align: center; letter-spacing: 0.4em; }
+.scholay-reading-works ol { margin: 0; padding-left: 3.2em; font-size: 0.9em; line-height: 1.75; }
+.scholay-reading-works li { margin: 0 0 0.45em; padding-left: 0.3em; }
+.scholay-reading-works li::marker { content: "[" counter(list-item) "]"; color: var(--text-muted); font-family: var(--font-interface); font-size: 0.9em; }
+.scholay-reading-works a { color: inherit; text-decoration: none; }
+.scholay-reading-works a:hover, .scholay-reading-works a:focus-visible { color: var(--text-accent); text-decoration: underline; }
+.scholay-reading-unmatched { color: var(--text-warning); }
+.scholay-fulltext-body { position: relative; }
+.scholay-note-box { position: absolute; z-index: 5; width: 340px; padding: var(--size-4-3); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-primary); box-shadow: var(--shadow-s); font-family: var(--font-interface); font-size: var(--font-ui-small); line-height: 1.6; display: flex; flex-direction: column; gap: 6px; }
+.scholay-note-box button { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+.scholay-note-box button svg { width: 14px; height: 14px; }
+
+/* A page's own two columns (design, 4): above the page, never narrowing its text; in the margin where it is wide enough, over the text with a shadow where it is not. */
+.scholay-columns { position: relative; }
+.scholay-page > .scholay-columns { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.scholay-columns > .scholay-page-body { flex: 1 1 auto; min-height: 0; }
+.scholay-column { display: none; position: absolute; top: 8px; z-index: 6; flex-direction: column; min-height: 0; max-height: calc(100% - 16px); overflow: hidden; background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-l); }
+.scholay-column.is-open { display: flex; }
+.scholay-column-outline { left: 8px; width: 220px; }
+.scholay-column-references { right: 8px; width: 300px; }
+/* Obsidian's status bar floats over the bottom right of the window: the column ends above it. */
+.workspace-leaf-content[data-type="markdown"] .scholay-column-references, .scholay-page .scholay-column-references { max-height: calc(100% - 44px); }
+.scholay-column.is-over { box-shadow: var(--shadow-l); }
+.scholay-column-outline.is-over { width: min(260px, calc(100% - 16px)); }
+.scholay-column-references.is-over { width: min(320px, calc(100% - 16px)); }
+.scholay-outline-pane, .scholay-references-pane { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.scholay-column-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: nowrap; min-height: 40px; box-sizing: border-box; white-space: nowrap; background: var(--background-primary); font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); color: var(--text-muted); padding: var(--size-4-3) var(--size-4-3) var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); }
+.scholay-column-head .scholay-segmented { flex: none; }
+.scholay-column-head .scholay-segmented button { font-size: var(--font-ui-smaller); padding: 1px 8px; height: auto; }
+.scholay-column .scholay-empty { padding: var(--size-4-2) var(--size-4-3); }
+.scholay-column-buttons { display: inline-flex; gap: 4px; }
+.scholay-column-button { display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-ui-smaller); padding: 2px 10px; height: auto; }
+.scholay-column-button svg { width: 13px; height: 13px; }
+.scholay-column-button.is-active { color: var(--text-accent); background: hsla(var(--interactive-accent-hsl), 0.1); }
+.view-action.is-active { color: var(--text-accent); }
+
+/* The outline: the page's headings, the one being read marked. */
+.scholay-outline-list { padding: var(--size-4-2); }
+.scholay-outline-item { --scholay-outline-depth: 0; font-size: var(--font-ui-small); line-height: 1.45; padding: 3px 8px 3px calc(8px + var(--scholay-outline-depth) * 14px); border-radius: var(--radius-s); color: var(--text-muted); cursor: pointer; }
+.scholay-outline-item.is-top { color: var(--text-normal); font-weight: var(--font-medium); margin-top: 2px; }
+.scholay-outline-item:hover, .scholay-outline-item:focus-visible { background: var(--background-modifier-hover); color: var(--text-normal); outline: none; }
+.scholay-outline-item.is-current { color: var(--text-accent); background: hsla(var(--interactive-accent-hsl), 0.1); }
+
+/* The works cited: one line each, folded open to each citation, its sentence and its page. */
+.scholay-references-count { padding: var(--size-4-2) var(--size-4-3) 0; margin: 0; }
+.scholay-references-list { padding: var(--size-4-1) var(--size-4-2) var(--size-4-4); }
+.scholay-reference > summary { display: flex; gap: 6px; align-items: baseline; padding: 4px 6px; border-radius: var(--radius-s); cursor: pointer; list-style: none; }
+.scholay-reference > summary::-webkit-details-marker { display: none; }
+.scholay-reference > summary:hover { background: var(--background-modifier-hover); }
+.scholay-reference[open] > summary { background: hsla(var(--interactive-accent-hsl), 0.06); }
+.scholay-reference-n { flex: none; color: var(--text-faint); font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; min-width: 2.2em; }
+.scholay-reference-words { min-width: 0; }
+.scholay-reference-title { font-size: var(--font-ui-small); line-height: 1.4; color: var(--text-normal); overflow-wrap: anywhere; }
+.scholay-reference-words .scholay-meta { margin: 1px 0 0; font-size: var(--font-ui-smaller); overflow-wrap: anywhere; }
+.scholay-reference-problem { color: var(--text-warning); }
+.scholay-reference > summary.is-unmatched .scholay-reference-title { color: var(--text-warning); }
+.scholay-reference-uses { display: flex; flex-direction: column; gap: 6px; padding: 4px 6px 8px calc(2.2em + 12px); }
+.scholay-reference-use { display: flex; flex-direction: column; gap: 2px; padding-left: 8px; border-left: 2px solid var(--background-modifier-border); }
+.scholay-reference-use .scholay-meta { margin: 0; font-size: var(--font-ui-smaller); }
+.scholay-reference-sentence { font-size: var(--font-ui-smaller); line-height: 1.5; color: var(--text-muted); cursor: pointer; border-radius: var(--radius-s); }
+.scholay-reference-sentence:hover, .scholay-reference-sentence:focus-visible { color: var(--text-normal); background: var(--background-modifier-hover); outline: none; }
+.scholay-reference-page { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--font-ui-smaller); }
+.scholay-reference-open { display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-ui-smaller); padding: 1px 8px; height: auto; }
+.scholay-reference-open svg { width: 12px; height: 12px; }
+.scholay-reading sup.scholay-note.is-flash { background: hsla(var(--interactive-accent-hsl), 0.35); border-radius: 3px; transition: background 0.3s; }
+
+/* A change set to review (design, 4): files, their hunks, and Accept or Reject for all, a file or a hunk. */
+.scholay-review.is-busy { opacity: 0.6; pointer-events: none; }
+.scholay-review .scholay-chat-card-head { flex-wrap: nowrap; min-width: 0; }
+.scholay-review-summary { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+.scholay-review-summary .scholay-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scholay-review-summary > .scholay-meta, .scholay-review-summary > .scholay-review-count { flex: 0 0 auto; }
+.scholay-review-head-actions { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; margin-left: auto; }
+.scholay-review-button { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.scholay-review-button-icon { display: inline-flex; }
+.scholay-review-button-icon svg { width: 14px; height: 14px; }
+/* Narrow: the buttons keep their icons, the labels go; then the number of files, then the counts. */
+@container scholay-review (max-width: 380px) {
+  .scholay-review-button-label { display: none; }
+  .scholay-review-button { padding: 0 6px; }
+  .scholay-review-edit-bar > .scholay-meta { display: none; }
+  .scholay-review-edit-bar { justify-content: flex-end; }
+}
+@container scholay-review (max-width: 300px) { .scholay-review-summary > .scholay-meta { display: none; } }
+@container scholay-review (max-width: 240px) { .scholay-review-summary > .scholay-review-count { display: none; } }
+.scholay-review-count { display: inline-flex; gap: 4px; font-family: var(--font-monospace); font-size: var(--font-ui-smaller); }
+.scholay-review-count .is-added { color: var(--text-success); }
+.scholay-review-count .is-removed { color: var(--text-error); }
+.scholay-review-file { border-top: 1px solid var(--background-modifier-border); padding: 4px 0; }
+.scholay-review-file > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; min-height: 26px; }
+.scholay-review-file > summary::-webkit-details-marker { display: none; }
+.scholay-review-chevron svg { width: 12px; height: 12px; color: var(--text-faint); transition: transform 0.1s; }
+.scholay-review-file[open] > summary .scholay-review-chevron svg { transform: rotate(90deg); }
+.scholay-review-path { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-monospace); font-size: var(--font-ui-smaller); color: var(--text-normal); text-decoration: none; }
+.scholay-review-path:hover { color: var(--text-accent); text-decoration: underline; }
+.scholay-review-badge { flex: none; white-space: nowrap; font-size: var(--font-ui-smaller); color: var(--text-muted); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); padding: 0 4px; }
+.scholay-review-actions { display: inline-flex; gap: 2px; }
+.scholay-review .clickable-icon svg { width: 14px; height: 14px; }
+.scholay-review-hunk { margin: 6px 0 6px 6px; padding-left: 8px; border-left: 2px solid var(--background-modifier-border); }
+.scholay-review-hunk-head { display: flex; align-items: center; gap: 2px; font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.scholay-review-hunk-head > span { flex: 1 1 auto; }
+.scholay-review-line { white-space: pre-wrap; word-break: break-word; font-size: var(--font-ui-small); line-height: 1.65; padding: 1px 4px; border-radius: var(--radius-s); }
+.scholay-review-line.is-context { color: var(--text-faint); }
+.scholay-review-line.is-removed { background: rgba(var(--color-red-rgb), 0.10); text-decoration: line-through; text-decoration-color: rgba(var(--color-red-rgb), 0.45); }
+.scholay-review-line.is-added { background: rgba(var(--color-green-rgb), 0.12); }
+.scholay-review-file.is-outdated .scholay-review-path { color: var(--text-warning); }
+.scholay-review-hunk.is-editing { border-left-color: var(--interactive-accent); }
+.scholay-review-edit { display: flex; flex-direction: column; gap: 4px; }
+.scholay-review-textarea { width: 100%; min-height: 3em; resize: vertical; font-size: var(--font-ui-small); line-height: 1.65; padding: 4px 6px; background: rgba(var(--color-green-rgb), 0.08); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); font-family: inherit; }
+.scholay-review-textarea:focus { border-color: var(--interactive-accent); box-shadow: none; }
+.scholay-review-edit-bar { display: flex; align-items: center; gap: 6px; }
+.scholay-review-edit-bar > .scholay-meta { flex: 1 1 auto; font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.scholay-review .clickable-icon:disabled { opacity: 0.4; cursor: default; }
+
+/*
+ * The assistant sidebar, after Cursor's chat (measured from Cursor 2026-12-01, in CSS pixels at the panel's width).
+ * Colours are the same proportions of the theme's text colour as Cursor's are of its own: text 100%, secondary 60%,
+ * tertiary 38%, rules 12%, the box's edge 20%, fills 6% and 8%. Text and cards stand 27px from the edges, the
+ * user's message and the box 16px. Body 14/22, tables and steps 13, meta 12. Radius 10, the box 12.
+ */
+.scholay-chat.view-content {
+  --c-fg: var(--text-normal);
+  --c-fg-2: color-mix(in srgb, var(--c-fg) 60%, transparent);
+  --c-fg-3: color-mix(in srgb, var(--c-fg) 38%, transparent);
+  --c-fg-4: color-mix(in srgb, var(--c-fg) 22%, transparent);
+  --c-rule: color-mix(in srgb, var(--c-fg) 12%, transparent);
+  --c-edge: color-mix(in srgb, var(--c-fg) 20%, transparent);
+  --c-fill: color-mix(in srgb, var(--c-fg) 6%, transparent);
+  --c-fill-2: color-mix(in srgb, var(--c-fg) 8%, transparent);
+  --c-out: 16px;
+  --c-in: 27px;
+  --scholay-chat-gutter: var(--c-in);
+  background: var(--background-primary);
+  color: var(--c-fg);
+  font-size: 14px;
+  line-height: 22px;
+}
+.scholay-chat ::-webkit-scrollbar { width: 12px; }
+.scholay-chat ::-webkit-scrollbar-thumb { background-color: var(--c-fill-2); border: 3px solid transparent; background-clip: content-box; border-radius: 0; min-height: 40px; }
+
+/* Head: the conversations as tabs, then New, History, More. 30px; the tab in front a 24px pill. */
+.scholay-chat .scholay-chat-head { flex-direction: row; align-items: center; gap: 2px; height: 30px; padding: 3px 10px 3px var(--c-out); border-bottom: none; background: transparent; }
+.scholay-chat-tabs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
+.scholay-chat-tabs::-webkit-scrollbar { display: none; }
+.scholay-chat-tab { flex: none; max-width: 160px; height: 24px; line-height: 24px; padding: 0 8px; border-radius: 6px; font-size: 13px; color: color-mix(in srgb, var(--c-fg) 78%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.scholay-chat-tab:hover { color: var(--c-fg); }
+.scholay-chat-tab.is-active { background: var(--c-fill); color: var(--c-fg); }
+.scholay-chat .scholay-chat-head-icon { flex: none; width: 24px; height: 24px; padding: 0; color: var(--c-fg-2); }
+.scholay-chat .scholay-chat-head-icon svg { width: 16px; height: 16px; }
+
+/* The conversation. */
+.scholay-chat .scholay-assistant-log { padding: 8px 0 24px; gap: 0; }
+.scholay-chat .scholay-turn { display: flex; flex-direction: column; gap: 0; padding: 0; }
+.scholay-chat .scholay-turn + .scholay-turn { margin-top: 24px; }
+.scholay-chat .scholay-turn > *:not(.scholay-message.is-user) { margin-left: var(--c-in); margin-right: var(--c-in); }
+
+/* The user's message: the width of the panel less 16px a side, 1px rule, radius 10, 8px by 10px; 40px for one line. */
+.scholay-chat .scholay-message.is-user { position: relative; align-self: stretch; max-width: none; margin: 0 var(--c-out); padding: 8px 10px; background: var(--background-primary); border: 1px solid var(--c-rule); border-radius: 10px; gap: 4px; }
+.scholay-chat .scholay-message.is-user:hover { border-color: var(--c-edge); }
+.scholay-chat .scholay-message.is-user .scholay-message-text { font-size: 14px; line-height: 22px; }
+.scholay-chat .scholay-message-actions.is-user { position: absolute; right: 6px; top: 6px; background: var(--background-primary); border-radius: 6px; }
+
+/* What the agent did on the way: "Worked for 15s", 13px at 60%, folded when the turn ends. */
+.scholay-chat-work { margin-top: 16px; display: flex; flex-direction: column; }
+.scholay-chat-work > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; line-height: 20px; color: var(--c-fg-2); width: fit-content; }
+.scholay-chat-work > summary::-webkit-details-marker { display: none; }
+.scholay-chat-work > summary::after { content: ""; width: 14px; height: 14px; opacity: 0; background-color: var(--c-fg-3); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / 14px no-repeat; transition: transform 120ms; }
+.scholay-chat-work > summary:hover::after, .scholay-chat-work[open] > summary::after { opacity: 1; }
+.scholay-chat-work[open] > summary::after { transform: rotate(180deg); }
+.scholay-chat-work:hover > summary { color: var(--c-fg); }
+.scholay-chat-work.is-running > summary { animation: scholay-pulse 1.6s ease-in-out infinite; }
+.scholay-chat-work > :not(summary) { margin-top: 16px; }
+.scholay-chat .scholay-chat-work .scholay-message.is-agent { gap: 16px; }
+
+/* A step: its label at 60%, what it was at 38%, 13px. */
+.scholay-chat-step-line { font-size: 13px; line-height: 20px; color: var(--c-fg-3); overflow-wrap: anywhere; }
+.scholay-chat-step-line .scholay-chat-step-label { color: var(--c-fg-2); }
+.scholay-chat-step-line.is-warning .scholay-chat-step-label { color: var(--text-warning); }
+.scholay-chat-step-line > summary { list-style: none; cursor: pointer; }
+.scholay-chat-step-line > summary::-webkit-details-marker { display: none; }
+.scholay-chat-step-line > div { font-family: var(--font-monospace); font-size: 12px; line-height: 18px; padding-left: 12px; }
+.scholay-chat .scholay-thought { border: none; padding: 0; }
+.scholay-chat .scholay-thought > summary { list-style: none; cursor: pointer; font-size: 13px; line-height: 20px; color: var(--c-fg-2); }
+.scholay-chat .scholay-thought > summary::-webkit-details-marker { display: none; }
+.scholay-chat .scholay-thought-text { margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--c-fg-3); white-space: pre-wrap; }
+
+/* A tool call: Cursor's command card. Rule 12%, radius 10; a 38px head of icon, title (60%) and state; then its output, 12px mono at 40%. */
+.scholay-chat .scholay-tool { border: 1px solid var(--c-rule); border-radius: 10px; background: transparent; overflow: hidden; }
+.scholay-chat .scholay-tool > summary { height: 38px; padding: 0 10px; gap: 8px; font-size: 13px; color: var(--c-fg-2); }
+.scholay-chat .scholay-tool-kind { display: inline-flex; color: var(--c-fg-3); }
+.scholay-chat .scholay-tool-kind svg, .scholay-chat .scholay-tool-icon svg { width: 14px; height: 14px; }
+.scholay-chat .scholay-tool-title { font-family: var(--font-interface); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--c-fg-2); }
+.scholay-chat .scholay-tool-icon.is-completed { color: var(--c-fg-3); }
+.scholay-chat .scholay-tool[open] > summary { border-bottom: 1px solid var(--c-rule); }
+.scholay-chat .scholay-tool-body { border-top: none; padding: 8px 10px 10px; max-height: 180px; overflow-y: auto; font-family: var(--font-monospace); font-size: 12px; line-height: 18px; color: color-mix(in srgb, var(--c-fg) 40%, transparent); }
+.scholay-chat .scholay-tool.is-failed { border-color: color-mix(in srgb, var(--text-error) 35%, transparent); }
+.scholay-chat .scholay-tool.is-outside { border-color: color-mix(in srgb, var(--text-warning) 45%, transparent); }
+
+/* The agent's words: 14/22, paragraphs 16 apart; lists 28px in with 5px dots, items 9 apart; code 12px on 8%; tables 13px in a ruled box. */
+.scholay-chat .scholay-message-text { font-size: 14px; line-height: 22px; color: var(--c-fg); min-width: 0; overflow-wrap: anywhere; }
+.scholay-chat .scholay-message-text.is-final { margin-top: 16px; }
+.scholay-chat .scholay-message-text p { margin: 0 0 16px; }
+.scholay-chat .scholay-message-text > :last-child, .scholay-chat .scholay-message-text > :last-child > :last-child { margin-bottom: 0; }
+.scholay-chat .scholay-message-text :is(h1, h2) { font-size: 17px; line-height: 24px; font-weight: 600; margin: 24px 0 12px; }
+.scholay-chat .scholay-message-text :is(h3, h4, h5, h6) { font-size: 14px; line-height: 22px; font-weight: 600; margin: 20px 0 8px; }
+.scholay-chat .scholay-message-text strong { font-weight: 600; }
+.scholay-chat .scholay-message-text :is(ul, ol) { margin: 0 0 16px; padding-left: 28px; }
+.scholay-chat .scholay-message-text li { margin: 0; padding: 0; line-height: 22px; }
+.scholay-chat .scholay-message-text li + li { margin-top: 9px; }
+.scholay-chat .scholay-message-text ul > li::marker { font-size: 12px; }
+.scholay-chat .scholay-message-text :not(pre) > code { overflow-wrap: anywhere; word-break: break-all; font-family: var(--font-monospace); font-size: 12px; line-height: 18px; padding: 1px 4px; border-radius: 4px; background: var(--c-fill-2); color: var(--c-fg); }
+.scholay-chat .scholay-message-text pre { max-width: 100%; overflow-x: auto; white-space: pre; overflow-wrap: normal; margin: 0 0 16px; padding: 10px; border: 1px solid var(--c-rule); border-radius: 10px; background: transparent; font-size: 12px; line-height: 18px; }
+.scholay-chat .scholay-message-text table { width: 100%; margin: 0 0 16px; border-collapse: separate; border-spacing: 0; border: 1px solid var(--c-rule); border-radius: 10px; overflow: hidden; font-size: 13px; line-height: 18px; }
+.scholay-chat .scholay-message-text :is(th, td) { overflow-wrap: anywhere; min-width: 4.5em; padding: 8px 11px; border: none; border-top: 1px solid var(--c-rule); text-align: left; background: transparent; }
+.scholay-chat .scholay-message-text :is(th, td) + :is(th, td) { border-left: 1px solid var(--c-rule); }
+.scholay-chat .scholay-message-text thead tr:first-child > *, .scholay-chat .scholay-message-text table > tr:first-child > * { border-top: none; }
+.scholay-chat .scholay-message-text th { font-weight: 600; }
+.scholay-chat .scholay-message-text a { color: var(--c-fg); text-decoration: underline; text-decoration-color: var(--c-fg-3); text-underline-offset: 2px; }
+.scholay-chat .scholay-message-text blockquote { margin: 0 0 16px; padding-left: 12px; border-left: 2px solid var(--c-rule); color: var(--c-fg-2); }
+
+/* Under the last words: copy, and how long ago, 12px at 60%. */
+.scholay-chat .scholay-turn-foot { margin-top: 8px; height: 24px; display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--c-fg-2); margin-left: calc(var(--c-in) - 4px) !important; }
+.scholay-chat .scholay-turn-foot .clickable-icon { width: 22px; height: 22px; padding: 0; color: var(--c-fg-3); }
+.scholay-chat .scholay-turn-foot .clickable-icon svg { width: 14px; height: 14px; }
+.scholay-chat .scholay-turn-time { margin-left: 4px; }
+
+/* Notes, cards and callouts in the same rules. */
+.scholay-chat .scholay-chat-note { font-size: 13px; line-height: 20px; color: var(--c-fg-3); padding-left: 0; border-left: none; margin-top: 12px; }
+.scholay-chat .scholay-chat-note.is-warning { color: var(--text-warning); }
+.scholay-chat .scholay-chat-card { margin-top: 16px; border: 1px solid var(--c-rule); border-radius: 10px; padding: 10px; font-size: 13px; line-height: 20px; }
+.scholay-chat .scholay-chat-card.is-proposed, .scholay-chat .scholay-chat-card.is-asking { border-color: var(--c-edge); }
+.scholay-chat .scholay-chat-callout { margin: 8px var(--c-out) 0; border: 1px solid var(--c-rule); border-radius: 10px; font-size: 13px; line-height: 20px; }
+.scholay-chat .scholay-chat-pill { height: 18px; padding: 0 6px; border-radius: 9px; font-size: 12px; background: var(--c-fill); }
+
+/* The box: 16px in, 1px edge at 20%, radius 12; text 14px from 12px in; its row of pickers at the foot, the send button a 22px disc. */
+.scholay-chat .scholay-chat-composer { padding: 0 var(--c-out) calc(10px + var(--scholay-status-bar, 0px)); border-top: none; background: transparent; }
+.scholay-chat .scholay-chat-input { gap: 0; padding: 10px 10px 8px 11px; border: 1px solid var(--c-edge); border-radius: 12px; background: var(--background-primary); box-shadow: none; }
+.scholay-chat .scholay-chat-input:focus-within { border-color: color-mix(in srgb, var(--c-fg) 30%, transparent); box-shadow: none; }
+.scholay-chat-context { display: flex; flex-wrap: wrap; gap: 4px; }
+.scholay-chat-context:not(:has(> :not(.is-hidden))) { display: none; }
+.scholay-chat .scholay-chat-context { margin-bottom: 6px; }
+.scholay-chat .scholay-chat-looking, .scholay-chat .scholay-chat-file { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid var(--c-rule); border-radius: 6px; font-size: 12px; line-height: 20px; color: var(--c-fg-2); background: transparent; max-width: 100%; overflow: hidden; }
+.scholay-chat .scholay-chat-looking svg, .scholay-chat .scholay-chat-file svg { width: 12px; height: 12px; }
+.scholay-chat .scholay-chat-input textarea { padding: 0 0 0 1px; min-height: 22px; font-size: 14px; line-height: 22px; color: var(--c-fg); }
+.scholay-chat .scholay-chat-input textarea::placeholder { color: var(--c-fg-4); }
+.scholay-chat .scholay-chat-input-bar { display: flex; align-items: center; gap: 4px; margin-top: 12px; height: 22px; flex-wrap: nowrap; }
+.scholay-chat-pick { position: relative; display: inline-flex; align-items: center; height: 20px; min-width: 0; flex: 0 1 auto; color: color-mix(in srgb, var(--c-fg) 74%, transparent); border-radius: 10px; }
+.scholay-chat-pick:hover { color: var(--c-fg); }
+/* The scope Full access is never chosen unnoticed. */
+.scholay-chat-pick.is-full, .scholay-chat-pick.is-full:hover { color: var(--text-warning, var(--color-orange)); font-weight: 600; }
+.scholay-chat-pick.is-pill { background: var(--c-fill); padding: 0 6px 0 7px; gap: 5px; }
+.scholay-chat-pick.is-label { padding: 0 4px; font-size: 12px; color: var(--c-fg-3); white-space: nowrap; }
+.scholay-chat-pick select { appearance: none; -webkit-appearance: none; border: none; box-shadow: none; background: transparent; height: 20px; min-width: 0; max-width: 9.5em; padding: 0 14px 0 4px; margin: 0; font-size: 12px; line-height: 20px; color: inherit; text-overflow: ellipsis; cursor: pointer; }
+.scholay-chat-pick.is-pill select { padding-left: 0; }
+.scholay-chat-pick select:focus { box-shadow: none; }
+.scholay-chat-chevron { position: absolute; right: 2px; display: inline-flex; pointer-events: none; color: var(--c-fg-3); }
+.scholay-chat-pick.is-pill .scholay-chat-chevron { right: 5px; }
+.scholay-chat-chevron svg { width: 11px; height: 11px; }
+.scholay-chat-pick .scholay-chat-dot { width: 6px; height: 6px; }
+.scholay-chat .scholay-chat-bar-icon { flex: none; width: 22px; height: 22px; padding: 0; color: var(--c-fg-3); }
+.scholay-chat .scholay-chat-bar-icon svg { width: 15px; height: 15px; }
+.scholay-chat .scholay-chat-send { flex: none; width: 22px; height: 22px; padding: 0; border-radius: 50%; background: var(--c-fg); color: var(--background-primary); box-shadow: none; }
+.scholay-chat .scholay-chat-send svg { width: 14px; height: 14px; stroke-width: 2.5; }
+.scholay-chat .scholay-chat-send:disabled { background: var(--c-fill-2); color: var(--c-fg-3); opacity: 1; }
+.scholay-chat .scholay-chat-send.is-stop { background: var(--c-fill-2); color: var(--c-fg); }
+.scholay-chat .scholay-chat-send.is-stop svg { width: 10px; height: 10px; fill: currentColor; }
+
+/* The empty conversation: quiet, at Cursor's sizes. */
+.scholay-chat .scholay-chat-welcome { padding: 0 var(--c-in); gap: 8px; }
+.scholay-chat .scholay-chat-welcome-icon { width: 32px; height: 32px; background: var(--c-fill-2); color: var(--c-fg-2); }
+.scholay-chat .scholay-chat-welcome-title { font-size: 14px; line-height: 22px; font-weight: 600; }
+.scholay-chat .scholay-chat-welcome .scholay-meta { font-size: 12px; line-height: 18px; color: var(--c-fg-3); text-align: center; }
+.scholay-chat .scholay-chat-suggestion { min-height: 32px; padding: 6px 10px; border: 1px solid var(--c-rule); border-radius: 10px; background: transparent; box-shadow: none; font-size: 13px; line-height: 20px; color: var(--c-fg-2); }
+.scholay-chat .scholay-chat-suggestion:hover { color: var(--c-fg); border-color: var(--c-edge); background: transparent; }
+.scholay-chat-pick select { field-sizing: content; }
+
+/* A change set in the conversation, as Cursor's review card: its head, Keep and Undo as small buttons, files as rows on rules. */
+.scholay-chat .scholay-review { gap: 0; align-items: stretch; padding: 0; overflow: hidden; }
+.scholay-chat .scholay-review .scholay-chat-card-head { height: 38px; padding: 0 10px; gap: 6px; font-size: 13px; color: var(--c-fg-2); }
+.scholay-chat .scholay-review .scholay-chat-card-head .scholay-title { color: var(--c-fg); font-weight: 500; }
+.scholay-chat .scholay-review .scholay-chat-card-head .scholay-meta { font-size: 12px; color: var(--c-fg-3); }
+.scholay-chat .scholay-review .scholay-chat-card-head svg { width: 14px; height: 14px; color: var(--c-fg-3); }
+.scholay-chat .scholay-review-file { border-top: 1px solid var(--c-rule); padding: 0 10px; }
+.scholay-chat .scholay-review-file > summary { min-height: 32px; font-size: 12px; }
+.scholay-chat .scholay-review-path { font-size: 12px; color: var(--c-fg-2); }
+.scholay-chat .scholay-review-hunk { margin: 4px 0 8px; padding-left: 0; border-left: none; }
+.scholay-chat .scholay-review-hunk-head { font-size: 11px; color: var(--c-fg-3); }
+.scholay-chat .scholay-review-line { font-family: var(--font-monospace); font-size: 12px; line-height: 18px; border-radius: 0; padding: 0 6px; }
+.scholay-chat .scholay-review-line.is-added { background: color-mix(in srgb, var(--color-green) 14%, transparent); }
+.scholay-chat .scholay-review-line.is-removed { background: color-mix(in srgb, var(--color-red) 14%, transparent); }
+.scholay-chat .scholay-review > .scholay-chat-note { margin: 0 10px 8px; }
+.scholay-chat .scholay-review-hunk.is-editing { border-left: none; }
+.scholay-chat .scholay-review-textarea { font-family: var(--font-monospace); font-size: 12px; line-height: 18px; padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--color-green) 8%, transparent); border-color: var(--c-rule); }
+.scholay-chat .scholay-review-edit-bar button { height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; box-shadow: none; }
+.scholay-chat .scholay-review-head-actions button { height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; box-shadow: none; background: var(--c-fill-2); color: var(--c-fg); }
+.scholay-chat .scholay-review-head-actions button.mod-cta { background: var(--c-fg); color: var(--background-primary); }
+.scholay-chat .scholay-review-head-actions button:hover { filter: brightness(1.1); }
+.scholay-chat .scholay-review .scholay-review-head-actions button svg, .scholay-chat .scholay-review .scholay-review-edit-bar button svg { color: currentColor; }
+@container scholay-review (max-width: 380px) { .scholay-chat .scholay-review-head-actions button, .scholay-chat .scholay-review-edit-bar button { padding: 0 6px; } }
+/* As in Cursor: a turn's message stays at the top while its turn scrolls by; the first one 4px under the head. */
+.scholay-chat .scholay-assistant-log { padding-top: 4px; }
+.scholay-chat .scholay-turn > .scholay-message.is-user { position: sticky; top: 0; z-index: 2; box-shadow: 0 -4px 0 var(--background-primary); }
+
+/* A running turn's earlier steps, behind one line. */
+.scholay-chat-work > .is-folded { display: none; }
+.scholay-chat .scholay-chat-earlier { align-self: flex-start; height: auto; padding: 0; background: none; border: none; box-shadow: none; font-size: 13px; line-height: 20px; color: var(--c-fg-3); cursor: pointer; }
+.scholay-chat .scholay-chat-earlier:hover { color: var(--c-fg); }
+
+/* Table blocks: drawn by the plugin from a ```table block; a wide table scrolls sideways. */
+.scholay-table-block { margin: 0.8em 0 1.2em; }
+.scholay-table-caption { font-weight: var(--font-semibold); text-align: center; margin-bottom: 0.4em; text-indent: 0; }
+.scholay-table-scroll { overflow-x: auto; max-width: 100%; }
+.scholay-table-block table { display: table; border-collapse: collapse; margin: 0 auto; width: max-content; max-width: none; font-family: var(--font-interface); font-size: 0.86em; line-height: 1.5; border-top: 1.5px solid var(--text-muted); border-bottom: 1.5px solid var(--text-muted); }
+.scholay-table-block th, .scholay-table-block td { padding: 3px 10px; vertical-align: top; text-indent: 0; border: none; min-width: 3em; }
+.scholay-table-block th { border-bottom: 1px solid var(--text-muted); font-weight: var(--font-semibold); white-space: nowrap; background: transparent; }
+.scholay-table-block td.is-r, .scholay-table-block th.is-r { text-align: right; font-variant-numeric: tabular-nums; }
+.scholay-table-block td.is-c, .scholay-table-block th.is-c { text-align: center; }
+.scholay-table-block td:first-child { min-width: 7em; }
+.scholay-table-note { font-size: 0.82em; color: var(--text-muted); margin-top: 0.3em; text-indent: 0; }
+.scholay-table-note p { margin: 0; }
+.scholay-table-problem { color: var(--text-error); font-size: 0.86em; }
+.scholay-table-ref { text-decoration: none; }
+
+/* An outside agent's session, in place of the composer. */
+.scholay-outside { display: flex; flex-direction: column; gap: var(--size-4-2); padding: var(--size-4-3); }
+.scholay-outside > button { align-self: flex-start; }
+.scholay-outside-scopes { display: flex; flex-wrap: wrap; gap: var(--size-4-2); }
+.scholay-outside-ends { font-size: var(--font-ui-small); }
+
+/* The Citations page: its own head with the Check / Map switch; the check and the map's works as framed lists, the map's sentences with their works as chips. */
+.workspace-leaf-content[data-type="scholay-citations"] > .view-header { display: none; }
+.scholay-page.scholay-citations { gap: 0; font-size: inherit; }
+.scholay-page-body.scholay-citations-body { display: block; container-type: inline-size; font-size: var(--font-ui-small); }
+.scholay-citations-body > * + * { margin-top: var(--size-4-2); }
+.scholay-cite-bar:empty { display: none; }
+.scholay-cite-section > summary { display: flex; align-items: baseline; gap: var(--size-4-2); margin: var(--size-4-4) 0 var(--size-4-2); }
+.scholay-cite-section > summary .scholay-meta { font-weight: normal; }
+.scholay-cite-section > .scholay-cite-all { margin-bottom: var(--size-4-2); }
+.scholay-cite-all { font-size: var(--font-ui-smaller); height: auto; padding: 2px var(--size-4-2); }
+.scholay-cite-list { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.scholay-cite-row { display: flex; align-items: center; gap: var(--size-4-2); padding: var(--size-4-1) var(--size-4-1) var(--size-4-1) var(--size-4-3); }
+.scholay-cite-row + .scholay-cite-row, .scholay-cite-sentence + .scholay-cite-sentence { border-top: 1px solid var(--background-modifier-border); }
+.scholay-cite-row:hover { background: var(--background-modifier-hover); }
+.scholay-cite-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.scholay-cite-main .scholay-title { overflow-wrap: anywhere; }
+.scholay-cite-side { flex: none; display: flex; align-items: center; gap: var(--size-4-1); }
+.scholay-cite-side:empty { display: none; }
+.scholay-cite-side select { font-size: var(--font-ui-smaller); height: auto; padding-top: 2px; padding-bottom: 2px; }
+.scholay-cite-side > button:not(.clickable-icon) { font-size: var(--font-ui-smaller); height: auto; padding: 2px var(--size-4-2); }
+.scholay-cite-more { opacity: 0.45; }
+.scholay-cite-row:hover .scholay-cite-more, .scholay-cite-more:focus-visible, .scholay-cite-more.is-chosen { opacity: 1; }
+.scholay-cite-more.is-chosen { color: var(--text-accent); }
+.scholay-cite-sentence { display: flex; flex-direction: column; gap: var(--size-4-1); padding: var(--size-4-2) var(--size-4-3); }
+.scholay-cite-sentence.is-fresh { box-shadow: inset 3px 0 0 var(--text-accent); }
+.scholay-cite-chip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
+@container (min-width: 520px) { .scholay-cite-chip { max-width: 32em; } }
+@container (max-width: 380px) { .scholay-cite-row { flex-wrap: wrap; } .scholay-cite-side { margin-left: auto; } }
+
+/* An ask: what the call will do, the things it names, and the call itself folded away. */
+.scholay-ask .scholay-ask-items { margin: 4px 0 6px; padding-left: 18px; font-size: var(--font-ui-small); color: var(--text-muted); word-break: break-all; }
+.scholay-ask .scholay-ask-details { margin: 4px 0; font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.scholay-ask .scholay-ask-details > summary { cursor: pointer; }
+.scholay-ask .scholay-toolbar { flex-wrap: wrap; }
+
+/* Output: a purpose's file types, as small marks beside its name. */
+.scholay-output .scholay-format-mark {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  font-size: var(--font-ui-smaller);
+  font-weight: normal;
+  color: var(--text-muted);
+}
+
+/* The makers' marks: beside the agent in the box, before each conversation's name, and in the empty conversation. */
+.scholay-agent-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.scholay-agent-mark > svg { width: 100%; height: 100%; }
+.scholay-chat-pick-mark { position: relative; width: 14px; height: 14px; }
+.scholay-chat-pick-mark > .scholay-chat-dot { position: absolute; right: -2px; bottom: -2px; width: 6px; height: 6px; box-shadow: 0 0 0 1.5px var(--background-primary); }
+.scholay-chat-pick.is-pill:has(.scholay-chat-pick-mark) { padding-left: 5px; }
+/* The tabs share the strip: the one in front keeps its name, the others a short one (a mark alone told two
+   conversations of the same agent apart by nothing); when they do not fit, the strip scrolls. */
+.scholay-chat-tab { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; min-width: 28px; max-width: 8em; }
+.scholay-chat-tab.is-active { flex: 0 0 auto; max-width: min(160px, 70%); }
+.scholay-chat-tab-mark { width: 12px; height: 12px; opacity: 0.85; }
+.scholay-chat-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scholay-chat .scholay-chat-welcome-icon.scholay-agent-mark { background: transparent; }
+.scholay-chat .scholay-chat-welcome-icon.scholay-agent-mark > svg { width: 28px; height: 28px; }
+
+/* The box's foot: the pickers wrap rather than shrink to a letter each; the buttons stay together at the right. */
+.scholay-chat .scholay-chat-input-bar { height: auto; min-height: 22px; align-items: flex-end; gap: 6px; }
+.scholay-chat-picks { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 2px; }
+.scholay-chat-picks > .scholay-chat-pick { flex: none; max-width: 100%; }
+.scholay-chat-picks .scholay-chat-pick select { min-width: 2.5em; }
+.scholay-chat-bar-end { flex: none; display: flex; align-items: center; gap: 4px; height: 22px; }
+
+/* A long message of the person's shows four lines, above all while it stays at the top of its turn; a click unfolds it. */
+.scholay-chat .scholay-message.is-user .scholay-message-text:not(.is-expanded) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; cursor: pointer; }
+.scholay-chat .scholay-message.is-user .scholay-message-text.is-expanded { max-height: 50vh; overflow-y: auto; }
+/* Table cells break inside a word only when it cannot fit: numbers stay whole. */
+.scholay-chat .scholay-message-text :is(th, td) { overflow-wrap: break-word; word-break: normal; min-width: 3em; }
+/* Code: Obsidian's copy button at the block's top right, shown on hover, not a row of its own. */
+.scholay-chat .scholay-message-text pre { position: relative; }
+.scholay-chat .scholay-message-text pre > code { white-space: pre; }
+.scholay-chat .scholay-message-text pre .copy-code-button { position: absolute; top: 6px; right: 6px; margin: 0; width: 22px; height: 22px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--background-primary); box-shadow: none; color: var(--c-fg-3); opacity: 0; transition: opacity 120ms; }
+.scholay-chat .scholay-message-text pre:hover .copy-code-button { opacity: 1; }
+.scholay-chat .scholay-message-text pre .copy-code-button svg { width: 14px; height: 14px; }
+/* A tool call's head: its icons centred on the title's line. */
+.scholay-chat .scholay-tool-kind, .scholay-chat .scholay-tool-icon { display: inline-flex; align-items: center; flex: none; }
+.scholay-chat .scholay-tool > summary { display: flex; align-items: center; }
+.scholay-chat .scholay-tool-title { flex: 1 1 auto; min-width: 0; }
+/* The head's last icon ends where the box below does. */
+.scholay-chat .scholay-chat-head { padding-right: calc(var(--c-out) - 4px); }
+
+/* The main view (R12): contents, works and progress on the Project page. */
+.scholay-nav-role { font-size: var(--font-ui-smaller); color: var(--text-muted); background: var(--background-modifier-hover); border-radius: var(--radius-s); padding: 0 4px; margin-right: 6px; }
+.scholay-nav-mark { font-size: var(--font-ui-smaller); color: var(--text-faint); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); padding: 0 3px; margin-left: 6px; }
+.scholay-nav-number.is-quiet { font-style: italic; }
+.scholay-nav-note.is-warning { color: var(--text-warning); padding-left: 8px; }
+.scholay-nav-entry.is-past { color: var(--text-faint); }
+.scholay-nav-entry.is-past .scholay-nav-icon { color: var(--text-faint); }
+.scholay-nav-next { display: block; margin: 2px 0 4px; padding: 6px 8px; border-left: 3px solid var(--background-modifier-border-hover); border-radius: var(--radius-s); background: var(--background-primary); color: var(--text-normal); text-decoration: none; }
+.scholay-nav-next:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.scholay-nav-next.is-soon { border-left-color: var(--text-warning); }
+.scholay-nav-next.is-active { background: hsla(var(--interactive-accent-hsl), 0.12); }
+.scholay-nav-next-when { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.scholay-nav-next.is-soon .scholay-nav-next-when { color: var(--text-warning); }
+.scholay-nav-next-title { font-size: var(--font-ui-small); font-weight: var(--font-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scholay-nav-next-meta { font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.scholay-next-due { margin: var(--size-4-2) 0 var(--size-4-4); padding: var(--size-4-3); border-left: 3px solid var(--text-warning); border-radius: var(--radius-s); background: var(--background-secondary); }
+/* The Progress page: its own head only; the occasions as a timeline of cards, the date on the left. */
+.workspace-leaf-content[data-type="scholay-progress"] > .view-header { display: none; }
+.scholay-occasions { display: flex; flex-direction: column; gap: var(--size-4-2); margin-top: var(--size-4-2); }
+.scholay-occasion { display: grid; grid-template-columns: 4.2em minmax(0, 1fr); gap: var(--size-4-3); padding: var(--size-4-2) var(--size-4-3); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.scholay-occasion.is-past { opacity: 0.65; }
+.scholay-occasion.is-next { border-left: 3px solid var(--text-warning); }
+.scholay-occasion.is-focused { background: hsla(var(--interactive-accent-hsl), 0.08); }
+.scholay-occasion-date { text-align: center; padding-top: 2px; border-right: 1px solid var(--background-modifier-border); padding-right: var(--size-4-2); }
+.scholay-occasion-day { font-size: var(--font-ui-medium); font-weight: var(--font-semibold); font-variant-numeric: tabular-nums; color: var(--text-normal); }
+.scholay-occasion.is-next .scholay-occasion-day { color: var(--text-warning); }
+.scholay-occasion-year { font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.scholay-occasion-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.scholay-occasion-body .scholay-title { font-weight: var(--font-semibold); overflow-wrap: anywhere; }
+.scholay-occasion-body .scholay-note { color: var(--text-muted); white-space: pre-wrap; }
+.scholay-occasion-todos { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+.scholay-occasion-todos:empty { display: none; }
+.scholay-occasion-add { align-self: flex-start; margin-top: 2px; font-size: var(--font-ui-smaller); color: var(--text-faint); text-decoration: none; }
+.scholay-occasion-add:hover { color: var(--text-accent); text-decoration: underline; }
+/* The deliveries, under the outputs: a framed list, one line a delivery, its actions behind "…". */
+.scholay-delivery-list { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.scholay-delivery { display: flex; align-items: flex-start; gap: var(--size-4-2); padding: var(--size-4-2) var(--size-4-1) var(--size-4-2) var(--size-4-3); }
+.scholay-delivery + .scholay-delivery { border-top: 1px solid var(--background-modifier-border); }
+.scholay-delivery-icon { display: inline-flex; padding-top: 2px; color: var(--text-muted); }
+.scholay-delivery-icon svg { width: 15px; height: 15px; }
+.scholay-delivery.is-published .scholay-delivery-icon { color: var(--color-green); }
+.scholay-delivery .scholay-title { overflow-wrap: anywhere; }
+.scholay-delivery-origin { color: var(--text-faint); }
+
+/* R13: a patent application's checks and amendments */
+.scholay-patent-modal h4 { margin: 1em 0 0.3em; }
+.scholay-patent-list { padding-left: 0; list-style: none; margin: 0; }
+.scholay-patent-list li { padding: 4px 6px; border-radius: 4px; display: flex; gap: 0.6em; align-items: baseline; }
+.scholay-patent-list li.is-clickable { cursor: pointer; }
+.scholay-patent-list li.is-clickable:hover { background: var(--background-modifier-hover); }
+.scholay-patent-list li.is-warning { color: var(--text-error); }
+.scholay-patent-where { color: var(--text-muted); font-size: var(--font-ui-smaller); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.scholay-patent-table { border-collapse: collapse; font-size: var(--font-ui-small); }
+.scholay-patent-table td { padding: 2px 10px 2px 0; }
+.scholay-patent-table td.is-warning { color: var(--text-warning); }
+
+/* What an agent waits on: the status bar's mark, shown only while something waits. */
+.status-bar-item.scholay-waiting { gap: 4px; color: var(--text-accent); cursor: pointer; }
+.status-bar-item.scholay-waiting.is-hidden { display: none; }
+.scholay-waiting-icon { display: inline-flex; }
+.scholay-waiting-icon svg { width: 14px; height: 14px; }
+/* An ask in its first second: its buttons take no answer yet. */
+.scholay-ask.is-settling .scholay-toolbar { opacity: 0.6; }
+
+/* A conversation tab's close button: on the tab in front, and on another while the pointer is over it. */
+.scholay-chat-tab-close { flex: none; display: none; align-items: center; justify-content: center; width: 16px; height: 16px; margin-right: -4px; border-radius: 4px; color: var(--c-fg-3); cursor: pointer; }
+.scholay-chat-tab-close svg { width: 12px; height: 12px; }
+.scholay-chat-tab:hover .scholay-chat-tab-close, .scholay-chat-tab.is-active .scholay-chat-tab-close { display: inline-flex; }
+.scholay-chat-tab-close:hover { background: var(--background-modifier-hover); color: var(--c-fg); }
+
+/* The dots of a turn under way stand 16px below what came before, as the turn's other parts do. */
+.scholay-chat .scholay-typing { align-self: flex-start; height: 20px; padding: 0; margin-top: 16px; }

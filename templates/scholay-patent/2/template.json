@@ -1,0 +1,26 @@
+{
+  "id": "scholay-patent",
+  "version": 2,
+  "name": "Scholay patent",
+  "summary": "A patent application's parts for review: A4, 2.5 cm margins, Times New Roman and Songti 12 pt at 1.5 lines; each part (request aside) starts a new page under its own heading; the description's paragraphs carry their numbers ([0001]), claims keep their numbers as written, and reference numerals follow the name of the part they mark. Every paragraph is indented, the first under a heading too, and there is no title page: each part opens under its own heading. Built from Scholay patent 1. It is a review copy, not the office's forms.",
+  "latex": "template.tex",
+  "defaults": "defaults.yaml",
+  "csl": "notes.csl",
+  "word": "reference.docx",
+  "filter": "languages.lua",
+  "files": [
+    "template.tex",
+    "after-header-includes.latex",
+    "common.latex",
+    "document-metadata.latex",
+    "font-settings.latex",
+    "fonts.latex",
+    "hypersetup.latex",
+    "passoptions.latex",
+    "defaults.yaml",
+    "notes.csl",
+    "languages.lua",
+    "reference.docx"
+  ],
+  "provenance": "template.tex and the .latex partials are Pandoc 3.14's default LaTeX template (BSD-3-Clause / GPL-2.0-or-later), kept as they were so that a Pandoc upgrade does not change a build; defaults.yaml adds indentfirst so that the first paragraph under a heading is indented as the rest. reference.docx is Pandoc's default reference document with styles set by tools/writing/make_reference.py. notes.csl, languages.lua and defaults.yaml are Scholay's. The page break before each part is added in languages.lua for this template."
+}

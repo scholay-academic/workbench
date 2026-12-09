@@ -1,0 +1,26 @@
+{
+  "id": "scholay-paper",
+  "version": 2,
+  "name": "Scholay paper",
+  "summary": "A4, 2.5 cm margins, Times New Roman and Songti 12 pt at 1.5 lines; citations as page-bottom notes with a reference list; Thai and Lao set in their own fonts and marked with their language wherever they occur. Version 2: an HTML anchor (<span id=\"…\"></span>) is a link target in every format, and subscript digits (K₇) are set as subscripts in the PDF, where Times New Roman has no glyph for them; captions that carry their own label (图 3 · …) get no second number in the PDF.",
+  "latex": "template.tex",
+  "defaults": "defaults.yaml",
+  "csl": "notes.csl",
+  "word": "reference.docx",
+  "filter": "languages.lua",
+  "files": [
+    "template.tex",
+    "after-header-includes.latex",
+    "common.latex",
+    "document-metadata.latex",
+    "font-settings.latex",
+    "fonts.latex",
+    "hypersetup.latex",
+    "passoptions.latex",
+    "defaults.yaml",
+    "notes.csl",
+    "languages.lua",
+    "reference.docx"
+  ],
+  "provenance": "template.tex and the .latex partials are Pandoc 3.14's default LaTeX template (BSD-3-Clause / GPL-2.0-or-later), kept as they were so that a Pandoc upgrade does not change a build. reference.docx is Pandoc's default reference document with styles set by tools/writing/make_reference.py. notes.csl, languages.lua and defaults.yaml are Scholay's."
+}

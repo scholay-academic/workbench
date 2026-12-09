@@ -1,0 +1,22 @@
+# Scholay's patent template, version 1: what Pandoc is told for every build of a patent's parts.
+# Fonts are those macOS ships; a span that names a language gets that language's font.
+variables:
+  documentclass: article
+  papersize: a4
+  fontsize: 12pt
+  geometry:
+    - margin=2.5cm
+  linestretch: 1.5
+  indent: true
+  mainfont: Times New Roman
+  CJKmainfont: Songti SC
+  CJKsansfont: Heiti SC
+  CJKmonofont: Kaiti SC
+  babelfonts:
+    thai: Thonburi
+    lao: Lao MN
+    japanese: Hiragino Mincho ProN
+  colorlinks: false
+metadata:
+  reference-section-title: Cited documents
+  link-citations: false

@@ -1,0 +1,40 @@
+# A patent application: separate parts with no reading order (writing model,
+# 4.2). An invention or a utility model has a request, claims, a description,
+# drawings, an abstract and an abstract drawing; a design has a request, its
+# views and a brief description. The request is a form, YAML data. Kept
+# current: the claims beside the description. On demand: the review copy, the
+# filing package (the office's own files: 130001-2 for a design, 100001-4 for
+# an invention or a utility model), and replacement
+# pages against what was filed.
+id: patent
+name: Patent
+summary: A patent application, its parts filed as separate documents.
+manuscripts:
+  - role: main
+    ordered: false
+    parts: [claims, description, drawings, abstract, abstract-drawing, views, brief-description, request]
+    start: [claims, description, abstract]
+  - role: companion
+    ordered: true
+    parts: [section]
+pictures: [drawings, abstract-drawing, views]
+kinds:
+  - id: invention
+    name: Invention
+    start: [request, claims, description, drawings, abstract]
+    purposes: [claims-description, review-copy, filing-package, replacement-pages]
+  - id: utility
+    name: Utility model
+    start: [request, claims, description, drawings, abstract]
+    purposes: [claims-description, review-copy, filing-package, replacement-pages]
+  - id: design
+    name: Design
+    start: [request, views, brief-description]
+    purposes: [review-copy, filing-package, replacement-pages]
+purposes:
+  - { id: claims-description, name: Claims and description, parts: [claims, description, drawings], formats: [html], template: scholay-patent@2 }
+  - { id: review-copy, name: Review copy, formats: [pdf, word], template: scholay-patent@2 }
+  - { id: filing-package, name: Filing package, formats: [filing] }
+  - { id: replacement-pages, name: Replacement pages, formats: [filing], against: filing }
+literatureRoles: [prior-art, cited, consulted, own]
+occasions: [filing, notice, correction, reply, fee, publication, grant]

@@ -1,0 +1,18 @@
+# A paper or a report: one main manuscript read in order.
+id: paper
+name: Paper
+summary: A journal paper or a report, read in order.
+manuscripts:
+  - role: main
+    ordered: true
+    parts: [chapter, abstract, appendix]
+  - role: companion
+    ordered: true
+    parts: [section]
+purposes:
+  - { id: review-copy, name: PDF, formats: [pdf] }
+  - { id: editable-copy, name: Editable copy, formats: [word] }
+  - { id: web-page, name: Web page, formats: [html] }
+  - { id: slides, name: Slides, formats: [ppt] }
+literatureRoles: [cited, to-cite, consulted, own]
+occasions: [submission, review, revision, acceptance, presentation]
