@@ -7,7 +7,8 @@ import {
   agentDirsOf,
   appContainerArgs,
   appContainerChecksOf,
-  appContainerRefusalIn,
+  appContainerRefusalOf,
+  texLiveDirsOf,
   windowsSandboxSha256,
   keptAccountsOf,
   sddlAccessOf,
@@ -82,6 +83,10 @@ test("the folders searched besides PATH are the system's own, as full paths", ()
   assert.ok(toolDirsOf(linux).includes("/usr/bin") && toolDirsOf(linux).includes("/home/ada/.local/bin"));
   assert.ok(!toolDirsOf(linux).some((d) => d.includes("homebrew") || d.includes("/Library/")));
   assert.ok(toolDirsOf(windows).includes("C:\\Program Files\\Pandoc") && toolDirsOf(windows).includes("C:\\Users\\ada\\AppData\\Local\\Pandoc"));
+  // TeX Live from CTAN's installer, each year in a folder of its own, searched newest first and before MiKTeX.
+  assert.ok(toolDirsOf(windows).indexOf("C:\\texlive\\bin\\windows") < toolDirsOf(windows).findIndex((d) => d.includes("MiKTeX")));
+  assert.deepEqual(texLiveDirsOf(windows, ["2024", "texmf-local", "2025"]), ["C:\\texlive\\2025\\bin\\windows", "C:\\texlive\\2024\\bin\\windows"]);
+  assert.deepEqual(texLiveDirsOf(linux, ["2025"]), []);
   for (const d of [...toolDirsOf(windows), ...officeDirsOf(windows), ...agentDirsOf(windows), ...nodeCandidatesOf(windows)]) assert.match(d, /^C:\\/, d);
   for (const place of [mac, linux]) for (const d of [...toolDirsOf(place), ...officeDirsOf(place), ...agentDirsOf(place), ...nodeCandidatesOf(place)]) assert.match(d, /^\//, d);
   assert.deepEqual(officeDirsOf(mac), ["/Applications/LibreOffice.app/Contents/MacOS"]);
@@ -99,6 +104,9 @@ test("an install command is the system's own; each system has its sandbox", () =
   assert.match(installCommandOf("pandoc", "darwin"), /^brew /);
   assert.match(installCommandOf("pandoc", "linux"), /apt install pandoc/);
   assert.match(installCommandOf("pandoc", "win32"), /^winget install /);
+  // TeX on Windows is TeX Live from CTAN, into C:\texlive: MiKTeX cannot run in the sandbox.
+  assert.match(installCommandOf("tex", "win32"), /install-tl-windows\.exe/);
+  assert.doesNotMatch(installCommandOf("tex", "win32"), /MiKTeX/i);
   assert.deepEqual([sandboxOf("darwin"), sandboxOf("linux"), sandboxOf("win32")], ["sandbox-exec", "bubblewrap", "appcontainer"]);
   assert.deepEqual([sandboxProgramOf("sandbox-exec"), sandboxProgramOf("bubblewrap"), sandboxProgramOf("appcontainer")], ["/usr/bin/sandbox-exec", "bwrap", "scholay-sandbox.exe"]);
   assert.deepEqual([sandboxInstallOf("sandbox-exec"), sandboxInstallOf("bubblewrap"), sandboxInstallOf("appcontainer")], [null, "sudo apt install bubblewrap", null]);
@@ -191,8 +199,15 @@ test("the Windows helper: its arguments, the committed file's digest, its refusa
   const helper = fs.readFileSync(fileURLToPath(new URL("../../packaging/windows-sandbox/scholay-sandbox.exe", import.meta.url)));
   assert.equal(createHash("sha256").update(helper).digest("hex"), windowsSandboxSha256);
   assert.equal(helper.subarray(0, 2).toString(), "MZ");
-  assert.equal(appContainerRefusalIn("scholay-sandbox: refused: C:\\p would be open to the sandbox (access 0x1)\r\n"), "C:\\p would be open to the sandbox (access 0x1)");
-  assert.equal(appContainerRefusalIn("latexmk: error\n"), null);
+  // Its refusal is read from its refusal file (which the program cannot write), never from standard error: the kind, its values, its text.
+  assert.deepEqual(appContainerRefusalOf("kind\tallow\r\nfolder\tC:\\\r\nerror\t5\r\ncommand\tscholay-sandbox.exe allow C:\\\r\ntext\tC:\\ must be listable\r\n"), {
+    kind: "allow",
+    text: "C:\\ must be listable",
+    values: { folder: "C:\\", error: "5", command: "scholay-sandbox.exe allow C:\\" },
+  });
+  assert.equal(appContainerRefusalOf("scholay-sandbox: refused: C:\\p would be open to the sandbox (access 0x1)\r\n"), null);
+  assert.equal(appContainerRefusalOf(""), null);
+  assert.deepEqual(appContainerArgs({ write: [], read: [], deny: [], denyTop: [], refusal: "C:\\t\\r.txt" }).slice(0, 3), ["run", "--refusal", "C:\\t\\r.txt"]);
   assert.deepEqual(appContainerChecksOf("connect 127.0.0.1:5000 refused 10013\r\nread C:\\a b\\s.txt refused 5\r\nwrite C:\\st\\m.txt allowed\r\nnoise\r\n"), [
     { what: "connect", target: "127.0.0.1:5000", allowed: false, error: "10013" },
     { what: "read", target: "C:\\a b\\s.txt", allowed: false, error: "5" },

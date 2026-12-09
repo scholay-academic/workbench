@@ -150,7 +150,7 @@ export class Tools {
       ...(backend && sandboxInstallOf(backend) && !sandbox.backend && sandbox.vars?.command ? { command: sandbox.vars.command } : {}),
       ...(sandbox.backend ? {} : { detail: sandbox.reason, ...(sandbox.vars ? { vars: sandbox.vars } : {}) }),
     });
-    out.push({ id: "tex", purpose: tr("PDF builds (latexmk and XeLaTeX)"), found: findProgram("latexmk") && findProgram("xelatex") ? findProgram("latexmk") : null, install: "manual", command: installCommand("tex"), ...(here().system === "darwin" ? { detail: tr("about 5 GB, and asks for the computer's password") } : {}) });
+    out.push({ id: "tex", purpose: tr("PDF builds (latexmk and XeLaTeX)"), found: findProgram("latexmk") && findProgram("xelatex") ? findProgram("latexmk") : null, install: "manual", command: installCommand("tex"), ...(here().system === "darwin" ? { detail: tr("about 5 GB, and asks for the computer's password") } : here().system === "win32" ? { detail: tr("TeX Live from CTAN, kept in the folder its installer proposes under C:\\texlive. MiKTeX, or a TeX inside your own folder, cannot run in Scholay's sandbox") } : {}) });
     return out;
   }
 

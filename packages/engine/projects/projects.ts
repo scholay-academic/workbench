@@ -12,6 +12,7 @@ import { tr } from "../../core/i18n.ts";
 import { projectFolderName } from "../../core/project-folder.ts";
 import { OperationError } from "../errors.ts";
 import { atomicJson, isWithin } from "../kernel/files.ts";
+import bundle from "../../../packaging/bundle.json" with { type: "json" };
 import type { EventBus } from "../kernel/events.ts";
 import type { Store } from "../store/store.ts";
 import { configFile, dumpManuscriptFile, normalizeConfig, projectPath, readConfig, readManuscriptFile, storedConfig, type ProjectConfig } from "./config.ts";
@@ -144,9 +145,9 @@ export class Projects {
     if (!this.pluginDir) return false;
     const target = path.join(root, ".obsidian", "plugins", "scholay-workbench");
     await fs.mkdir(target, { recursive: true });
-    for (const f of ["main.js", "engine.mjs", "shim.mjs", "manifest.json", "styles.css"])
+    for (const f of bundle.pluginFiles)
       await fs.copyFile(path.join(this.pluginDir, f), path.join(target, f)).catch(() => undefined);
-    for (const d of ["templates", "profiles", "writing", "sources", "resources", "requirements"]) await fs.cp(path.join(this.pluginDir, d), path.join(target, d), { recursive: true, force: true }).catch(() => undefined);
+    for (const d of bundle.engineFolders) await fs.cp(path.join(this.pluginDir, d), path.join(target, d), { recursive: true, force: true }).catch(() => undefined);
     await atomicJson(path.join(target, "data.json"), { dataDir: this.dataDir });
     await atomicJson(path.join(root, ".obsidian", "community-plugins.json"), ["scholay-workbench"]);
     return true;

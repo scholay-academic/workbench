@@ -7,7 +7,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { agentDirsOf, dataDirOf, keptAccountsOf, sddlAccessOf, folderSyncOf, fontDirsOf, installCommandOf, officeDirsOf, pathDirsOf, programNamesOf, pythonNamesOf, systemOf, toolDirsOf, venvPythonOf, type ExternalTool, type Place } from "../../core/platform.ts";
+import { agentDirsOf, dataDirOf, keptAccountsOf, sddlAccessOf, folderSyncOf, fontDirsOf, installCommandOf, officeDirsOf, pathDirsOf, programNamesOf, pythonNamesOf, systemOf, texLiveDirsOf, toolDirsOf, venvPythonOf, type ExternalTool, type Place } from "../../core/platform.ts";
 
 export const here = (): Place => ({ system: systemOf(process.platform), home: os.homedir(), env: process.env });
 
@@ -15,12 +15,23 @@ export const defaultDataDir = () => dataDirOf(here());
 
 const unique = (dirs: string[]) => [...new Set(dirs.filter(Boolean))];
 
+/** TeX Live's folders of each year in C:\texlive, on Windows. */
+const texLiveDirs = () => {
+  const place = here();
+  if (place.system !== "win32") return [];
+  try {
+    return texLiveDirsOf(place, fs.readdirSync(path.join(`${place.env.SystemDrive ?? "C:"}\\`, "texlive")));
+  } catch {
+    return [];
+  }
+};
+
 /** Where command-line tools live when the engine was started from an app with a short PATH. */
-export const toolPath = () => unique([...toolDirsOf(here()), ...pathDirsOf(here())]).join(path.delimiter);
+export const toolPath = () => unique([...toolDirsOf(here()), ...texLiveDirs(), ...pathDirsOf(here())]).join(path.delimiter);
 
 /** The `PATH` an agent is started with: its own, then the engine's Node, the tool folders and the usual places for an agent's command. */
 export const agentPath = () =>
-  unique([...pathDirsOf(here()), path.dirname(process.execPath), ...toolDirsOf(here()), ...agentDirsOf(here())]).join(path.delimiter);
+  unique([...pathDirsOf(here()), path.dirname(process.execPath), ...toolDirsOf(here()), ...texLiveDirs(), ...agentDirsOf(here())]).join(path.delimiter);
 
 export const officeDirs = () => officeDirsOf(here());
 

@@ -16,7 +16,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test \"tests/**/*.test.ts\"",
+    "test": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test --test-timeout=300000 --test-force-exit \"tests/**/*.test.ts\"",
     "i18n:check": "node scripts/i18n-check.mjs",
     "build:engine": "node scripts/build.mjs engine",
     "build:plugin": "node scripts/build.mjs plugin",

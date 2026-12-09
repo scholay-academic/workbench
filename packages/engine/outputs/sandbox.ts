@@ -12,14 +12,14 @@
  * says why; nothing is ever run unprotected.
  */
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import { findProgram, here, toolPath } from "../kernel/platform.ts";
 import {
   appContainerArgs,
   appContainerChecksOf,
-  appContainerRefusalIn,
+  appContainerRefusalOf,
   namespaceRefusalIn,
   sandboxInstallOf,
   sandboxOf,
@@ -226,6 +226,54 @@ async function checkedHelper(): Promise<{ program: string } | { reason: string; 
   return { program };
 }
 
+/** A file for the helper's refusal, in the engine's temporary folder, which no program in the sandbox can write. */
+const refusalFile = () => path.join(os.tmpdir(), `scholay-refusal-${randomUUID()}.txt`);
+
+/**
+ * The helper's refusal, read from its refusal file where it ended with 125 (a program's own 125 the helper reports
+ * as 1), and the file removed; null where it ran the program. What the program printed is never taken for it.
+ */
+function refusalIn(file: string, code: number | null) {
+  let text: string | null = null;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    text = null;
+  }
+  fs.rmSync(file, { force: true });
+  return code === 125 && text !== null ? appContainerRefusalOf(text) : null;
+}
+
+/** A refusal of the Windows helper in the person's language: the words for its kind, with the values it gave. */
+function refusalMessage(r: { kind: string; text: string; values: Record<string, string> }, program: string): { message: string; vars: Record<string, string> } {
+  const vars = { ...r.values, program, reason: r.text };
+  const message =
+    r.kind === "allow"
+      ? tr("Scholay's sandbox needs {folder} to be listable for the programs under it, and this account may not allow it (error {error}). An administrator can allow it once, for that folder alone, with: {command}")
+      : r.kind === "grant"
+        ? tr("Scholay's sandbox cannot read {folder}, and this account may not grant it (error {error}). An administrator can grant it once with: {command}")
+        : r.kind === "inside-closed"
+          ? tr("{tool} is installed inside {folder}, which must stay closed to Scholay's sandbox. Install it outside your own folder: TeX Live's default, C:\\texlive, is")
+          : r.kind === "open"
+            ? tr("{path} would be open to programs in Scholay's sandbox (access {access}), and nothing of the project or of your own folder may be; nothing was run")
+            : r.kind === "link"
+              ? tr("{path} is a link inside the project, which Scholay's sandbox does not check through; nothing was run")
+              : r.kind === "unlisted"
+                ? tr("{path} could not be listed to check what is in it (error {error}); nothing was run")
+                : r.kind === "unreadable"
+                  ? tr("The access list of {path} could not be read (error {error}); nothing was run")
+                  : r.kind === "too-long"
+                    ? tr("{path} has a path too long for Scholay's sandbox to check; nothing was run")
+                    : r.kind === "tool-link"
+                      ? tr("{tool} holds a link, {path}, and Scholay's sandbox grants nothing a link leads to; nothing was changed or run")
+                      : r.kind === "tool-overlap"
+                        ? tr("{tool} would be opened to Scholay's sandbox, and it is, holds or lies directly in {folder}, which must stay closed; nothing was changed or run. Install the program in a folder of its own")
+                        : r.kind === "old-windows"
+                          ? tr("Builds need Scholay's sandbox, which needs Windows 10, version 1607, or later")
+                          : tr("Scholay's sandbox refused to run {program}: {reason}");
+  return { message, vars };
+}
+
 /** Run the helper; resolves with its exit code and what it printed. Its standard input stays open until it ends: closing it stops the program. */
 function helper(program: string, args: string[], limitMs: number, cwd?: string) {
   return new Promise<{ code: number | null; out: string; said: string }>((resolve) => {
@@ -271,16 +319,25 @@ async function probeAppContainer(): Promise<SandboxState> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const port = (server.address() as net.AddressInfo).port;
-    const args = appContainerArgs({ write: [real(stage)], read: [real(path.dirname(program))], deny: [real(closed)], denyTop: [os.homedir()] });
-    const r = await helper(program, [...args, program, "check", "--connect", `127.0.0.1:${port}`, "--read", path.join(real(closed), "secret.txt"), "--write", path.join(real(closed), "planted.txt"), "--write", path.join(real(stage), "made.txt")], 60_000, stage);
-    const refusal = appContainerRefusalIn(r.said);
-    if (refusal) return { backend: null, reason: tr("Builds need Scholay's sandbox, and it refused to run here: {error}"), vars: { error: refusal } };
+    // Profiles left by runs whose helper was killed (with the engine, or by its fallback kill) are removed first.
+    await helper(program, ["sweep"], 30_000);
+    const refusal = refusalFile();
+    const args = appContainerArgs({ write: [real(stage)], read: [real(path.dirname(program))], deny: [real(closed)], denyTop: [os.homedir()], refusal });
+    // An address of this machine, one outside it (no answer is the expected result, after at most 5 s), and a write
+    // outside staging, all refused; staging written.
+    const tries = ["--connect", `127.0.0.1:${port}`, "--connect", "1.1.1.1:443", "--read", path.join(real(closed), "secret.txt"), "--write", path.join(real(closed), "planted.txt"), "--write", path.join(real(stage), "made.txt")];
+    const r = await helper(program, [...args, program, "check", ...tries], 60_000, stage);
+    const refused = refusalIn(refusal, r.code);
+    if (refused) {
+      const { message, vars } = refusalMessage(refused, path.basename(program));
+      return { backend: null, reason: message, vars };
+    }
     if (r.code !== 0) return { backend: null, reason: tr("Builds need Scholay's sandbox, and it failed when tried: {error}"), vars: { error: r.said.trim().split("\n").slice(-1)[0] || `exit ${r.code ?? "killed"}` } };
-    const tries = appContainerChecksOf(r.out);
-    const open = tries.filter((t) => t.allowed && !t.target.startsWith(real(stage))).map((t) => `${t.what} ${t.target}`);
+    const tried = appContainerChecksOf(r.out);
+    const open = tried.filter((t) => t.allowed && !t.target.startsWith(real(stage))).map((t) => `${t.what} ${t.target}`);
     if (reached) open.push(`connect 127.0.0.1:${port}`);
-    const wrote = tries.some((t) => t.what === "write" && t.target.startsWith(real(stage)) && t.allowed);
-    if (open.length || tries.length < 4) return { backend: null, reason: tr("Scholay's sandbox did not hold on this machine, so nothing is built: {open}"), vars: { open: open.join("; ") || r.out.trim() } };
+    const wrote = tried.some((t) => t.what === "write" && t.target.startsWith(real(stage)) && t.allowed);
+    if (open.length || tried.length < tries.length / 2) return { backend: null, reason: tr("Scholay's sandbox did not hold on this machine, so nothing is built: {open}"), vars: { open: open.join("; ") || r.out.trim() } };
     if (!wrote) return { backend: null, reason: tr("Scholay's sandbox did not let a program write its staging folder here: {error}"), vars: { error: r.out.trim() } };
     return { backend: "appcontainer", program };
   } finally {
@@ -378,6 +435,36 @@ export function windowsReadRoots(program: string): { read: string[]; readListed:
   return { read: [...new Set([venv, ...(home ? [real(home)] : [])])], readListed: [] };
 }
 
+/**
+ * The links in folders a program wrote, which the engine would follow when it reads them back: symbolic links and
+ * junctions, and files with more than one name (a hard link names a file elsewhere too). Not followed themselves.
+ */
+export async function linksIn(dirs: string[]): Promise<string[]> {
+  const found: string[] = [];
+  const walk = async (dir: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = await fsp.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      const st = await fsp.lstat(p).catch(() => null);
+      if (!st) continue;
+      if (st.isSymbolicLink()) found.push(p);
+      else if (st.isDirectory()) await walk(p);
+      else if (st.isFile() && st.nlink > 1) found.push(p);
+    }
+  };
+  for (const d of dirs) {
+    const st = await fsp.lstat(d).catch(() => null);
+    if (st?.isSymbolicLink()) found.push(d);
+    else if (st?.isDirectory()) await walk(d);
+  }
+  return found;
+}
+
 /** The backend to run a build's programs with; a refusal that says why where there is none. */
 export async function requireSandbox(): Promise<{ backend: SandboxBackend; program: string }> {
   const state = await sandboxState();
@@ -414,6 +501,7 @@ export async function runSandboxed(program: string, programArgs: string[], optio
   const args = programArgs;
   const sandbox = await requireSandbox();
   const windows = sandbox.backend === "appcontainer";
+  const refusal = windows ? refusalFile() : null;
   const tmp = path.join(options.stage, ".tmp");
   await fsp.mkdir(tmp, { recursive: true });
   let command: string[];
@@ -432,6 +520,7 @@ export async function runSandboxed(program: string, programArgs: string[], optio
       ...windowsReadRoots(program),
       deny: options.deny.map(real),
       denyTop: [os.homedir()],
+      refusal: refusal!,
     });
     command = [checked.program, ...helperArgs, real(program), ...programArgs];
   } else {
@@ -475,9 +564,6 @@ export async function runSandboxed(program: string, programArgs: string[], optio
     void filter?.close();
     let stopped = false;
     let timedOut = false;
-    // The last of what the Windows helper said, for the reason it gives where it ran nothing.
-    let said = "";
-    if (windows) child.stderr!.on("data", (d) => (said = (said + d).slice(-8192)));
     const kill = () => {
       if (windows) {
         child.stdin?.end();
@@ -526,14 +612,23 @@ export async function runSandboxed(program: string, programArgs: string[], optio
       const done = () => {
         if (settled) return;
         settled = true;
-        const refusal = windows && code === 125 ? appContainerRefusalIn(said) : null;
-        out.end(() =>
-          printedError
-            ? reject(printedError)
-            : refusal
-              ? reject(new OperationError("unavailable", tr("Scholay's sandbox refused to run {program}: {reason}"), { program: path.basename(program), reason: refusal }))
-              : resolve({ code: code ?? 1, stopped, timedOut }),
-        );
+        const refused = refusal ? refusalIn(refusal, code) : null;
+        out.end(async () => {
+          if (printedError) return reject(printedError);
+          if (refused) {
+            const { message, vars } = refusalMessage(refused, path.basename(program));
+            return reject(new OperationError("unavailable", message, vars));
+          }
+          // What the program left in staging is read back by the engine, outside the sandbox: every link it made there
+          // (to the project, say) is removed, whatever it points to, so that the engine never follows one. An output
+          // that was a link is then missing. (Font caches are linked to one another, so a link is not refused as such.)
+          const links = await linksIn([options.stage, ...(options.write ?? [])]);
+          if (links.length) {
+            for (const l of links) await fsp.rm(l, { force: true }).catch(() => undefined);
+            await fsp.appendFile(options.log, `\n${links.map((l) => `a link made in the sandbox, removed: ${l}`).join("\n")}\n`).catch(() => undefined);
+          }
+          resolve({ code: code ?? 1, stopped, timedOut });
+        });
       };
       if (printed && !printed.writableFinished && !printedError) {
         printed.once("finish", done);

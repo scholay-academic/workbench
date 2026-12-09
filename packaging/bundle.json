@@ -1,0 +1,5 @@
+{
+  "comment": "What the plugin holds beside its code, as one list: scripts/build.mjs makes these in dist/plugin, scripts/install-plugin.mjs and Projects.installPlugin copy them into a vault, scripts/release.mjs ships the engine's folders.",
+  "pluginFiles": ["main.js", "engine.mjs", "shim.mjs", "manifest.json", "styles.css"],
+  "engineFolders": ["templates", "profiles", "writing", "sources", "resources", "requirements", "windows-sandbox"]
+}

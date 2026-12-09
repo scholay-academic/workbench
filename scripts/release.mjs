@@ -50,7 +50,7 @@ fs.mkdirSync(out, { recursive: true });
 const engineDir = path.join(out, "engine");
 fs.mkdirSync(engineDir);
 for (const f of ["engine.mjs", "shim.mjs"]) fs.copyFileSync(path.join(dist, f), path.join(engineDir, f));
-for (const d of ["templates", "profiles", "writing", "sources", "resources", "requirements", "windows-sandbox"])
+for (const d of JSON.parse(fs.readFileSync("packaging/bundle.json", "utf8")).engineFolders)
   fs.cpSync(path.join(dist, d), path.join(engineDir, d), { recursive: true, filter: (s) => !s.endsWith(".DS_Store") && !s.includes("__pycache__") });
 fs.cpSync("packaging/engine/bin", path.join(engineDir, "bin"), { recursive: true });
 fs.copyFileSync("packaging/engine/README.md", path.join(engineDir, "README.md"));

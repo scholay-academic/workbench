@@ -109,7 +109,9 @@ jobs:
           sudo /Library/TeX/texbin/tlmgr update --self
           sudo /Library/TeX/texbin/tlmgr install latexmk
       - run: npm ci
-      - run: node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test tests/outputs/sandbox.test.ts
+      # The sandbox's guarantees and the probes of attacks on it (tests/outputs/probes.test.ts: on Windows, the
+      # helper's own checks; on every system, a forged refusal, a link left in staging, a name looked up).
+      - run: node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test --test-timeout=300000 --test-force-exit --test-reporter=spec tests/outputs/sandbox.test.ts tests/outputs/probes.test.ts
         env:
           SCHOLAY_REQUIRE_BUILDS: "1"
   windows-helper:

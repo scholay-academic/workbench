@@ -1683,9 +1683,20 @@
   "This Obsidian cannot open files": "此 Obsidian 无法打开文件",
   "Builds need Scholay's sandbox helper, and it is not beside the engine: {path}": "构建需要 Scholay 的沙盒辅助程序，但它不在引擎旁边：{path}",
   "Scholay's sandbox helper is not the one this engine was built with (SHA-256 {found}); nothing is built with it": "Scholay 的沙盒辅助程序不是与本引擎一同构建的那一个（SHA-256 {found}），不会用它构建任何东西",
-  "Builds need Scholay's sandbox, and it refused to run here: {error}": "构建需要 Scholay 的沙盒，但它在这里拒绝运行：{error}",
   "Builds need Scholay's sandbox, and it failed when tried: {error}": "构建需要 Scholay 的沙盒，但试运行时失败：{error}",
   "Scholay's sandbox did not hold on this machine, so nothing is built: {open}": "Scholay 的沙盒在这台机器上没有守住，因此不会构建任何东西：{open}",
   "Scholay's sandbox did not let a program write its staging folder here: {error}": "Scholay 的沙盒在这里没能让程序写入它的暂存文件夹：{error}",
-  "Scholay's sandbox refused to run {program}: {reason}": "Scholay 的沙盒拒绝运行 {program}：{reason}"
+  "Scholay's sandbox refused to run {program}: {reason}": "Scholay 的沙盒拒绝运行 {program}：{reason}",
+  "Scholay's sandbox needs {folder} to be listable for the programs under it, and this account may not allow it (error {error}). An administrator can allow it once, for that folder alone, with: {command}": "Scholay 的沙盒需要能列出 {folder}，其下的程序才能找到自己的文件，但这个账户无权允许（错误 {error}）。管理员可以运行一次以下命令，只为这一个文件夹允许：{command}",
+  "Scholay's sandbox cannot read {folder}, and this account may not grant it (error {error}). An administrator can grant it once with: {command}": "Scholay 的沙盒无法读取 {folder}，而这个账户无权授予（错误 {error}）。管理员可以运行一次以下命令授予：{command}",
+  "{tool} is installed inside {folder}, which must stay closed to Scholay's sandbox. Install it outside your own folder: TeX Live's default, C:\\texlive, is": "{tool} 安装在 {folder} 之内，而该文件夹必须对 Scholay 的沙盒保持关闭。请把它安装在你自己的文件夹之外：TeX Live 的默认位置 C:\\texlive 就可以",
+  "{path} would be open to programs in Scholay's sandbox (access {access}), and nothing of the project or of your own folder may be; nothing was run": "{path} 会向 Scholay 沙盒中的程序开放（访问权限 {access}），而项目和你自己的文件夹中的任何内容都不得开放；因此没有运行任何程序",
+  "{path} is a link inside the project, which Scholay's sandbox does not check through; nothing was run": "{path} 是项目内的一个链接，Scholay 的沙盒不会沿链接检查；因此没有运行任何程序",
+  "{path} could not be listed to check what is in it (error {error}); nothing was run": "无法列出 {path} 来检查其中的内容（错误 {error}）；因此没有运行任何程序",
+  "The access list of {path} could not be read (error {error}); nothing was run": "无法读取 {path} 的访问控制列表（错误 {error}）；因此没有运行任何程序",
+  "{path} has a path too long for Scholay's sandbox to check; nothing was run": "{path} 的路径太长，Scholay 的沙盒无法检查；因此没有运行任何程序",
+  "{tool} holds a link, {path}, and Scholay's sandbox grants nothing a link leads to; nothing was changed or run": "{tool} 中有一个链接 {path}，Scholay 的沙盒不会授予链接所指向的任何内容；因此没有更改或运行任何东西",
+  "{tool} would be opened to Scholay's sandbox, and it is, holds or lies directly in {folder}, which must stay closed; nothing was changed or run. Install the program in a folder of its own": "{tool} 将向 Scholay 的沙盒开放，但它就是、包含或直接位于必须保持关闭的 {folder}；因此没有更改或运行任何东西。请把该程序安装在它自己的文件夹中",
+  "Builds need Scholay's sandbox, which needs Windows 10, version 1607, or later": "构建需要 Scholay 的沙盒，而它需要 Windows 10 1607 版或更高版本",
+  "TeX Live from CTAN, kept in the folder its installer proposes under C:\\texlive. MiKTeX, or a TeX inside your own folder, cannot run in Scholay's sandbox": "从 CTAN 安装 TeX Live，保留安装程序在 C:\\texlive 下建议的文件夹。MiKTeX 或安装在你自己文件夹内的 TeX 无法在 Scholay 的沙盒中运行"
 }

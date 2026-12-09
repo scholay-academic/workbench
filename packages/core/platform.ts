@@ -40,10 +40,25 @@ export function toolDirsOf(place: Place): string[] {
     join(system, programs, "Pandoc"),
     join(system, local, "Pandoc"),
     join(system, programs, "Tesseract-OCR"),
+    join(system, folder(system, env.SystemDrive ? `${env.SystemDrive}\\` : undefined) ?? "C:\\", "texlive", "bin", "windows"),
     join(system, programs, "MiKTeX", "miktex", "bin", "x64"),
     join(system, local, "Programs", "MiKTeX", "miktex", "bin", "x64"),
     join(system, programs, "nodejs"),
   ];
+}
+
+/**
+ * TeX Live's program folders on Windows, from the names of the folders in `C:\texlive` (CTAN's installer puts each
+ * year's TeX Live in a folder of its own): newest first.
+ */
+export function texLiveDirsOf(place: Place, names: string[]): string[] {
+  if (place.system !== "win32") return [];
+  const root = join(place.system, folder(place.system, place.env.SystemDrive ? `${place.env.SystemDrive}\\` : undefined) ?? "C:\\", "texlive");
+  return names
+    .filter((n) => /^\d{4}$/.test(n))
+    .sort()
+    .reverse()
+    .map((n) => join(place.system, root, n, "bin", "windows"));
 }
 
 /** Where LibreOffice keeps `soffice` when it is installed as an application and not on `PATH`. */
@@ -117,7 +132,9 @@ const installs: Record<System, Record<ExternalTool, string>> = {
     tesseract: "winget install UB-Mannheim.TesseractOCR",
     libreoffice: "winget install TheDocumentFoundation.LibreOffice",
     imagemagick: "winget install ImageMagick.ImageMagick",
-    tex: "winget install MiKTeX.MiKTeX",
+    // TeX Live from CTAN's own installer, which installs into C:\texlive\<year>: MiKTeX keeps its formats and
+    // packages in the person's AppData and fetches packages over the network, neither of which the sandbox allows.
+    tex: "Invoke-WebRequest https://mirror.ctan.org/systems/texlive/tlnet/install-tl-windows.exe -OutFile install-tl-windows.exe; .\\install-tl-windows.exe",
     python: "winget install Python.Python.3.12",
   },
 };
@@ -153,7 +170,7 @@ export const sandboxInstallOf = (backend: SandboxBackend) => (backend === "bubbl
  * file against it before each use and builds nothing with a helper that differs; CI builds the helper again
  * from its source and compares.
  */
-export const windowsSandboxSha256 = "c53c8792c376e1a847192bbb9ef5fa3a0c15ec124671aba2238fd9a035f3a35d";
+export const windowsSandboxSha256 = "033595676acda2400dea914bd14f11659a20253f817e35d80b1ea74d45274563";
 
 /**
  * The Windows helper's arguments for one program: the folders the program may write (granted to this run's
@@ -162,10 +179,11 @@ export const windowsSandboxSha256 = "c53c8792c376e1a847192bbb9ef5fa3a0c15ec12467
  * project) or the folder alone (the person's own folder), and the job's limits. The engine closes the
  * helper's standard input to stop the program.
  */
-export function appContainerArgs(o: { write: string[]; read: string[]; readListed?: string[]; deny: string[]; denyTop: string[]; memoryMb?: number; processes?: number }) {
+export function appContainerArgs(o: { write: string[]; read: string[]; readListed?: string[]; deny: string[]; denyTop: string[]; refusal?: string; memoryMb?: number; processes?: number }) {
   const each = (flag: string, list: string[]) => [...new Set(list)].flatMap((p) => [flag, p]);
   return [
     "run",
+    ...(o.refusal ? ["--refusal", o.refusal] : []),
     ...each("--write", o.write),
     ...each("--read", o.read),
     ...each("--read-listed", o.readListed ?? []),
@@ -180,14 +198,27 @@ export function appContainerArgs(o: { write: string[]; read: string[]; readListe
   ];
 }
 
-/** The reason the Windows helper gave for running nothing, from what it wrote to standard error; null where it ran the program. */
-export const appContainerRefusalIn = (said: string) => /^scholay-sandbox: refused: (.*)$/m.exec(said)?.[1]?.trim() ?? null;
+/**
+ * The reason the Windows helper gave for running nothing, from its refusal file: one "key<TAB>value" per line, the
+ * kind first and the English text last. Only that file, which the program cannot write, and the exit code 125 are
+ * trusted: standard error is the program's too, and a program could print the helper's line there.
+ */
+export function appContainerRefusalOf(file: string): { kind: string; text: string; values: Record<string, string> } | null {
+  const values: Record<string, string> = {};
+  for (const line of file.split(/\r?\n/)) {
+    const tab = line.indexOf("\t");
+    if (tab > 0) values[line.slice(0, tab)] = line.slice(tab + 1);
+  }
+  if (!values.kind || values.text === undefined) return null;
+  const { kind, text, ...rest } = values;
+  return { kind, text, values: rest };
+}
 
 /** What the helper's self-test printed, one try per line: "<what> <target> allowed" or "<what> <target> refused <error>". */
 export function appContainerChecksOf(printed: string) {
   const out: Array<{ what: string; target: string; allowed: boolean; error?: string }> = [];
   for (const line of printed.split(/\r?\n/)) {
-    const m = /^(connect|read|list|write|stat|long) (.+?) (allowed|refused(?: (\S+))?)$/.exec(line.trim());
+    const m = /^(connect|resolve|read|list|write|stat|long) (.+?) (allowed|refused(?: (\S+))?)$/.exec(line.trim());
     if (m) out.push({ what: m[1], target: m[2], allowed: m[3] === "allowed", ...(m[4] ? { error: m[4] } : {}) });
   }
   return out;

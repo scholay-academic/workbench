@@ -2,18 +2,23 @@
  * scholay-sandbox.exe: Scholay Workbench's build sandbox on Windows (MIT licence, as the rest of the
  * repository; docs/design/sandbox-backends.md says why it is built this way).
  *
- *   scholay-sandbox run [--read DIR]... [--read-listed DIR]... [--write DIR]... [--deny DIR]... [--deny-top DIR]...
- *                       [--memory MB] [--processes N] [--stop-on-input] -- PROGRAM [ARG]...
- *   scholay-sandbox check [--connect HOST:PORT]... [--read FILE]... [--list DIR]... [--write FILE]...
- *                         [--stat PATH]... [--long PATH]...
+ *   scholay-sandbox run [--refusal FILE] [--read DIR]... [--read-listed DIR]... [--write DIR]... [--deny DIR]...
+ *                       [--deny-top DIR]... [--memory MB] [--processes N] [--stop-on-input] -- PROGRAM [ARG]...
+ *   scholay-sandbox check [--connect HOST:PORT]... [--resolve NAME]... [--read FILE]... [--list DIR]...
+ *                         [--write FILE]... [--stat PATH]... [--long PATH]...
  *   scholay-sandbox grant FOLDER...      (a tool's folder, as a build grants it; for an administrator)
  *   scholay-sandbox allow FOLDER...      (a folder above TeX, that folder alone; for an administrator)
+ *   scholay-sandbox sweep                (the profiles of runs whose helper was killed, removed)
  *   scholay-sandbox version
  *
  * `run` starts PROGRAM in an AppContainer of its own, made for this run and given no capability but
  * one of Scholay's own (which grants no network and no device): it has no network, not even this
  * machine's own servers, and it reads and writes only what the AppContainer's SID, that capability or
- * ALL APPLICATION PACKAGES are granted. Before it starts:
+ * ALL APPLICATION PACKAGES are granted. Every path is taken in its long form (\\?\, links and short names
+ * resolved) before it is compared, checked or changed. Before anything changes, a tool's folder that is,
+ * holds or lies inside the project, or that is or holds the person's own folder or lies directly in it,
+ * is refused, as is one that holds a link (a junction or symbolic link), whose target a grant would reach.
+ * Then:
  *
  *   --write DIR      (the staging folder) is granted to this run's AppContainer SID, read and write, and
  *                    given a low integrity label, which an AppContainer needs to write; both are taken
@@ -27,9 +32,13 @@
  *                    programs look up their own long path (TeX does, and stops where it cannot): where it
  *                    is not, an entry is added to that folder's own list, and where this account may not
  *                    add it (a drive's root), nothing runs and the reason gives the `allow` command an
- *                    administrator runs once.
+ *                    administrator runs once. Every folder above is checked to be one that may be listed
+ *                    before any is changed.
  *   --deny DIR       (the project) is checked, every folder and file in it, as this run's AppContainer
- *                    would be checked: if any of it could be read or written, nothing is run.
+ *                    would be checked: if any of it grants the sandbox anything but its attributes, its
+ *                    access list and (a folder) passing through, nothing is run. A folder that cannot be
+ *                    listed, a name too long to check, or a link inside it refuses the run too. Reparse
+ *                    points that are not links (OneDrive's cloud files) are entered like any folder.
  *   --deny-top DIR   (the person's own folder) is checked by itself the same way.
  *
  * The program runs in a job object: every process it starts is in the job and cannot leave it; the
@@ -38,8 +47,10 @@
  * for any reason (the job is closed with it), or, with --stop-on-input, when the helper's standard
  * input is closed (how the engine stops a build).
  *
- * The program's exit code is the helper's. When the helper itself cannot hold the sandbox it runs
- * nothing, writes one line "scholay-sandbox: refused: <why>" to standard error and exits with 125.
+ * The program's exit code is the helper's, except 125, which the program could otherwise use to pass for
+ * the helper: it is reported as 1. When the helper itself cannot hold the sandbox it runs nothing, writes
+ * "scholay-sandbox: refused: <why>" to standard error and, with --refusal, the reason's kind, its values
+ * and its text to FILE (a file the program cannot write), and exits with 125.
  *
  * `check` is run inside the sandbox by the engine's self-test: it tries each thing and prints one line
  * per try, "<what> <target> allowed" or "<what> <target> refused <error>".
@@ -63,10 +74,11 @@
 #include <wchar.h>
 #include <objbase.h>
 
-#define VERSION "1"
+#define VERSION "2"
 #define REFUSED 125
 #define MAX_PATHS 64
 #define LONG_PATH 32768
+#define ABOVE 1024
 
 /* The documented layout of SECURITY_CAPABILITIES and the two process attributes used, named here so the
    helper builds with any Windows headers. */
@@ -78,6 +90,8 @@ typedef struct {
 } Capabilities;
 #define ATTRIBUTE_HANDLE_LIST 0x00020002
 #define ATTRIBUTE_SECURITY_CAPABILITIES 0x00020009
+/* A reparse tag whose point stands for another name (a junction, a symbolic link): IsReparseTagNameSurrogate. */
+#define NAME_SURROGATE(tag) (((tag) & 0x20000000) != 0)
 
 typedef struct {
   ULONG Length;
@@ -132,8 +146,33 @@ static void say(HANDLE h, const wchar_t *fmt, ...) {
 
 static void undo(void);
 
-/** Run nothing: say why on one line and end. */
-static void refuse(const wchar_t *fmt, ...) {
+/* The values of a refusal, besides its text, for the engine to word it in the person's language. */
+#define MAX_FACTS 8
+static const wchar_t *factKeys[MAX_FACTS];
+static wchar_t *factValues[MAX_FACTS];
+static int factCount = 0;
+static const wchar_t *refusalFile = NULL;
+
+static void fact(const wchar_t *key, const wchar_t *fmt, ...) {
+  if (factCount >= MAX_FACTS) return;
+  wchar_t *value = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
+  if (!value) return;
+  va_list ap;
+  va_start(ap, fmt);
+  _vsnwprintf(value, LONG_PATH - 1, fmt, ap);
+  va_end(ap);
+  value[LONG_PATH - 1] = 0;
+  factKeys[factCount] = key;
+  factValues[factCount++] = value;
+}
+
+/**
+ * Run nothing: say why and end with 125. The kind ("allow", "grant", "open", "link", "unlisted", "inside-closed",
+ * "tool-link", "tool-overlap", or "other") and the values given with fact() go, with the text, to the refusal
+ * file, one "key<TAB>value" per line: that file, not standard error, which the program shares, is what the
+ * engine trusts.
+ */
+static void refuse(const wchar_t *kind, const wchar_t *fmt, ...) {
   wchar_t why[3800];
   va_list ap;
   va_start(ap, fmt);
@@ -141,17 +180,138 @@ static void refuse(const wchar_t *fmt, ...) {
   va_end(ap);
   why[3799] = 0;
   undo();
+  if (refusalFile) {
+    HANDLE f = CreateFileW(refusalFile, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f != INVALID_HANDLE_VALUE) {
+      say(f, L"kind\t%ls\n", kind);
+      for (int i = 0; i < factCount; i++) {
+        writeUtf8(f, factKeys[i]);
+        writeUtf8(f, L"\t");
+        writeUtf8(f, factValues[i]);
+        writeUtf8(f, L"\n");
+      }
+      say(f, L"text\t%ls\n", why);
+      CloseHandle(f);
+    }
+  }
   say(GetStdHandle(STD_ERROR_HANDLE), L"scholay-sandbox: refused: %ls\n", why);
   ExitProcess(REFUSED);
 }
 
+/* ---- Paths: compared, checked and changed only in their long form ---- */
+
+static int startsWith(const wchar_t *s, const wchar_t *prefix) { return !wcsncmp(s, prefix, wcslen(prefix)); }
+
+/** Whether the first n characters of two paths are the same name, as NTFS compares names (case ignored). */
+static int sameName(const wchar_t *a, const wchar_t *b, size_t n) {
+  if (wcslen(a) < n || wcslen(b) < n) return 0;
+  return n == 0 || CompareStringOrdinal(a, (int)n, b, (int)n, TRUE) == CSTR_EQUAL;
+}
+
+/** A path's length without a trailing separator ("\\?\C:\" counts as "\\?\C:"). */
+static size_t trimmed(const wchar_t *p) {
+  size_t l = wcslen(p);
+  while (l > 0 && p[l - 1] == L'\\') l--;
+  return l;
+}
+
+/** Whether path a is folder b or lies inside it (both in long form). */
+static int within(const wchar_t *a, const wchar_t *b) {
+  size_t l = trimmed(b);
+  return sameName(a, b, l) && (a[l] == 0 || a[l] == L'\\');
+}
+
+/** Whether path a lies directly in folder b. */
+static int directlyIn(const wchar_t *a, const wchar_t *b) {
+  size_t l = trimmed(b);
+  if (!sameName(a, b, l) || a[l] != L'\\' || !a[l + 1]) return 0;
+  const wchar_t *rest = a + l + 1;
+  const wchar_t *sep = wcschr(rest, L'\\');
+  return !sep || !sep[1];
+}
+
+/** A path as a person reads it: without the \\?\ prefix (\\?\UNC\server\share as \\server\share). */
+static const wchar_t *shown(const wchar_t *p) {
+  static wchar_t buf[4][LONG_PATH];
+  static int next = 0;
+  if (startsWith(p, L"\\\\?\\UNC\\")) {
+    wchar_t *b = buf[next++ & 3];
+    b[0] = b[1] = L'\\';
+    wcsncpy(b + 2, p + 8, LONG_PATH - 3);
+    b[LONG_PATH - 1] = 0;
+    return b;
+  }
+  if (startsWith(p, L"\\\\?\\")) return p + 4;
+  return p;
+}
+
+/**
+ * A path in its long form, in memory of its own: the final path of what it names where it can be opened (links
+ * followed, short 8.3 names made long, as NTFS names it), else its full path; either way with the \\?\ prefix, so
+ * that no API stops at MAX_PATH.
+ */
+static wchar_t *longForm(const wchar_t *in) {
+  wchar_t *full = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
+  wchar_t *out = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
+  wchar_t *plain = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
+  if (!full || !out || !plain) refuse(L"other", L"out of memory");
+  if (startsWith(in, L"\\\\?\\")) {
+    wcsncpy(full, in, LONG_PATH - 1);
+    full[LONG_PATH - 1] = 0;
+  } else {
+    DWORD n = GetFullPathNameW(in, LONG_PATH, plain, NULL);
+    if (!n || n >= LONG_PATH - 8) refuse(L"other", L"%ls is not a path the sandbox can take (error %lu)", in, GetLastError());
+    if (startsWith(plain, L"\\\\"))
+      _snwprintf(full, LONG_PATH - 1, L"\\\\?\\UNC\\%ls", plain + 2);
+    else
+      _snwprintf(full, LONG_PATH - 1, L"\\\\?\\%ls", plain);
+    full[LONG_PATH - 1] = 0;
+  }
+  free(plain);
+  size_t l = wcslen(full);
+  while (l > 7 && full[l - 1] == L'\\') full[--l] = 0;
+  HANDLE h = CreateFileW(full, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+  if (h != INVALID_HANDLE_VALUE) {
+    DWORD n = GetFinalPathNameByHandleW(h, out, LONG_PATH, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    CloseHandle(h);
+    if (n && n < LONG_PATH) {
+      free(full);
+      return out;
+    }
+  }
+  free(out);
+  return full;
+}
+
+/** A path for a command a person types: quoted where it has a space (a quoted path never ends in a separator, which would escape the quote). */
+static const wchar_t *forCommand(const wchar_t *p) {
+  static wchar_t buf[2][LONG_PATH];
+  static int next = 0;
+  wchar_t *b = buf[next++ & 1];
+  if (wcschr(p, L' ')) {
+    size_t l = trimmed(p);
+    _snwprintf(b, LONG_PATH - 1, L"\"%.*ls\"", (int)l, p);
+  } else
+    _snwprintf(b, LONG_PATH - 1, L"%ls", p);
+  b[LONG_PATH - 1] = 0;
+  return b;
+}
+
 /* ---- Access lists ---- */
+
+/** A file or folder opened for its own security information: a link or other reparse point is opened itself, not followed. */
+static HANDLE openItself(const wchar_t *path, DWORD access) {
+  return CreateFileW(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+}
 
 /** Add (GRANT_ACCESS) or take off (REVOKE_ACCESS) the explicit entries of a SID on a folder, inherited by all in it. */
 static DWORD setEntry(const wchar_t *path, PSID sid, DWORD mask, ACCESS_MODE mode) {
   PACL dacl = NULL, next = NULL;
   PSECURITY_DESCRIPTOR sd = NULL;
-  DWORD r = GetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &dacl, NULL, &sd);
+  HANDLE h = openItself(path, READ_CONTROL);
+  if (h == INVALID_HANDLE_VALUE) return GetLastError();
+  DWORD r = GetSecurityInfo(h, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &dacl, NULL, &sd);
+  CloseHandle(h);
   if (r != ERROR_SUCCESS) return r;
   EXPLICIT_ACCESS_W ea;
   ZeroMemory(&ea, sizeof ea);
@@ -188,21 +348,33 @@ static DWORD setLabel(const wchar_t *path, const wchar_t *sddl) {
 }
 
 /**
- * What a token would be granted on a file or folder, as the system checks it: MAXIMUM_ALLOWED against
- * the object's owner, group, access list and integrity label. For an AppContainer token the system
- * grants only what both the person's account and the container (its SID, its capabilities or ALL
- * APPLICATION PACKAGES) are granted. Returns 0 where nothing is granted; *missing is set where the path
- * is not there.
+ * What a token would be granted on a file or folder itself (a reparse point is not followed), as the system
+ * checks it: MAXIMUM_ALLOWED against the object's owner, group, access list and integrity label. For an
+ * AppContainer token the system grants only what both the person's account and the container (its SID, its
+ * capabilities or ALL APPLICATION PACKAGES) are granted. Returns 0 where nothing is granted; *missing is set
+ * where the path is not there.
  */
 static DWORD grantedTo(HANDLE token, const wchar_t *path, int *missing) {
   *missing = 0;
   PSECURITY_DESCRIPTOR sd = NULL;
-  DWORD r = GetNamedSecurityInfoW(path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION, NULL, NULL, NULL, NULL, &sd);
-  if (r == ERROR_FILE_NOT_FOUND || r == ERROR_PATH_NOT_FOUND) {
-    *missing = 1;
-    return 0;
+  HANDLE h = openItself(path, READ_CONTROL);
+  if (h == INVALID_HANDLE_VALUE) {
+    DWORD e = GetLastError();
+    if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) {
+      *missing = 1;
+      return 0;
+    }
+    fact(L"path", L"%ls", shown(path));
+    fact(L"error", L"%lu", e);
+    refuse(L"unreadable", L"the access list of %ls could not be read (error %lu)", shown(path), e);
   }
-  if (r != ERROR_SUCCESS) refuse(L"the access list of %ls could not be read (error %lu)", path, r);
+  DWORD r = GetSecurityInfo(h, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION, NULL, NULL, NULL, NULL, &sd);
+  CloseHandle(h);
+  if (r != ERROR_SUCCESS) {
+    fact(L"path", L"%ls", shown(path));
+    fact(L"error", L"%lu", r);
+    refuse(L"unreadable", L"the access list of %ls could not be read (error %lu)", shown(path), r);
+  }
   GENERIC_MAPPING mapping = {FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
   BYTE privileges[1024];
   DWORD privilegesSize = sizeof privileges;
@@ -211,7 +383,7 @@ static DWORD grantedTo(HANDLE token, const wchar_t *path, int *missing) {
   if (!AccessCheck(sd, token, MAXIMUM_ALLOWED, &mapping, (PPRIVILEGE_SET)privileges, &privilegesSize, &access, &status)) {
     DWORD e = GetLastError();
     LocalFree(sd);
-    refuse(L"the access of the sandbox to %ls could not be checked (error %lu)", path, e);
+    refuse(L"other", L"the access of the sandbox to %ls could not be checked (error %lu)", shown(path), e);
   }
   LocalFree(sd);
   return status ? access : 0;
@@ -219,35 +391,91 @@ static DWORD grantedTo(HANDLE token, const wchar_t *path, int *missing) {
 
 static const DWORD readBits = FILE_READ_DATA | FILE_EXECUTE;
 
+/**
+ * What a closed file may grant the sandbox: its attributes, its access list and waiting on it. Anything else is
+ * refused: reading or writing its data, its extended attributes, deleting it (DELETE), changing its access list
+ * or owner (WRITE_DAC, WRITE_OWNER, with which a program grants itself the rest), or running it (FILE_EXECUTE: a
+ * file mapped as an image or an execute-only section is read). A folder may also be passed through, but not
+ * listed, added to or emptied (FILE_LIST_DIRECTORY, FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_DELETE_CHILD).
+ */
+static const DWORD fileHarmless = READ_CONTROL | SYNCHRONIZE | FILE_READ_ATTRIBUTES;
+static const DWORD folderHarmless = READ_CONTROL | SYNCHRONIZE | FILE_READ_ATTRIBUTES | FILE_TRAVERSE;
+
 static unsigned long long denyChecked = 0;
 
-/** Every folder and file under a denied folder, checked: refuse if the sandbox could read or write any of it. */
-static void checkDenied(HANDLE token, wchar_t *path, size_t len, int recurse) {
+/** One closed file or folder, checked: refused if the sandbox would be granted more than the harmless rights. */
+static void checkOne(HANDLE token, const wchar_t *path, int folder) {
   int missing = 0;
   DWORD access = grantedTo(token, path, &missing);
   if (missing) return;
   denyChecked++;
-  if (access & (FILE_READ_DATA | FILE_WRITE_DATA | FILE_APPEND_DATA))
-    refuse(L"%ls would be open to the sandbox (access 0x%lx); it must be neither readable nor writable", path, access);
-  if (!recurse) return;
-  DWORD attributes = GetFileAttributesW(path);
-  if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return;
-  if (len + 3 >= LONG_PATH) return;
+  DWORD extra = access & ~(folder ? folderHarmless : fileHarmless);
+  if (extra) {
+    fact(L"path", L"%ls", shown(path));
+    fact(L"access", L"0x%lx", access);
+    refuse(L"open", L"%ls would be open to the sandbox (access 0x%lx); nothing of it may be readable, writable, removable or changeable there", shown(path), access);
+  }
+}
+
+/** A folder's entries, one at a time; a failure to list it, or a name too long to check, refuses the run (nothing under a closed folder goes unchecked). */
+typedef void (*EntryFn)(HANDLE token, wchar_t *path, size_t len, const WIN32_FIND_DATAW *found, void *context);
+
+static void eachEntry(HANDLE token, wchar_t *path, size_t len, EntryFn fn, void *context) {
+  if (len + 3 >= LONG_PATH) {
+    fact(L"path", L"%ls", shown(path));
+    refuse(L"too-long", L"%ls has a path too long to check", shown(path));
+  }
+  WIN32_FIND_DATAW *found = (WIN32_FIND_DATAW *)malloc(sizeof(WIN32_FIND_DATAW));
+  if (!found) refuse(L"other", L"out of memory");
   wcscpy(path + len, L"\\*");
-  WIN32_FIND_DATAW found;
-  HANDLE h = FindFirstFileExW(path, FindExInfoBasic, &found, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
+  HANDLE h = FindFirstFileExW(path, FindExInfoBasic, found, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
   path[len] = 0;
-  if (h == INVALID_HANDLE_VALUE) return;
+  if (h == INVALID_HANDLE_VALUE) {
+    DWORD e = GetLastError();
+    fact(L"path", L"%ls", shown(path));
+    fact(L"error", L"%lu", e);
+    refuse(L"unlisted", L"%ls could not be listed to check what is in it (error %lu)", shown(path), e);
+  }
   do {
-    if (!wcscmp(found.cFileName, L".") || !wcscmp(found.cFileName, L"..")) continue;
-    size_t n = wcslen(found.cFileName);
-    if (len + 1 + n + 3 >= LONG_PATH) continue;
+    if (!wcscmp(found->cFileName, L".") || !wcscmp(found->cFileName, L"..")) continue;
+    size_t n = wcslen(found->cFileName);
+    if (len + 1 + n + 3 >= LONG_PATH) {
+      fact(L"path", L"%ls\\%ls", shown(path), found->cFileName);
+      refuse(L"too-long", L"%ls\\%ls has a path too long to check", shown(path), found->cFileName);
+    }
     path[len] = L'\\';
-    wcscpy(path + len + 1, found.cFileName);
-    checkDenied(token, path, len + 1 + n, 1);
+    wcscpy(path + len + 1, found->cFileName);
+    fn(token, path, len + 1 + n, found, context);
     path[len] = 0;
-  } while (FindNextFileW(h, &found));
+  } while (FindNextFileW(h, found));
+  DWORD e = GetLastError();
   FindClose(h);
+  free(found);
+  if (e != ERROR_NO_MORE_FILES) {
+    fact(L"path", L"%ls", shown(path));
+    fact(L"error", L"%lu", e);
+    refuse(L"unlisted", L"%ls could not be listed to the end to check what is in it (error %lu)", shown(path), e);
+  }
+}
+
+static void checkTree(HANDLE token, wchar_t *path, size_t len, DWORD attributes);
+
+static void checkEntry(HANDLE token, wchar_t *path, size_t len, const WIN32_FIND_DATAW *found, void *context) {
+  DWORD a = found->dwFileAttributes;
+  // A link inside the project (a junction, a symbolic link) leads somewhere the check would have to follow; it is refused.
+  // Other reparse points (OneDrive's cloud files, deduplicated files) are files and folders like any other.
+  if ((a & FILE_ATTRIBUTE_REPARSE_POINT) && NAME_SURROGATE(found->dwReserved0)) {
+    fact(L"path", L"%ls", shown(path));
+    refuse(L"link", L"%ls is a link inside a folder that must stay closed, and the sandbox does not check through links", shown(path));
+  }
+  checkTree(token, path, len, a);
+}
+
+/** Every folder and file under a closed folder, checked. */
+static void checkTree(HANDLE token, wchar_t *path, size_t len, DWORD attributes) {
+  int folder = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+  checkOne(token, path, folder);
+  if (folder) eachEntry(token, path, len, checkEntry, NULL);
 }
 
 /**
@@ -321,15 +549,15 @@ done:
 /** What a program needs of each folder above its tools: to list it and read its attributes, as finding a file's long name does. */
 static const DWORD listBits = FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | FILE_TRAVERSE;
 
-/** The folders above a path, from its drive's root down: "C:\\", "C:\\a" for "C:\\a\\b". None for a network path. */
-static int foldersAbove(const wchar_t *path, wchar_t out[][LONG_PATH / 64], int max) {
+/** The folders above a path in long form, from its drive's root down: "\\?\C:\", "\\?\C:\a" for "\\?\C:\a\b". None for a network path. */
+static int foldersAbove(const wchar_t *path, wchar_t out[][ABOVE], int max) {
   size_t len = wcslen(path);
-  if (len < 3 || path[1] != L':' || (path[2] != L'\\' && path[2] != L'/')) return 0;
+  if (!startsWith(path, L"\\\\?\\") || len < 7 || path[5] != L':' || path[6] != L'\\') return 0;
   int n = 0;
-  for (size_t i = 2; i < len && n < max; i++) {
-    if (path[i] != L'\\' && path[i] != L'/') continue;
-    size_t keep = i == 2 ? 3 : i;
-    if (keep >= LONG_PATH / 64) break;
+  for (size_t i = 6; i < len && n < max; i++) {
+    if (path[i] != L'\\') continue;
+    size_t keep = i == 6 ? 7 : i;
+    if (keep >= ABOVE) break;
     wcsncpy(out[n], path, keep);
     out[n][keep] = 0;
     n++;
@@ -337,84 +565,124 @@ static int foldersAbove(const wchar_t *path, wchar_t out[][LONG_PATH / 64], int 
   return n;
 }
 
-/**
- * Grant a tool's folder to Scholay's capability, read and execute, inherited by all in it; then every folder
- * and file under it that still cannot be read (one whose access list does not inherit, as TeX Live's
- * installer leaves texmf-var and tlpkg) is granted too. Returns the first error, or 0.
- */
-static DWORD grantWalk(HANDLE token, wchar_t *path, size_t len, PSID capability) {
-  int missing = 0;
-  DWORD access = grantedTo(token, path, &missing);
-  if (missing) return ERROR_SUCCESS;
-  if ((access & readBits) != readBits) {
-    DWORD r = setEntry(path, capability, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, GRANT_ACCESS);
-    if (r != ERROR_SUCCESS) return r;
-  }
-  DWORD attributes = GetFileAttributesW(path);
-  if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return ERROR_SUCCESS;
-  if (len + 3 >= LONG_PATH) return ERROR_SUCCESS;
-  wcscpy(path + len, L"\\*");
-  WIN32_FIND_DATAW found;
-  HANDLE h = FindFirstFileExW(path, FindExInfoBasic, &found, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
-  path[len] = 0;
-  if (h == INVALID_HANDLE_VALUE) return ERROR_SUCCESS;
-  DWORD first = ERROR_SUCCESS;
-  do {
-    if (!wcscmp(found.cFileName, L".") || !wcscmp(found.cFileName, L"..")) continue;
-    size_t n = wcslen(found.cFileName);
-    if (len + 1 + n + 3 >= LONG_PATH) continue;
-    path[len] = L'\\';
-    wcscpy(path + len + 1, found.cFileName);
-    DWORD r = grantWalk(token, path, len + 1 + n, capability);
-    if (r != ERROR_SUCCESS && first == ERROR_SUCCESS) first = r;
-    path[len] = 0;
-  } while (FindNextFileW(h, &found));
-  FindClose(h);
-  return first;
-}
-
-static DWORD grantTool(HANDLE token, const wchar_t *root, PSID capability) {
-  wchar_t *walk = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
-  if (!walk) return ERROR_OUTOFMEMORY;
-  wcsncpy(walk, root, LONG_PATH - 1);
-  walk[LONG_PATH - 1] = 0;
-  size_t len = wcslen(walk);
-  while (len > 3 && (walk[len - 1] == L'\\' || walk[len - 1] == L'/')) walk[--len] = 0;
-  DWORD r = grantWalk(token, walk, len, capability);
-  free(walk);
-  return r;
-}
-
 static wchar_t helperPath[LONG_PATH];
 
-/** Every folder above a tool's folder made listable by Scholay's containers: as this account can, or else refused with the command an administrator runs once. */
+/** The folders that must stay closed, in long form: the person's own folder (that folder) and the project (all in it). */
 static const wchar_t *closedTops[MAX_PATHS], *closedTrees[MAX_PATHS];
 static int closedTopCount = 0, closedTreeCount = 0;
 
 /** Whether a folder is one the sandbox must not list: the person's own folder, or the project or anything in it. */
 static int closed(const wchar_t *folder) {
   for (int i = 0; i < closedTopCount; i++)
-    if (!_wcsicmp(folder, closedTops[i])) return 1;
-  for (int i = 0; i < closedTreeCount; i++) {
-    size_t l = wcslen(closedTrees[i]);
-    if (!_wcsnicmp(folder, closedTrees[i], l) && (folder[l] == 0 || folder[l] == L'\\')) return 1;
-  }
+    if (trimmed(folder) == trimmed(closedTops[i]) && within(folder, closedTops[i])) return 1;
+  for (int i = 0; i < closedTreeCount; i++)
+    if (within(folder, closedTrees[i])) return 1;
   return 0;
 }
 
+/**
+ * Before a tool's folder is granted: refused where it is, holds or lies inside the project, is or holds the person's
+ * own folder, or lies directly in it (Desktop, Documents, Downloads: a person's files, not a program's).
+ */
+static void checkToolPlace(const wchar_t *root) {
+  for (int i = 0; i < closedTreeCount; i++)
+    if (within(root, closedTrees[i]) || within(closedTrees[i], root)) {
+      fact(L"tool", L"%ls", shown(root));
+      fact(L"folder", L"%ls", shown(closedTrees[i]));
+      refuse(L"tool-overlap", L"%ls would be opened to the sandbox, and it is, holds or lies inside %ls, which must stay closed", shown(root), shown(closedTrees[i]));
+    }
+  for (int i = 0; i < closedTopCount; i++)
+    if (within(closedTops[i], root) || directlyIn(root, closedTops[i])) {
+      fact(L"tool", L"%ls", shown(root));
+      fact(L"folder", L"%ls", shown(closedTops[i]));
+      refuse(L"tool-overlap", L"%ls would be opened to the sandbox, and it is, holds or lies directly in %ls, which must stay closed", shown(root), shown(closedTops[i]));
+    }
+}
+
+/** Before a tool's folder is granted, everything under it: no link (a grant would reach its target) and nothing that must stay closed. */
+static void scanEntry(HANDLE token, wchar_t *path, size_t len, const WIN32_FIND_DATAW *found, void *root) {
+  DWORD a = found->dwFileAttributes;
+  if ((a & FILE_ATTRIBUTE_REPARSE_POINT) && NAME_SURROGATE(found->dwReserved0)) {
+    fact(L"tool", L"%ls", shown((const wchar_t *)root));
+    fact(L"path", L"%ls", shown(path));
+    refuse(L"tool-link", L"%ls holds a link, %ls, and the sandbox grants nothing a link leads to", shown((const wchar_t *)root), shown(path));
+  }
+  if (closed(path)) {
+    fact(L"tool", L"%ls", shown((const wchar_t *)root));
+    fact(L"folder", L"%ls", shown(path));
+    refuse(L"tool-overlap", L"%ls would be opened to the sandbox, and it holds %ls, which must stay closed", shown((const wchar_t *)root), shown(path));
+  }
+  if (a & FILE_ATTRIBUTE_DIRECTORY) eachEntry(token, path, len, scanEntry, root);
+}
+
+typedef struct {
+  PSID capability;
+  DWORD first;
+} GrantWalk;
+
+/**
+ * Grant a folder or file to Scholay's capability where the sandbox cannot read it yet, then the same for all under
+ * it: the first grant, inherited, covers whatever inherits, and what does not (TeX Live's installer leaves
+ * texmf-var and tlpkg so) is granted where it is found. The tree has been scanned for links first.
+ */
+static void grantItem(HANDLE token, wchar_t *path, size_t len, DWORD attributes, GrantWalk *walk);
+
+static void grantEntry(HANDLE token, wchar_t *path, size_t len, const WIN32_FIND_DATAW *found, void *walk) {
+  grantItem(token, path, len, found->dwFileAttributes, (GrantWalk *)walk);
+}
+
+static void grantItem(HANDLE token, wchar_t *path, size_t len, DWORD attributes, GrantWalk *walk) {
+  int missing = 0;
+  DWORD access = grantedTo(token, path, &missing);
+  if (missing) return;
+  if ((access & readBits) != readBits) {
+    DWORD r = setEntry(path, walk->capability, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, GRANT_ACCESS);
+    if (r != ERROR_SUCCESS && walk->first == ERROR_SUCCESS) walk->first = r;
+  }
+  if (attributes & FILE_ATTRIBUTE_DIRECTORY) eachEntry(token, path, len, grantEntry, walk);
+}
+
+/** A tool's folder (in long form) granted to Scholay's capability, after it has been checked to hold no link and nothing closed. Returns the first error, or 0. */
+static DWORD grantTool(HANDLE token, const wchar_t *root, PSID capability) {
+  wchar_t *path = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
+  if (!path) return ERROR_OUTOFMEMORY;
+  wcsncpy(path, root, LONG_PATH - 1);
+  path[LONG_PATH - 1] = 0;
+  size_t len = wcslen(path);
+  DWORD attributes = GetFileAttributesW(path);
+  if (attributes == INVALID_FILE_ATTRIBUTES) {
+    free(path);
+    return GetLastError();
+  }
+  if (attributes & FILE_ATTRIBUTE_DIRECTORY) eachEntry(token, path, len, scanEntry, (void *)root);
+  GrantWalk walk = {capability, ERROR_SUCCESS};
+  grantItem(token, path, len, attributes, &walk);
+  free(path);
+  return walk.first;
+}
+
+/** Every folder above a tool's folder made listable by Scholay's containers: all checked first, then each changed as this account can, or else refused with the command an administrator runs once. */
 static void openFoldersAbove(HANDLE token, const wchar_t *root, PSID capability) {
-  static wchar_t above[48][LONG_PATH / 64];
+  static wchar_t above[48][ABOVE];
   int n = foldersAbove(root, above, 48);
+  for (int k = 0; k < n; k++)
+    if (closed(above[k])) {
+      fact(L"tool", L"%ls", shown(root));
+      fact(L"folder", L"%ls", shown(above[k]));
+      refuse(L"inside-closed", L"%ls is installed inside %ls, which must stay closed to the sandbox, and it needs the folders above it listed; install it outside your own folder (TeX Live's default, C:\\texlive, is)", shown(root), shown(above[k]));
+    }
   for (int k = 0; k < n; k++) {
     int missing = 0;
-    if (closed(above[k]))
-      refuse(L"%ls is installed inside %ls, which must stay closed to the sandbox, and it needs the folders above it listed; install it outside your own folder (TeX Live's default, C:\\texlive, is)", root, above[k]);
     DWORD access = grantedTo(token, above[k], &missing);
     if (missing || (access & listBits) == listBits) continue;
     DWORD r = addFolderOnly(above[k], capability, listBits | SYNCHRONIZE);
     access = grantedTo(token, above[k], &missing);
-    if (r != ERROR_SUCCESS || (access & listBits) != listBits)
-      refuse(L"%ls must be listable in the sandbox for the programs under it to find their own files, and this account may not allow it (error %lu). An administrator can allow it once, for that folder alone, with: \"%ls\" allow \"%ls\"", above[k], r, helperPath, above[k]);
+    if (r != ERROR_SUCCESS || (access & listBits) != listBits) {
+      fact(L"folder", L"%ls", shown(above[k]));
+      fact(L"error", L"%lu", r);
+      fact(L"command", L"%ls allow %ls", forCommand(shown(helperPath)), forCommand(shown(above[k])));
+      refuse(L"allow", L"%ls must be listable in the sandbox for the programs under it to find their own files, and this account may not allow it (error %lu). An administrator can allow it once, for that folder alone, with: %ls allow %ls", shown(above[k]), r, forCommand(shown(helperPath)), forCommand(shown(above[k])));
+    }
   }
 }
 
@@ -471,7 +739,7 @@ static wchar_t *commandLine(int argc, wchar_t **argv) {
   size_t size = 1;
   for (int i = 0; i < argc; i++) size += quoted(NULL, argv[i]) + 1;
   wchar_t *line = (wchar_t *)calloc(size, sizeof(wchar_t));
-  if (!line) refuse(L"out of memory");
+  if (!line) refuse(L"other", L"out of memory");
   size_t n = 0;
   for (int i = 0; i < argc; i++) {
     if (i) line[n++] = L' ';
@@ -578,12 +846,30 @@ static void tryFile(const wchar_t *what, const wchar_t *target) {
   }
 }
 
+/** A name looked up as a program would: "allowed" where any answer came back (the lookup left the sandbox), else refused with the error. */
+static void tryResolve(const wchar_t *name) {
+  char narrow[512];
+  WideCharToMultiByte(CP_UTF8, 0, name, -1, narrow, sizeof narrow, NULL, NULL);
+  struct addrinfo hints, *ai = NULL;
+  ZeroMemory(&hints, sizeof hints);
+  hints.ai_family = AF_UNSPEC;
+  int r = getaddrinfo(narrow, NULL, &hints, &ai);
+  HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+  if (r == 0 && ai)
+    say(out, L"resolve %ls allowed\n", name);
+  else
+    say(out, L"resolve %ls refused %d\n", name, r);
+  if (ai) freeaddrinfo(ai);
+}
+
 static int check(int argc, wchar_t **argv) {
   WSADATA wsa;
   WSAStartup(MAKEWORD(2, 2), &wsa);
   for (int i = 0; i + 1 < argc; i += 2) {
     if (!wcscmp(argv[i], L"--connect"))
       tryConnect(argv[i + 1]);
+    else if (!wcscmp(argv[i], L"--resolve"))
+      tryResolve(argv[i + 1]);
     else if (!wcscmp(argv[i], L"--read"))
       tryFile(L"read", argv[i + 1]);
     else if (!wcscmp(argv[i], L"--list"))
@@ -617,7 +903,7 @@ static HANDLE inheritable(HANDLE h) {
   if (h && h != INVALID_HANDLE_VALUE && DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &copy, 0, TRUE, DUPLICATE_SAME_ACCESS)) return copy;
   SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
   copy = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
-  if (copy == INVALID_HANDLE_VALUE) refuse(L"the null device could not be opened (error %lu)", GetLastError());
+  if (copy == INVALID_HANDLE_VALUE) refuse(L"other", L"the null device could not be opened (error %lu)", GetLastError());
   return copy;
 }
 
@@ -633,6 +919,9 @@ static int run(int argc, wchar_t **argv) {
   unsigned long long memoryMb = 4096;
   DWORD processes = 64;
   int stopOnInput = 0;
+  // The refusal file first, so that every refusal, an option's included, is written there.
+  for (int k = 0; k + 1 < argc && wcscmp(argv[k], L"--"); k++)
+    if (!wcscmp(argv[k], L"--refusal")) refusalFile = argv[k + 1];
   int i = 0;
   for (; i < argc; i++) {
     const wchar_t *a = argv[i];
@@ -644,31 +933,32 @@ static int run(int argc, wchar_t **argv) {
       stopOnInput = 1;
       continue;
     }
-    if (i + 1 >= argc) refuse(L"%ls needs a value", a);
+    if (i + 1 >= argc) refuse(L"other", L"%ls needs a value", a);
     const wchar_t *v = argv[++i];
-    if ((!wcscmp(a, L"--read") || !wcscmp(a, L"--read-listed")) && nr < MAX_PATHS) {
+    if (!wcscmp(a, L"--refusal"))
+      continue;
+    else if ((!wcscmp(a, L"--read") || !wcscmp(a, L"--read-listed")) && nr < MAX_PATHS) {
       listed[nr] = !wcscmp(a, L"--read-listed");
-      reads[nr++] = v;
-    }
-    else if (!wcscmp(a, L"--write") && nw < MAX_PATHS)
-      writes[nw++] = v;
+      reads[nr++] = longForm(v);
+    } else if (!wcscmp(a, L"--write") && nw < MAX_PATHS)
+      writes[nw++] = longForm(v);
     else if (!wcscmp(a, L"--deny") && nd < MAX_PATHS)
-      denies[nd++] = v;
+      denies[nd++] = longForm(v);
     else if (!wcscmp(a, L"--deny-top") && nt < MAX_PATHS)
-      tops[nt++] = v;
+      tops[nt++] = longForm(v);
     else if (!wcscmp(a, L"--memory"))
       memoryMb = wcstoull(v, NULL, 10);
     else if (!wcscmp(a, L"--processes"))
       processes = (DWORD)wcstoul(v, NULL, 10);
     else
-      refuse(L"unknown option %ls", a);
+      refuse(L"other", L"unknown option %ls", a);
   }
-  if (i >= argc) refuse(L"no program to run");
+  if (i >= argc) refuse(L"other", L"no program to run");
   const wchar_t *program = argv[i];
   size_t pl = wcslen(program);
   if (pl > 4 && (!_wcsicmp(program + pl - 4, L".cmd") || !_wcsicmp(program + pl - 4, L".bat")))
-    refuse(L"%ls is a batch file, which needs cmd.exe to read it; give the program itself", program);
-  if (memoryMb < 64 || processes < 1) refuse(L"the limits given are too small");
+    refuse(L"other", L"%ls is a batch file, which needs cmd.exe to read it; give the program itself", program);
+  if (memoryMb < 64 || processes < 1) refuse(L"other", L"the limits given are too small");
 
   DeriveSidFn deriveSid = (DeriveSidFn)api(L"userenv.dll", "DeriveAppContainerSidFromAppContainerName");
   CreateProfileFn createProfile = (CreateProfileFn)api(L"userenv.dll", "CreateAppContainerProfile");
@@ -676,47 +966,62 @@ static int run(int argc, wchar_t **argv) {
   DeriveCapabilityFn deriveCapability = (DeriveCapabilityFn)api(L"kernelbase.dll", "DeriveCapabilitySidsFromName");
   CreateLowBoxFn createLowBox = (CreateLowBoxFn)api(L"ntdll.dll", "NtCreateLowBoxToken");
   if (!deriveSid || !deriveCapability || !createLowBox)
-    refuse(L"this Windows has no AppContainers with named capabilities (Windows 10, version 1607, or later is needed)");
+    refuse(L"old-windows", L"this Windows has no AppContainers with named capabilities (Windows 10, version 1607, or later is needed)");
 
   // A container of this run's own: what one build is granted, no other build's program holds.
   LARGE_INTEGER tick;
   QueryPerformanceCounter(&tick);
   _snwprintf(containerName, 95, L"scholay.build.%lu.%llx", GetCurrentProcessId(), (unsigned long long)tick.QuadPart);
   containerName[95] = 0;
-  if (FAILED(deriveSid(containerName, &package))) refuse(L"the sandbox's container SID could not be made");
+  if (FAILED(deriveSid(containerName, &package))) refuse(L"other", L"the sandbox's container SID could not be made");
   PSID *groupSids = NULL, *capabilitySids = NULL;
   DWORD groupCount = 0, capabilityCount = 0;
   if (!deriveCapability(toolsCapability, &groupSids, &groupCount, &capabilitySids, &capabilityCount) || capabilityCount < 1)
-    refuse(L"the sandbox's capability SID could not be made (error %lu)", GetLastError());
+    refuse(L"other", L"the sandbox's capability SID could not be made (error %lu)", GetLastError());
   SID_AND_ATTRIBUTES capability = {capabilitySids[0], SE_GROUP_ENABLED};
 
   // The token the program will have, made only to check access with before anything runs.
   HANDLE self = NULL, lowbox = NULL, checker = NULL;
-  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &self)) refuse(L"the helper's own token could not be read (error %lu)", GetLastError());
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &self)) refuse(L"other", L"the helper's own token could not be read (error %lu)", GetLastError());
   ObjectAttributes oa;
   ZeroMemory(&oa, sizeof oa);
   oa.Length = sizeof oa;
   LONG status = createLowBox(&lowbox, self, TOKEN_ALL_ACCESS, &oa, package, 1, &capability, 0, NULL);
-  if (status < 0) refuse(L"an AppContainer token could not be made (status 0x%lx)", (unsigned long)status);
+  if (status < 0) refuse(L"other", L"an AppContainer token could not be made (status 0x%lx)", (unsigned long)status);
   if (!DuplicateTokenEx(lowbox, TOKEN_QUERY | TOKEN_IMPERSONATE, NULL, SecurityIdentification, TokenImpersonation, &checker))
-    refuse(L"the AppContainer token could not be prepared for checking (error %lu)", GetLastError());
+    refuse(L"other", L"the AppContainer token could not be prepared for checking (error %lu)", GetLastError());
 
   for (int k = 0; k < nt; k++) closedTops[closedTopCount++] = tops[k];
   for (int k = 0; k < nd; k++) closedTrees[closedTreeCount++] = denies[k];
+  GetModuleFileNameW(NULL, helperPath, LONG_PATH);
+  // Before anything changes: no tool's folder is, holds or lies inside a folder that must stay closed, and none of
+  // the folders above a listed one must stay closed.
+  for (int k = 0; k < nr; k++) {
+    checkToolPlace(reads[k]);
+    if (listed[k]) {
+      static wchar_t above[48][ABOVE];
+      int n = foldersAbove(reads[k], above, 48);
+      for (int j = 0; j < n; j++)
+        if (closed(above[j])) {
+          fact(L"tool", L"%ls", shown(reads[k]));
+          fact(L"folder", L"%ls", shown(above[j]));
+          refuse(L"inside-closed", L"%ls is installed inside %ls, which must stay closed to the sandbox, and it needs the folders above it listed; install it outside your own folder (TeX Live's default, C:\\texlive, is)", shown(reads[k]), shown(above[j]));
+        }
+    }
+  }
   int missing = 0;
   // Staging: read and write for this run's container, with the low label an AppContainer needs to write.
   for (int k = 0; k < nw; k++) {
     DWORD r = setEntry(writes[k], package, FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE | FILE_DELETE_CHILD, GRANT_ACCESS);
-    if (r != ERROR_SUCCESS) refuse(L"%ls could not be opened to the sandbox (error %lu)", writes[k], r);
+    if (r != ERROR_SUCCESS) refuse(L"other", L"%ls could not be opened to the sandbox (error %lu)", shown(writes[k]), r);
     granted[grantedCount++] = writes[k];
     r = setLabel(writes[k], L"S:(ML;OICI;NW;;;LW)");
-    if (r != ERROR_SUCCESS) refuse(L"%ls could not be given a low integrity label (error %lu)", writes[k], r);
+    if (r != ERROR_SUCCESS) refuse(L"other", L"%ls could not be given a low integrity label (error %lu)", shown(writes[k]), r);
     DWORD access = grantedTo(checker, writes[k], &missing);
     if ((access & (FILE_READ_DATA | FILE_WRITE_DATA)) != (FILE_READ_DATA | FILE_WRITE_DATA))
-      refuse(L"%ls is still not writable in the sandbox (access 0x%lx)", writes[k], access);
+      refuse(L"other", L"%ls is still not writable in the sandbox (access 0x%lx)", shown(writes[k]), access);
   }
   // The tools' folders: readable through Scholay's capability; granted once where they are not.
-  GetModuleFileNameW(NULL, helperPath, LONG_PATH);
   for (int k = 0; k < nr; k++) {
     DWORD access = grantedTo(checker, reads[k], &missing);
     if (missing) continue;
@@ -724,48 +1029,54 @@ static int run(int argc, wchar_t **argv) {
     if ((access & readBits) == readBits) continue;
     DWORD r = grantTool(checker, reads[k], capabilitySids[0]);
     access = grantedTo(checker, reads[k], &missing);
-    if (r != ERROR_SUCCESS || (access & readBits) != readBits)
-      refuse(L"%ls cannot be read in the sandbox, and this account may not grant it (error %lu). An administrator can grant it once with: \"%ls\" grant \"%ls\"", reads[k], r, helperPath, reads[k]);
+    if (r != ERROR_SUCCESS || (access & readBits) != readBits) {
+      fact(L"folder", L"%ls", shown(reads[k]));
+      fact(L"error", L"%lu", r);
+      fact(L"command", L"%ls grant %ls", forCommand(shown(helperPath)), forCommand(shown(reads[k])));
+      refuse(L"grant", L"%ls cannot be read in the sandbox, and this account may not grant it (error %lu). An administrator can grant it once with: %ls grant %ls", shown(reads[k]), r, forCommand(shown(helperPath)), forCommand(shown(reads[k])));
+    }
   }
   // The project and the person's own folder: nothing of them open to the sandbox, checked after every grant.
   wchar_t *walk = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
-  if (!walk) refuse(L"out of memory");
-  for (int k = 0; k < nt; k++) {
-    wcsncpy(walk, tops[k], LONG_PATH - 1);
-    walk[LONG_PATH - 1] = 0;
-    checkDenied(checker, walk, wcslen(walk), 0);
-  }
+  if (!walk) refuse(L"other", L"out of memory");
+  for (int k = 0; k < nt; k++) checkOne(checker, tops[k], 1);
   for (int k = 0; k < nd; k++) {
     wcsncpy(walk, denies[k], LONG_PATH - 1);
     walk[LONG_PATH - 1] = 0;
-    size_t len = wcslen(walk);
-    while (len > 3 && (walk[len - 1] == L'\\' || walk[len - 1] == L'/')) walk[--len] = 0;
-    checkDenied(checker, walk, len, 1);
+    DWORD attributes = GetFileAttributesW(walk);
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+      DWORD e = GetLastError();
+      if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) continue;
+      fact(L"path", L"%ls", shown(walk));
+      fact(L"error", L"%lu", e);
+      refuse(L"unlisted", L"%ls could not be listed to check what is in it (error %lu)", shown(walk), e);
+    }
+    checkTree(checker, walk, wcslen(walk), attributes);
   }
   free(walk);
 
   // The job every process of the program is in.
   HANDLE job = CreateJobObjectW(NULL, NULL);
-  if (!job) refuse(L"a job object could not be made (error %lu)", GetLastError());
+  if (!job) refuse(L"other", L"a job object could not be made (error %lu)", GetLastError());
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
   ZeroMemory(&limits, sizeof limits);
   limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
   limits.BasicLimitInformation.ActiveProcessLimit = processes;
   limits.JobMemoryLimit = (SIZE_T)(memoryMb << 20);
-  if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits)) refuse(L"the job's limits could not be set (error %lu)", GetLastError());
+  if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits)) refuse(L"other", L"the job's limits could not be set (error %lu)", GetLastError());
   JOBOBJECT_BASIC_UI_RESTRICTIONS ui = {JOB_OBJECT_UILIMIT_DESKTOP | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS | JOB_OBJECT_UILIMIT_EXITWINDOWS | JOB_OBJECT_UILIMIT_GLOBALATOMS | JOB_OBJECT_UILIMIT_HANDLES | JOB_OBJECT_UILIMIT_READCLIPBOARD | JOB_OBJECT_UILIMIT_WRITECLIPBOARD | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS};
-  if (!SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof ui)) refuse(L"the job's interface limits could not be set (error %lu)", GetLastError());
+  if (!SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof ui)) refuse(L"other", L"the job's interface limits could not be set (error %lu)", GetLastError());
 
   // Standard input is the null device; output and errors go where the helper's go. No other handle is inherited.
   HANDLE handles[3] = {inheritable(NULL), inheritable(GetStdHandle(STD_OUTPUT_HANDLE)), inheritable(GetStdHandle(STD_ERROR_HANDLE))};
   SIZE_T size = 0;
   InitializeProcThreadAttributeList(NULL, 2, 0, &size);
   LPPROC_THREAD_ATTRIBUTE_LIST attributes = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, size);
-  if (!attributes || !InitializeProcThreadAttributeList(attributes, 2, 0, &size)) refuse(L"the process attributes could not be made (error %lu)", GetLastError());
+  if (!attributes || !InitializeProcThreadAttributeList(attributes, 2, 0, &size)) refuse(L"other", L"the process attributes could not be made (error %lu)", GetLastError());
   Capabilities capabilities = {package, &capability, 1, 0};
   if (!UpdateProcThreadAttribute(attributes, 0, ATTRIBUTE_SECURITY_CAPABILITIES, &capabilities, sizeof capabilities, NULL, NULL) ||
       !UpdateProcThreadAttribute(attributes, 0, ATTRIBUTE_HANDLE_LIST, handles, sizeof handles, NULL, NULL))
-    refuse(L"the process attributes could not be set (error %lu)", GetLastError());
+    refuse(L"other", L"the process attributes could not be set (error %lu)", GetLastError());
   STARTUPINFOEXW si;
   ZeroMemory(&si, sizeof si);
   si.StartupInfo.cb = sizeof si;
@@ -774,7 +1085,7 @@ static int run(int argc, wchar_t **argv) {
   si.StartupInfo.hStdOutput = handles[1];
   si.StartupInfo.hStdError = handles[2];
   si.lpAttributeList = attributes;
-  if (GetFileAttributesW(program) == INVALID_FILE_ATTRIBUTES) refuse(L"%ls is not there (error %lu)", program, GetLastError());
+  if (GetFileAttributesW(program) == INVALID_FILE_ATTRIBUTES) refuse(L"other", L"%ls is not there (error %lu)", program, GetLastError());
   wchar_t *line = commandLine(argc - i, argv + i);
   PROCESS_INFORMATION pi;
   ZeroMemory(&pi, sizeof pi);
@@ -782,20 +1093,20 @@ static int run(int argc, wchar_t **argv) {
   // Windows wants the container registered as a profile before a process starts in it (without one, process
   // creation answers that a file is not found): it is registered for this run only, with a folder of its own
   // that Windows makes the program's temporary folder, and both go when the program ends.
-  if (!createProfile) refuse(L"this Windows cannot register an AppContainer");
+  if (!createProfile) refuse(L"old-windows", L"this Windows cannot register an AppContainer");
   PSID registered = NULL;
   HRESULT made = createProfile(containerName, containerName, L"Scholay build", &capability, 1, &registered);
-  if (FAILED(made)) refuse(L"the sandbox's container could not be registered (0x%lx)", (unsigned long)made);
+  if (FAILED(made)) refuse(L"other", L"the sandbox's container could not be registered (0x%lx)", (unsigned long)made);
   profileMade = 1;
   FreeSid(registered);
   // Windows sets the program's TEMP and TMP to the profile's AC\Temp, which registering it does not make.
   GetFolderFn folderOf = (GetFolderFn)api(L"userenv.dll", "GetAppContainerFolderPath");
   LPWSTR sidString = NULL, folder = NULL;
-  if (!folderOf || !ConvertSidToStringSidW(package, &sidString) || FAILED(folderOf(sidString, &folder))) refuse(L"the sandbox's container folder could not be found");
+  if (!folderOf || !ConvertSidToStringSidW(package, &sidString) || FAILED(folderOf(sidString, &folder))) refuse(L"other", L"the sandbox's container folder could not be found");
   wchar_t temp[LONG_PATH];
   _snwprintf(temp, LONG_PATH - 1, L"%ls\\Temp", folder);
   temp[LONG_PATH - 1] = 0;
-  if (!CreateDirectoryW(temp, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) refuse(L"the sandbox's temporary folder could not be made (error %lu)", GetLastError());
+  if (!CreateDirectoryW(temp, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) refuse(L"other", L"the sandbox's temporary folder could not be made (error %lu)", GetLastError());
   CoTaskMemFree(folder);
   // Where the environment names its own LOCALAPPDATA (the engine names one in staging), Windows may build the
   // folder from that instead: it is made there too, inside what the program may write already.
@@ -809,17 +1120,17 @@ static int run(int argc, wchar_t **argv) {
     }
   }
   LocalFree(sidString);
-  if (!CreateProcessW(program, line, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi)) refuse(L"%ls could not be started in the sandbox (error %lu)", program, GetLastError());
+  if (!CreateProcessW(program, line, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi)) refuse(L"other", L"%ls could not be started in the sandbox (error %lu)", program, GetLastError());
   if (!AssignProcessToJobObject(job, pi.hProcess)) {
     DWORD e = GetLastError();
     TerminateProcess(pi.hProcess, 1);
-    refuse(L"the program could not be put in its job (error %lu)", e);
+    refuse(L"other", L"the program could not be put in its job (error %lu)", e);
   }
   if (stopOnInput) {
     HANDLE watcher = CreateThread(NULL, 0, watchInput, job, 0, NULL);
     if (!watcher) {
       TerminateJobObject(job, 1);
-      refuse(L"the stop could not be watched for (error %lu)", GetLastError());
+      refuse(L"other", L"the stop could not be watched for (error %lu)", GetLastError());
     }
     CloseHandle(watcher);
   }
@@ -839,6 +1150,11 @@ static int run(int argc, wchar_t **argv) {
   CloseHandle(pi.hProcess);
   CloseHandle(job);
   if (stopped && code == 0) code = 1;
+  // 125 is the helper's own refusal: a program that ends with it is not taken for the helper.
+  if (code == REFUSED) {
+    say(GetStdHandle(STD_ERROR_HANDLE), L"scholay-sandbox: the program ended with %d, which is reported as 1\n", REFUSED);
+    code = 1;
+  }
   return (int)code;
 }
 
@@ -847,14 +1163,15 @@ static int allow(int argc, wchar_t **argv) {
   DeriveCapabilityFn deriveCapability = (DeriveCapabilityFn)api(L"kernelbase.dll", "DeriveCapabilitySidsFromName");
   PSID *groupSids = NULL, *capabilitySids = NULL;
   DWORD groupCount = 0, capabilityCount = 0;
-  if (!deriveCapability || !deriveCapability(toolsCapability, &groupSids, &groupCount, &capabilitySids, &capabilityCount) || capabilityCount < 1) refuse(L"the sandbox's capability SID could not be made");
+  if (!deriveCapability || !deriveCapability(toolsCapability, &groupSids, &groupCount, &capabilitySids, &capabilityCount) || capabilityCount < 1) refuse(L"other", L"the sandbox's capability SID could not be made");
   int failed = 0;
   for (int i = 0; i < argc; i++) {
-    DWORD r = addFolderOnly(argv[i], capabilitySids[0], listBits | SYNCHRONIZE);
+    wchar_t *folder = longForm(argv[i]);
+    DWORD r = addFolderOnly(folder, capabilitySids[0], listBits | SYNCHRONIZE);
     if (r == ERROR_SUCCESS)
-      say(GetStdHandle(STD_OUTPUT_HANDLE), L"%ls: Scholay's sandbox may list this folder (not what is in its files)\n", argv[i]);
+      say(GetStdHandle(STD_OUTPUT_HANDLE), L"%ls: Scholay's sandbox may list this folder (not what is in its files)\n", shown(folder));
     else {
-      say(GetStdHandle(STD_ERROR_HANDLE), L"%ls: not changed (error %lu)\n", argv[i], r);
+      say(GetStdHandle(STD_ERROR_HANDLE), L"%ls: not changed (error %lu)\n", shown(folder), r);
       failed = 1;
     }
   }
@@ -869,7 +1186,7 @@ static int grant(int argc, wchar_t **argv) {
   PSID *groupSids = NULL, *capabilitySids = NULL, container = NULL;
   DWORD groupCount = 0, capabilityCount = 0;
   if (!deriveSid || !deriveCapability || !createLowBox || FAILED(deriveSid(L"scholay.grant", &container)) || !deriveCapability(toolsCapability, &groupSids, &groupCount, &capabilitySids, &capabilityCount) || capabilityCount < 1)
-    refuse(L"this Windows has no AppContainers with named capabilities");
+    refuse(L"old-windows", L"this Windows has no AppContainers with named capabilities");
   SID_AND_ATTRIBUTES capability = {capabilitySids[0], SE_GROUP_ENABLED};
   HANDLE self = NULL, lowbox = NULL, checker = NULL;
   ObjectAttributes oa;
@@ -877,18 +1194,64 @@ static int grant(int argc, wchar_t **argv) {
   oa.Length = sizeof oa;
   if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &self) || createLowBox(&lowbox, self, TOKEN_ALL_ACCESS, &oa, container, 1, &capability, 0, NULL) < 0 ||
       !DuplicateTokenEx(lowbox, TOKEN_QUERY | TOKEN_IMPERSONATE, NULL, SecurityIdentification, TokenImpersonation, &checker))
-    refuse(L"an AppContainer token could not be made");
+    refuse(L"other", L"an AppContainer token could not be made");
+  // The administrator's own folder is not a tool's folder, nor anything directly in it.
+  wchar_t profile[LONG_PATH];
+  DWORD pl = GetEnvironmentVariableW(L"USERPROFILE", profile, LONG_PATH);
+  if (pl && pl < LONG_PATH) closedTops[closedTopCount++] = longForm(profile);
   int failed = 0;
   for (int i = 0; i < argc; i++) {
-    DWORD r = grantTool(checker, argv[i], capabilitySids[0]);
+    wchar_t *folder = longForm(argv[i]);
+    checkToolPlace(folder);
+    DWORD r = grantTool(checker, folder, capabilitySids[0]);
     if (r == ERROR_SUCCESS)
-      say(GetStdHandle(STD_OUTPUT_HANDLE), L"%ls: Scholay's sandbox may read and run the programs in this folder\n", argv[i]);
+      say(GetStdHandle(STD_OUTPUT_HANDLE), L"%ls: Scholay's sandbox may read and run the programs in this folder\n", shown(folder));
     else {
-      say(GetStdHandle(STD_ERROR_HANDLE), L"%ls: not changed (error %lu)\n", argv[i], r);
+      say(GetStdHandle(STD_ERROR_HANDLE), L"%ls: not changed (error %lu)\n", shown(folder), r);
       failed = 1;
     }
   }
   return failed;
+}
+
+/**
+ * sweep: the AppContainer profiles of runs whose helper was killed before it could remove them (by the engine's
+ * fallback kill, or with the engine), removed. A run's profile is named scholay.build.<helper's pid>.<counter>;
+ * one whose helper is still running is kept.
+ */
+static int sweep(void) {
+  DeleteProfileFn remove = (DeleteProfileFn)api(L"userenv.dll", "DeleteAppContainerProfile");
+  if (!remove) return 0;
+  HKEY mappings;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppContainer\\Mappings", 0, KEY_READ, &mappings) != ERROR_SUCCESS) return 0;
+  static wchar_t names[256][96];
+  int found = 0;
+  for (DWORD k = 0; found < 256; k++) {
+    wchar_t sid[256];
+    DWORD sidLength = 256;
+    if (RegEnumKeyExW(mappings, k, sid, &sidLength, NULL, NULL, NULL, NULL) != ERROR_SUCCESS) break;
+    wchar_t moniker[96];
+    DWORD size = sizeof moniker;
+    if (RegGetValueW(mappings, sid, L"Moniker", RRF_RT_REG_SZ, NULL, moniker, &size) != ERROR_SUCCESS) continue;
+    if (!startsWith(moniker, L"scholay.build.")) continue;
+    DWORD pid = (DWORD)wcstoul(moniker + 14, NULL, 10);
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (p) {
+      wchar_t image[LONG_PATH];
+      DWORD il = LONG_PATH;
+      int helper = QueryFullProcessImageNameW(p, 0, image, &il) && il > 19 && !_wcsicmp(image + il - 19, L"scholay-sandbox.exe");
+      CloseHandle(p);
+      if (helper) continue;
+    }
+    wcsncpy(names[found], moniker, 95);
+    names[found++][95] = 0;
+  }
+  RegCloseKey(mappings);
+  int removed = 0;
+  for (int k = 0; k < found; k++)
+    if (SUCCEEDED(remove(names[k]))) removed++;
+  say(GetStdHandle(STD_OUTPUT_HANDLE), L"swept %d\n", removed);
+  return 0;
 }
 
 int wmain(int argc, wchar_t **argv) {
@@ -897,10 +1260,11 @@ int wmain(int argc, wchar_t **argv) {
   if (argc >= 2 && !wcscmp(argv[1], L"grant")) return grant(argc - 2, argv + 2);
   if (argc >= 2 && !wcscmp(argv[1], L"run")) return run(argc - 2, argv + 2);
   if (argc >= 2 && !wcscmp(argv[1], L"check")) return check(argc - 2, argv + 2);
+  if (argc >= 2 && !wcscmp(argv[1], L"sweep")) return sweep();
   if (argc >= 2 && !wcscmp(argv[1], L"version")) {
     say(GetStdHandle(STD_OUTPUT_HANDLE), L"scholay-sandbox %hs\n", VERSION);
     return 0;
   }
-  say(GetStdHandle(STD_ERROR_HANDLE), L"usage: scholay-sandbox run [options] -- program [args] | check [tries] | version\n");
+  say(GetStdHandle(STD_ERROR_HANDLE), L"usage: scholay-sandbox run [options] -- program [args] | check [tries] | grant folder... | allow folder... | sweep | version\n");
   return 2;
 }
