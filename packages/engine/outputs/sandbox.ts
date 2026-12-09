@@ -229,7 +229,7 @@ async function checkedHelper(): Promise<{ program: string } | { reason: string; 
 /** Run the helper; resolves with its exit code and what it printed. Its standard input stays open until it ends: closing it stops the program. */
 function helper(program: string, args: string[], limitMs: number, cwd?: string) {
   return new Promise<{ code: number | null; out: string; said: string }>((resolve) => {
-    const child = spawn(program, args, { cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: { ...windowsEnv(), PATH: toolPath() } });
+    const child = spawn(program, args, { cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: { ...windowsEnv(), ...(cwd ? ownFolders(cwd) : {}), PATH: toolPath() } });
     let out = "";
     let said = "";
     child.stdout!.on("data", (d) => (out += d));
@@ -261,6 +261,7 @@ async function probeAppContainer(): Promise<SandboxState> {
   const closed = path.join(root, "closed");
   await fsp.mkdir(stage);
   await fsp.mkdir(closed);
+  await makeOwnFolders(stage);
   await fsp.writeFile(path.join(closed, "secret.txt"), "not for the sandbox");
   let reached = 0;
   const server = net.createServer((s) => {
@@ -287,6 +288,16 @@ async function probeAppContainer(): Promise<SandboxState> {
     await fsp.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
+
+/** A Windows program's own home, temporary and application-data folders, in its staging folder (made by the caller). */
+const ownFolders = (stage: string) => {
+  const own = path.join(stage, ".home");
+  const tmp = path.join(stage, ".tmp");
+  return { TEMP: tmp, TMP: tmp, USERPROFILE: own, APPDATA: path.join(own, "AppData", "Roaming"), LOCALAPPDATA: path.join(own, "AppData", "Local") };
+};
+const makeOwnFolders = async (stage: string) => {
+  for (const d of Object.values(ownFolders(stage))) await fsp.mkdir(d, { recursive: true });
+};
 
 /** What a Windows program needs of the environment to start at all, from the engine's own. */
 function windowsEnv(): Record<string, string> {
@@ -394,16 +405,15 @@ export async function runSandboxed(program: string, programArgs: string[], optio
   const printed = options.stdout ? fs.createWriteStream(options.stdout) : null;
   // On Windows a program is given a home, temporary and application-data folders of its own, in staging:
   // the person's own are closed to it.
-  const own = path.join(options.stage, ".home");
-  if (windows) for (const d of [own, path.join(own, "AppData", "Roaming"), path.join(own, "AppData", "Local")]) await fsp.mkdir(d, { recursive: true });
+  if (windows) await makeOwnFolders(options.stage);
   return new Promise((resolve, reject) => {
     const child = spawn(command[0], command.slice(1), {
       cwd: options.cwd,
       env: {
         ...windowsEnv(),
-        ...(windows ? { TEMP: tmp, TMP: tmp, USERPROFILE: own, APPDATA: path.join(own, "AppData", "Roaming"), LOCALAPPDATA: path.join(own, "AppData", "Local") } : {}),
+        ...(windows ? ownFolders(options.stage) : {}),
         PATH: toolPath(),
-        HOME: windows ? own : os.homedir(),
+        HOME: windows ? ownFolders(options.stage).USERPROFILE : os.homedir(),
         LANG: "en_US.UTF-8",
         LC_ALL: "en_US.UTF-8",
         TMPDIR: tmp,

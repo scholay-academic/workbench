@@ -585,7 +585,7 @@ static int run(int argc, wchar_t **argv) {
   ZeroMemory(&pi, sizeof pi);
   DWORD flags = CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT;
   BOOL started = CreateProcessW(program, line, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi);
-  DWORD startError = started ? 0 : GetLastError();
+  DWORD startError = started ? 0 : GetLastError(), firstError = startError;
   if (!started && createProfile) {
     // Windows wants the container registered as a profile first (without one, process creation answers that a
     // file is not found): register it for this run only, and remove it when the program ends.
@@ -597,7 +597,7 @@ static int run(int argc, wchar_t **argv) {
       if (!started) startError = GetLastError();
     }
   }
-  if (!started) refuse(L"%ls could not be started in the sandbox (error %lu)", program, startError);
+  if (!started) refuse(L"%ls could not be started in the sandbox (error %lu; %lu with the container registered as a profile)", program, firstError, profileMade ? startError : 0);
   if (!AssignProcessToJobObject(job, pi.hProcess)) {
     DWORD e = GetLastError();
     TerminateProcess(pi.hProcess, 1);
