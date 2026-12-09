@@ -548,7 +548,8 @@ export class Outputs {
         read = path.posix.join("_build", "chapters", `${String(i + 1).padStart(2, "0")}.md`);
         await fsp.writeFile(path.join(stage, read), tablesForPandoc(texts[i].text, tables.numbers, m.language ?? "en"));
       }
-      await this.program(ctx, pandoc, ["--from", chapterReader, "--metadata-file", "_build/typesetting.yaml", "--to", "_build/template/writer.lua", "--output", made, read], stage);
+      // LF line ends on every system: Pandoc writes CRLF on Windows otherwise, and a chapter must come out the same everywhere.
+      await this.program(ctx, pandoc, ["--eol=lf", "--from", chapterReader, "--metadata-file", "_build/typesetting.yaml", "--to", "_build/template/writer.lua", "--output", made, read], stage);
       overlay.set(target, await fsp.readFile(path.join(stage, made), "utf8"));
       await this.generated(ctx, path.join(stage, made), target);
     }
@@ -755,7 +756,7 @@ export class Outputs {
       await this.step(ctx, stepNames[f], async () => {
         const target = path.join("_build", `paper.${formatExtension[f]}`);
         if (f === "pdf") {
-          await this.program(ctx, pandoc, [...common, "--template", "_build/template/template.tex", "-t", "latex", "-s", "-o", "_build/paper.tex"], stage);
+          await this.program(ctx, pandoc, [...common, "--template", "_build/template/template.tex", "-t", "latex", "-s", "--eol=lf", "-o", "_build/paper.tex"], stage);
           await this.generated(ctx, path.join(work, "paper.tex"), "paper.tex");
           await this.compile(ctx, stage, "_build/paper.tex", "_build/out");
           await fsp.copyFile(path.join(work, "out", "paper.log"), path.join(ctx.out, `${stem}.tex.log`)).catch(() => undefined);

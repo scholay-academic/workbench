@@ -109,7 +109,7 @@ async function plan(engine: Engine, projectId: string): Promise<Planned> {
       if (await fs.stat(projectPath(project.root, target)).catch(() => null)) throw new OperationError("conflict", tr("The file already exists: {path}"), { path: target });
       const staged = path.join("chapters", `${i}.md`);
       await fs.writeFile(path.join(stage, staged), markdown);
-      const r = await runSandboxed(pandoc, ["--from", chapterReader, "--metadata-file", "typesetting.yaml", "--to", "writer.lua", "--output", `chapters/${i}.tex`, staged], { cwd: stage, stage, deny: [project.root], log, limitMs: 120_000 });
+      const r = await runSandboxed(pandoc, ["--eol=lf", "--from", chapterReader, "--metadata-file", "typesetting.yaml", "--to", "writer.lua", "--output", `chapters/${i}.tex`, staged], { cwd: stage, stage, deny: [project.root], log, limitMs: 120_000 });
       if (r.code !== 0) throw new OperationError("internal", `Pandoc could not write ${rel} back as LaTeX: ${(await fs.readFile(log, "utf8")).slice(-600)}`);
       const back = await fs.readFile(path.join(stage, "chapters", `${i}.tex`), "utf8");
       const differences = texDifferences(tex, back, macros.headings);

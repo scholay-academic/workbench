@@ -17,7 +17,7 @@ Working today, on macOS, as an engine and an Obsidian plugin built from source:
 - **Assistant.** Any agent that speaks the Agent Client Protocol, started by the engine and given Scholay's tools; or an agent the person runs themself (Claude Code), in a session they open. Every capability is one entry of the operation catalogue (about two hundred), reached the same way by the plugin and by an agent.
 - **Languages.** The interface in English, Chinese and Japanese.
 
-Known limits: builds on macOS and Linux only (Windows has no sandbox yet and refuses to build); installed from source or a local release build, with no published release yet; the thesis Word export follows one template family; the paper template's fonts are macOS's.
+Known limits: on Windows, builds are checked with TeX Live and Pandoc only (MiKTeX and LibreOffice not yet in the sandbox); installed from source or a local release build, with no published release yet; the thesis Word export follows one template family; the paper template's fonts are macOS's.
 
 ## The lines
 
@@ -49,8 +49,8 @@ A and B do not wait for each other. The panel waits for the local service; the d
 ### A. Every system
 
 - **A1. A platform layer.** One module for what differs by system: the data folder, the socket or pipe the engine listens on, the search for Pandoc, TeX, LibreOffice, Tesseract and Python, and file cloning. Nothing else names a system.
-- **A2. Sandbox backends.** Builds and analyses run under macOS's `sandbox-exec` and, on Linux, bubblewrap (`docs/design/sandbox-backends.md`). Windows: an AppContainer, a restricted job or a container; not built yet. The guarantee stays the same on each: staged copies of fixed inputs, the project unreadable, no network. A system without a backend refuses to build; it does not build unprotected.
-- **A3. Tests on each system.** The run on GitHub covers macOS, Linux and Windows: `npm run check` on each, and a job that makes a real PDF and Word build in the sandbox on macOS and Linux (`.github/workflows/ci.yml`, job `builds`). On Windows every test runs but those that need a sandbox, which say so and are skipped until A2 has a Windows backend.
+- **A2. Sandbox backends.** Builds and analyses run under macOS's `sandbox-exec`, on Linux under bubblewrap, and on Windows in an AppContainer with no network capability inside a job object, started by Scholay's own helper, `scholay-sandbox.exe` (`packaging/windows-sandbox`, rebuilt from source in CI and checked by its SHA-256 before each use) (`docs/design/sandbox-backends.md`). The guarantee stays the same on each: staged copies of fixed inputs, the project unreadable, no network, writes only to staging; on Linux and Windows every process a program starts ends with it. A system without a backend, or where it fails its self-test, refuses to build; it does not build unprotected.
+- **A3. Tests on each system.** The run on GitHub covers macOS, Linux and Windows: `npm run check` on each, and a job that makes a real PDF and Word build in the sandbox on each (`.github/workflows/ci.yml`, job `builds`; on Windows with TeX Live, Pandoc and Python), with the sandbox's guarantees proved alongside. A tied-to-one-system test that is skipped says why.
 
 ### B. Command line and local service
 

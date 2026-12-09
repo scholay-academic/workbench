@@ -68,13 +68,29 @@ jobs:
           python-version: '3.12'
       - if: runner.os == 'Windows'
         run: choco install pandoc -y --no-progress
+      # TeX Live from CTAN's own installer, into C:\texlive (outside Program Files, so the sandbox's grant of a
+      # tool folder is exercised), with scheme-basic, XeLaTeX and latexmk.
       - if: runner.os == 'Windows'
-        uses: teatimeguest/setup-texlive-action@v3
-        with:
-          packages: |
-            scheme-basic
-            xetex
-            latexmk
+        shell: pwsh
+        run: |
+          $t = $env:RUNNER_TEMP
+          Invoke-WebRequest https://mirror.ctan.org/systems/texlive/tlnet/install-tl.zip -OutFile "$t\install-tl.zip"
+          Expand-Archive "$t\install-tl.zip" -DestinationPath "$t\itl"
+          $dir = (Get-ChildItem "$t\itl" -Directory | Select-Object -First 1).FullName
+          @(
+            'selected_scheme scheme-basic',
+            'TEXDIR C:/texlive',
+            'TEXMFLOCAL C:/texlive/texmf-local',
+            'TEXMFSYSVAR C:/texlive/texmf-var',
+            'TEXMFSYSCONFIG C:/texlive/texmf-config',
+            'instopt_adjustpath 0',
+            'tlpdbopt_install_docfiles 0',
+            'tlpdbopt_install_srcfiles 0'
+          ) | Set-Content "$t\tl.profile"
+          & "$dir\install-tl-windows.bat" -no-gui -no-interaction -profile "$t\tl.profile"
+          if (-not (Test-Path C:\texlive\bin\windows\tlmgr.bat)) { throw "TeX Live was not installed" }
+          & C:\texlive\bin\windows\tlmgr.bat install xetex latexmk
+          "C:\texlive\bin\windows" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       # Ubuntu 24.04's Pandoc is 3.1.3, which writes a link to an anchor as \hypertarget and \hyperlink where
       # later versions write \label and \hyperref; the PDF's link goes to the same place either way. XeLaTeX sets
       # any link with the pzdr font, which is in texlive-fonts-recommended (a recommendation, left out here).

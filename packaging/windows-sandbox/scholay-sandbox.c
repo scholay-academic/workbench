@@ -579,14 +579,16 @@ static int run(int argc, wchar_t **argv) {
   si.StartupInfo.hStdOutput = handles[1];
   si.StartupInfo.hStdError = handles[2];
   si.lpAttributeList = attributes;
+  if (GetFileAttributesW(program) == INVALID_FILE_ATTRIBUTES) refuse(L"%ls is not there (error %lu)", program, GetLastError());
   wchar_t *line = commandLine(argc - i, argv + i);
   PROCESS_INFORMATION pi;
   ZeroMemory(&pi, sizeof pi);
   DWORD flags = CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT;
   BOOL started = CreateProcessW(program, line, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi);
   DWORD startError = started ? 0 : GetLastError();
-  if (!started && createProfile && startError != ERROR_FILE_NOT_FOUND && startError != ERROR_PATH_NOT_FOUND) {
-    // Some Windows versions want the container registered as a profile first: register it for this run only.
+  if (!started && createProfile) {
+    // Windows wants the container registered as a profile first (without one, process creation answers that a
+    // file is not found): register it for this run only, and remove it when the program ends.
     PSID registered = NULL;
     if (SUCCEEDED(createProfile(containerName, containerName, L"Scholay build", &capability, 1, &registered))) {
       profileMade = 1;
