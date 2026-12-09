@@ -18,7 +18,7 @@ import { tr } from "../../core/i18n.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
 import { digest } from "../kernel/files.ts";
-import { findProgram, runSandboxed } from "./sandbox.ts";
+import { findProgram, readStaged, runSandboxed } from "./sandbox.ts";
 
 export const SlideSchema = z.object({
   title: z.string().min(1).max(300),
@@ -98,13 +98,13 @@ export async function createDeck(engine: Engine, projectId: string, input: Deck)
     const log = path.join(stage, "log.txt");
     await fs.writeFile(log, "");
     const r = await runSandboxed(pandoc, ["--from", "markdown-smart", "--to", "pptx", "--slide-level", "1", "--output", "deck.pptx", "deck.md"], { cwd: stage, stage, deny: [project.root], log, limitMs: 120_000 });
-    if (r.code !== 0) throw new OperationError("internal", `Pandoc could not write the presentation: ${(await fs.readFile(log, "utf8")).slice(-600)}`);
-    await fs.rm(path.join(stage, ".tmp"), { recursive: true, force: true });
-    await fs.rm(path.join(stage, ".scholay-sandbox.sb"), { force: true });
-    await fs.rm(log, { force: true });
+    if (r.code !== 0) throw new OperationError("internal", `Pandoc could not write the presentation: ${(await readStaged(stage, log, "utf8").catch(() => "")).slice(-600)}`);
+    // The files are copied out of staging as plain files, never moved with it: readStaged refuses a link whenever it is read.
+    await fs.mkdir(folder, { recursive: true });
     const files = [];
     for (const name of ["deck.pptx", "preview.html", "deck.json", "deck.md"]) {
-      const bytes = await fs.readFile(path.join(stage, name));
+      const bytes = await readStaged(stage, name);
+      await fs.writeFile(path.join(folder, name), bytes);
       files.push({ path: name, version: digest(bytes), size: bytes.length });
     }
     const manifest = {
@@ -118,12 +118,12 @@ export async function createDeck(engine: Engine, projectId: string, input: Deck)
       folder: `deck-${id}`,
       note: deck.slides.some((s) => s.chart) ? "A chart is in the PPTX as the table of its numbers; it is drawn in preview.html only." : undefined,
     };
-    await fs.writeFile(path.join(stage, "manifest.json"), JSON.stringify(manifest, null, 2));
-    await fs.mkdir(path.dirname(folder), { recursive: true });
-    await fs.rename(stage, folder);
+    await fs.writeFile(path.join(folder, "manifest.json"), JSON.stringify(manifest, null, 2));
+    await fs.rm(stage, { recursive: true, force: true });
     return manifest;
   } catch (e) {
     await fs.rm(stage, { recursive: true, force: true });
+    await fs.rm(folder, { recursive: true, force: true });
     throw e;
   }
 }

@@ -62,6 +62,10 @@ export function sandboxProfile(options: { write: string[]; deny: string[]; offic
     "(deny file-write*)",
     `(allow file-write* ${write.map((p) => `(subpath ${quote(p)})`).join(" ")} (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/") (literal "/dev/dtracehelper"))`,
     ...(options.office ? [`(allow file-write* (regex ${officeSocket}))`, `(allow network* (regex ${officeSocket}))`] : []),
+    // No symbolic link can be made: the engine reads staging back outside the sandbox, and a process the program
+    // leaves running (one that left its process group, which sandbox-exec does not end) could otherwise plant one
+    // after the engine looked. A hard link to a file the program cannot write is refused by the rules above.
+    "(deny file-write-create (vnode-type SYMLINK))",
     // Last, so it holds wherever the project is: it can be neither read nor written, even under a temporary folder.
     ...(deny.length ? [`(deny file-read* ${deny.map((p) => `(subpath ${quote(p)})`).join(" ")})`, `(deny file-write* ${deny.map((p) => `(subpath ${quote(p)})`).join(" ")})`] : []),
   ].join("\n");
@@ -246,14 +250,14 @@ function refusalIn(file: string, code: number | null) {
 
 /** A refusal of the Windows helper in the person's language: the words for its kind, with the values it gave. */
 function refusalMessage(r: { kind: string; text: string; values: Record<string, string> }, program: string): { message: string; vars: Record<string, string> } {
-  const vars = { ...r.values, program, reason: r.text };
+  const vars = { ...r.values, program, reason: r.text, kind: r.kind };
   const message =
     r.kind === "allow"
       ? tr("Scholay's sandbox needs {folder} to be listable for the programs under it, and this account may not allow it (error {error}). An administrator can allow it once, for that folder alone, with: {command}")
       : r.kind === "grant"
         ? tr("Scholay's sandbox cannot read {folder}, and this account may not grant it (error {error}). An administrator can grant it once with: {command}")
         : r.kind === "inside-closed"
-          ? tr("{tool} is installed inside {folder}, which must stay closed to Scholay's sandbox. Install it outside your own folder: TeX Live's default, C:\\texlive, is")
+          ? tr("{tool} is installed inside {folder}, which must stay closed to Scholay's sandbox. Install it outside your own folder: TeX Live's default, C:\\texlive, is outside it")
           : r.kind === "open"
             ? tr("{path} would be open to programs in Scholay's sandbox (access {access}), and nothing of the project or of your own folder may be; nothing was run")
             : r.kind === "link"
@@ -266,7 +270,9 @@ function refusalMessage(r: { kind: string; text: string; values: Record<string, 
                     ? tr("{path} has a path too long for Scholay's sandbox to check; nothing was run")
                     : r.kind === "tool-link"
                       ? tr("{tool} holds a link, {path}, and Scholay's sandbox grants nothing a link leads to; nothing was changed or run")
-                      : r.kind === "tool-overlap"
+                      : r.kind === "tool-root"
+                        ? tr("{tool} is a drive's root, and Scholay's sandbox would open the whole drive to read it; nothing was changed or run. Install the program in a folder of its own")
+                        : r.kind === "tool-overlap"
                         ? tr("{tool} would be opened to Scholay's sandbox, and it is, holds or lies directly in {folder}, which must stay closed; nothing was changed or run. Install the program in a folder of its own")
                         : r.kind === "old-windows"
                           ? tr("Builds need Scholay's sandbox, which needs Windows 10, version 1607, or later")
@@ -465,6 +471,76 @@ export async function linksIn(dirs: string[]): Promise<string[]> {
   return found;
 }
 
+const insideOf = (root: string, p: string) => {
+  const rel = path.relative(root, p);
+  return rel === "" || (!!rel && !rel.startsWith("..") && !path.isAbsolute(rel));
+};
+
+const notStaged = (stage: string, file: string) =>
+  new OperationError("refused", tr("{path}, left in staging by a program in the sandbox, is a link or lies outside staging, and is not read"), {
+    path: path.relative(stage, path.resolve(stage, file)) || file,
+  });
+
+/**
+ * A file a program in the sandbox could have written, opened for the engine to read without following a link,
+ * whenever it is read: a process the program left running (on macOS, one that left its process group) could
+ * replace it, or a folder above it, after the program ended. Every folder from staging down is a real folder, the
+ * file is opened without following a last link, and what was opened is a plain file with no second name, the
+ * same file the path names when it is looked at again, in a folder whose real path is inside staging.
+ * Anything else is refused.
+ */
+export async function openStaged(stage: string, file: string): Promise<fsp.FileHandle> {
+  const base = path.resolve(stage);
+  const abs = path.resolve(base, file);
+  if (abs === base || !insideOf(base, abs)) throw notStaged(stage, file);
+  const root = await fsp.realpath(base);
+  const folders = async () => {
+    let p = base;
+    for (const part of path.relative(base, path.dirname(abs)).split(path.sep).filter(Boolean)) {
+      p = path.join(p, part);
+      if (!(await fsp.lstat(p)).isDirectory()) throw notStaged(stage, file);
+    }
+  };
+  await folders();
+  const handle = await fsp.open(abs, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)).catch((e) => {
+    // A last link not followed: ELOOP (EMLINK on FreeBSD).
+    throw e?.code === "ELOOP" || e?.code === "EMLINK" ? notStaged(stage, file) : e;
+  });
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.nlink !== 1) throw notStaged(stage, file);
+    const named = await fsp.lstat(abs);
+    // Windows gives a different volume number for a file looked at by path and by handle; its file number is the same.
+    if (!named.isFile() || named.ino !== opened.ino || (process.platform !== "win32" && named.dev !== opened.dev)) throw notStaged(stage, file);
+    await folders();
+    if (!insideOf(root, await fsp.realpath(path.dirname(abs)))) throw notStaged(stage, file);
+    return handle;
+  } catch (e) {
+    await handle.close();
+    throw e;
+  }
+}
+
+/** A staged file's bytes, read as `openStaged` opens it. */
+export async function readStaged(stage: string, file: string): Promise<Buffer>;
+export async function readStaged(stage: string, file: string, encoding: BufferEncoding): Promise<string>;
+export async function readStaged(stage: string, file: string, encoding?: BufferEncoding): Promise<Buffer | string> {
+  const handle = await openStaged(stage, file);
+  try {
+    const bytes = await handle.readFile();
+    return encoding ? bytes.toString(encoding) : bytes;
+  } finally {
+    await handle.close();
+  }
+}
+
+/** A staged file copied out of staging, read as `openStaged` opens it; the copy is a new file. Returns its bytes. */
+export async function copyStaged(stage: string, file: string, target: string): Promise<Buffer> {
+  const bytes = await readStaged(stage, file);
+  await fsp.writeFile(target, bytes);
+  return bytes;
+}
+
 /** The backend to run a build's programs with; a refusal that says why where there is none. */
 export async function requireSandbox(): Promise<{ backend: SandboxBackend; program: string }> {
   const state = await sandboxState();
@@ -496,6 +572,28 @@ export type RunOptions = {
   stdout?: string;
 };
 
+/**
+ * The Windows helper's command line for a program, after the helper's file is checked: the program a Chocolatey
+ * shim stands for, the folders to write, read and keep closed, and the program's own home, temporary and
+ * application-data folders made in staging (the person's own are closed to it). Exported for the probes, which
+ * start the helper from a parent of their own.
+ */
+export async function windowsSandboxCommand(program: string, programArgs: string[], options: { stage: string; write?: string[]; deny: string[]; refusal: string }) {
+  // The helper is checked again before each use: a file changed since the engine tried it builds nothing.
+  const checked = await checkedHelper();
+  if ("reason" in checked) throw new OperationError("unavailable", checked.reason, checked.vars);
+  program = chocolateyTarget(program) ?? program;
+  const helperArgs = appContainerArgs({
+    write: [options.stage, ...(options.write ?? [])].map(real),
+    ...windowsReadRoots(program),
+    deny: options.deny.map(real),
+    denyTop: [os.homedir()],
+    refusal: options.refusal,
+  });
+  await makeOwnFolders(options.stage);
+  return { program, command: [checked.program, ...helperArgs, real(program), ...programArgs], env: { ...windowsEnv(), ...ownFolders(options.stage), PATH: sandboxPath(), HOME: ownFolders(options.stage).USERPROFILE } };
+}
+
 /** Run one program in the sandbox, its output appended to the log. Resolves with the exit code. */
 export async function runSandboxed(program: string, programArgs: string[], options: RunOptions): Promise<{ code: number; stopped: boolean; timedOut: boolean }> {
   const args = programArgs;
@@ -511,18 +609,9 @@ export async function runSandboxed(program: string, programArgs: string[], optio
     await fsp.writeFile(profile, sandboxProfile({ write: [options.stage, os.tmpdir(), "/private/var/folders", ...(options.write ?? [])], deny: options.deny, office: options.office }));
     command = [sandbox.program, "-f", profile, program, ...args];
   } else if (sandbox.backend === "appcontainer") {
-    // The helper is checked again before each use: a file changed since the engine tried it builds nothing.
-    const checked = await checkedHelper();
-    if ("reason" in checked) throw new OperationError("unavailable", checked.reason, checked.vars);
-    program = chocolateyTarget(program) ?? program;
-    const helperArgs = appContainerArgs({
-      write: [options.stage, ...(options.write ?? [])].map(real),
-      ...windowsReadRoots(program),
-      deny: options.deny.map(real),
-      denyTop: [os.homedir()],
-      refusal: refusal!,
-    });
-    command = [checked.program, ...helperArgs, real(program), ...programArgs];
+    const launch = await windowsSandboxCommand(program, programArgs, { ...options, refusal: refusal! });
+    program = launch.program;
+    command = launch.command;
   } else {
     // The folder above the program's (a Python environment's, say) stays readable wherever it is.
     const read = [path.dirname(path.dirname(path.resolve(program)))];
@@ -531,9 +620,6 @@ export async function runSandboxed(program: string, programArgs: string[], optio
     command = [sandbox.program, ...bubblewrapArgs({ write: [options.stage, ...(options.write ?? [])], deny: options.deny, temp: [os.tmpdir()], read, seccomp: 3 }), program, ...args];
   }
   await fsp.appendFile(options.log, `\n$ ${path.basename(program)} ${args.join(" ")}\n`);
-  // On Windows a program is given a home, temporary and application-data folders of its own, in staging:
-  // the person's own are closed to it.
-  if (windows) await makeOwnFolders(options.stage);
   const out = fs.createWriteStream(options.log, { flags: "a" });
   const printed = options.stdout ? fs.createWriteStream(options.stdout) : null;
   return new Promise((resolve, reject) => {
@@ -605,9 +691,23 @@ export async function runSandboxed(program: string, programArgs: string[], optio
       out.end();
       reject(e);
     });
+    // Whatever the program left running in its process group ends with it, as soon as it ends: a process left holding
+    // its output would otherwise keep the run open. Linux's PID namespace and Windows' job end every process anyway;
+    // on macOS one that left the group can outlive it, which is why the profile refuses symbolic links and the engine
+    // reads staging with readStaged.
+    const endGroup = () => {
+      if (windows) return;
+      try {
+        process.kill(-child.pid!, "SIGKILL");
+      } catch {
+        // The group is already gone.
+      }
+    };
+    child.on("exit", endGroup);
     child.on("close", (code) => {
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", onAbort);
+      endGroup();
       let settled = false;
       const done = () => {
         if (settled) return;

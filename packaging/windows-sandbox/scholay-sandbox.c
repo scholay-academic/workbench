@@ -74,7 +74,7 @@
 #include <wchar.h>
 #include <objbase.h>
 
-#define VERSION "2"
+#define VERSION "3"
 #define REFUSED 125
 #define MAX_PATHS 64
 #define LONG_PATH 32768
@@ -483,7 +483,11 @@ static void checkEntry(HANDLE token, wchar_t *path, size_t len, const WIN32_FIND
     wchar_t *target = linkTarget(path);
     int inside = target && within(target, (const wchar_t *)root);
     free(target);
-    if (inside) return;
+    // Its target is checked where it is; the link itself is checked here, as a grant on it would let a program repoint it.
+    if (inside) {
+      checkOne(token, path, (a & FILE_ATTRIBUTE_DIRECTORY) != 0);
+      return;
+    }
     fact(L"path", L"%ls", shown(path));
     refuse(L"link", L"%ls is a link inside a folder that must stay closed, leading out of it, and the sandbox does not check through links", shown(path));
   }
@@ -599,11 +603,37 @@ static int closed(const wchar_t *folder) {
   return 0;
 }
 
+/** Whether a path in long form names a volume's root: a drive (\\?\D:), a share (\\?\UNC\server\share) or a folder a volume is mounted at. */
+static int volumeRoot(const wchar_t *p) {
+  size_t l = trimmed(p);
+  if (startsWith(p, L"\\\\?\\UNC\\")) {
+    int separators = 0;
+    for (size_t i = 8; i < l; i++)
+      if (p[i] == L'\\') separators++;
+    return separators <= 1;
+  }
+  if (startsWith(p, L"\\\\?\\") && l == 6 && p[5] == L':') return 1;
+  static wchar_t volume[LONG_PATH], probe[LONG_PATH];
+  _snwprintf(probe, LONG_PATH - 2, L"%.*ls\\", (int)l, p);
+  probe[LONG_PATH - 2] = 0;
+  if (!GetVolumePathNameW(probe, volume, LONG_PATH)) return 0;
+  size_t v = trimmed(volume);
+  const wchar_t *a = startsWith(volume, L"\\\\?\\") ? volume + 4 : volume;
+  const wchar_t *b = startsWith(p, L"\\\\?\\") ? p + 4 : p;
+  size_t av = v - (size_t)(a - volume), bl = l - (size_t)(b - p);
+  return av == bl && sameName(a, b, bl);
+}
+
 /**
- * Before a tool's folder is granted: refused where it is, holds or lies inside the project, is or holds the person's
- * own folder, or lies directly in it (Desktop, Documents, Downloads: a person's files, not a program's).
+ * Before a tool's folder is granted: refused where it is a volume's root (a program at D:\pandoc.exe would open the
+ * whole drive), where it is, holds or lies inside the project, is or holds the person's own folder, or lies directly
+ * in it (Desktop, Documents, Downloads: a person's files, not a program's).
  */
 static void checkToolPlace(const wchar_t *root) {
+  if (volumeRoot(root)) {
+    fact(L"tool", L"%ls", shown(root));
+    refuse(L"tool-root", L"%ls is a drive's root, and granting it would open the whole drive to the sandbox", shown(root));
+  }
   for (int i = 0; i < closedTreeCount; i++)
     if (within(root, closedTrees[i]) || within(closedTrees[i], root)) {
       fact(L"tool", L"%ls", shown(root));
@@ -616,6 +646,46 @@ static void checkToolPlace(const wchar_t *root) {
       fact(L"folder", L"%ls", shown(closedTops[i]));
       refuse(L"tool-overlap", L"%ls would be opened to the sandbox, and it is, holds or lies directly in %ls, which must stay closed", shown(root), shown(closedTops[i]));
     }
+}
+
+/**
+ * A name of a file, other than this one, that lies outside the folder root, in long form (malloc'd), or NULL where it
+ * has one name, or every name is inside root. A file of more than one name whose names cannot be listed counts as
+ * named outside.
+ */
+static wchar_t *otherName(const wchar_t *path, const wchar_t *root) {
+  HANDLE h = openItself(path, FILE_READ_ATTRIBUTES);
+  if (h == INVALID_HANDLE_VALUE) return NULL;
+  BY_HANDLE_FILE_INFORMATION info;
+  BOOL ok = GetFileInformationByHandle(h, &info);
+  CloseHandle(h);
+  if (!ok || info.nNumberOfLinks <= 1) return NULL;
+  // The names come without their volume ("\dir\file"): the volume is the path's own (\\?\C:).
+  if (!startsWith(path, L"\\\\?\\") || path[5] != L':') return _wcsdup(path);
+  wchar_t *name = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
+  wchar_t *full = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
+  if (!name || !full) refuse(L"other", L"out of memory");
+  DWORD n = LONG_PATH - 8;
+  HANDLE f = FindFirstFileNameW(path, 0, &n, name);
+  if (f == INVALID_HANDLE_VALUE) {
+    free(name);
+    free(full);
+    return _wcsdup(path);
+  }
+  wchar_t *out = NULL;
+  do {
+    _snwprintf(full, LONG_PATH - 1, L"%.6ls%ls", path, name);
+    full[LONG_PATH - 1] = 0;
+    if (!within(full, root)) {
+      out = _wcsdup(full);
+      break;
+    }
+    n = LONG_PATH - 8;
+  } while (FindNextFileNameW(f, &n, name));
+  FindClose(f);
+  free(name);
+  free(full);
+  return out;
 }
 
 /** Before a tool's folder is granted, everything under it: no link (a grant would reach its target) and nothing that must stay closed. */
@@ -636,6 +706,17 @@ static void scanEntry(HANDLE token, wchar_t *path, size_t len, const WIN32_FIND_
     fact(L"tool", L"%ls", shown((const wchar_t *)root));
     fact(L"folder", L"%ls", shown(path));
     refuse(L"tool-overlap", L"%ls would be opened to the sandbox, and it holds %ls, which must stay closed", shown((const wchar_t *)root), shown(path));
+  }
+  if (!(a & FILE_ATTRIBUTE_DIRECTORY)) {
+    // A file with another name outside the folder (a hard link to a file of a project, say): a grant on it is a grant
+    // on that file, wherever it is named.
+    wchar_t *other = otherName(path, (const wchar_t *)root);
+    if (other) {
+      fact(L"tool", L"%ls", shown((const wchar_t *)root));
+      fact(L"path", L"%ls", shown(path));
+      fact(L"other", L"%ls", shown(other));
+      refuse(L"tool-link", L"%ls holds a link, %ls, that is also named %ls, outside it, and the sandbox grants nothing a link leads to", shown((const wchar_t *)root), shown(path), shown(other));
+    }
   }
   if (a & FILE_ATTRIBUTE_DIRECTORY) eachEntry(token, path, len, scanEntry, root);
 }
@@ -1068,6 +1149,26 @@ static int run(int argc, wchar_t **argv) {
   wchar_t *walk = (wchar_t *)malloc(LONG_PATH * sizeof(wchar_t));
   if (!walk) refuse(L"other", L"out of memory");
   for (int k = 0; k < nt; k++) checkOne(checker, tops[k], 1);
+  // The folder that holds each closed folder: a program that could empty it, or change its access list or owner,
+  // could move the closed folder (into staging, say) or open it.
+  for (int k = 0; k < nd; k++) {
+    wchar_t *parent = _wcsdup(denies[k]);
+    if (!parent) refuse(L"other", L"out of memory");
+    size_t l = trimmed(parent);
+    while (l > 0 && parent[l - 1] != L'\\') l--;
+    if (l > 7) {
+      parent[l - 1] = 0;
+      int missing = 0;
+      DWORD access = grantedTo(checker, parent, &missing);
+      DWORD extra = access & (FILE_DELETE_CHILD | WRITE_DAC | WRITE_OWNER | DELETE);
+      if (!missing && extra) {
+        fact(L"path", L"%ls", shown(parent));
+        fact(L"access", L"0x%lx", access);
+        refuse(L"open", L"%ls, which holds a folder that must stay closed, would let the sandbox move or change what is in it (access 0x%lx)", shown(parent), access);
+      }
+    }
+    free(parent);
+  }
   for (int k = 0; k < nd; k++) {
     wcsncpy(walk, denies[k], LONG_PATH - 1);
     walk[LONG_PATH - 1] = 0;
@@ -1186,15 +1287,47 @@ static int run(int argc, wchar_t **argv) {
   return (int)code;
 }
 
+/**
+ * Every person's own folder on this machine, from the profile list (accounts of people: S-1-5-21-…, and Azure AD's
+ * S-1-12-1-…; not the system's service profiles), added to the folders that must stay closed: an administrator's
+ * grant or allow must open none of them.
+ */
+static void closeProfiles(void) {
+  HKEY list;
+  if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList", 0, KEY_READ, &list) != ERROR_SUCCESS) return;
+  for (DWORD k = 0; closedTopCount < MAX_PATHS; k++) {
+    wchar_t sid[256];
+    DWORD sidLength = 256;
+    if (RegEnumKeyExW(list, k, sid, &sidLength, NULL, NULL, NULL, NULL) != ERROR_SUCCESS) break;
+    if (!startsWith(sid, L"S-1-5-21-") && !startsWith(sid, L"S-1-12-1-")) continue;
+    wchar_t place[LONG_PATH];
+    DWORD size = sizeof place;
+    if (RegGetValueW(list, sid, L"ProfileImagePath", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, NULL, place, &size) != ERROR_SUCCESS) continue;
+    closedTops[closedTopCount++] = longForm(place);
+  }
+  RegCloseKey(list);
+}
+
 /** allow: Scholay's containers may list each folder named, that folder alone (run once by an administrator for a folder this account may not change, such as a drive's root). */
 static int allow(int argc, wchar_t **argv) {
   DeriveCapabilityFn deriveCapability = (DeriveCapabilityFn)api(L"kernelbase.dll", "DeriveCapabilitySidsFromName");
   PSID *groupSids = NULL, *capabilitySids = NULL;
   DWORD groupCount = 0, capabilityCount = 0;
   if (!deriveCapability || !deriveCapability(toolsCapability, &groupSids, &groupCount, &capabilitySids, &capabilityCount) || capabilityCount < 1) refuse(L"other", L"the sandbox's capability SID could not be made");
+  // No person's own folder, nor anything in one, is listed (an administrator who mistypes must not open one).
+  closeProfiles();
+  wchar_t profile[LONG_PATH];
+  DWORD pl = GetEnvironmentVariableW(L"USERPROFILE", profile, LONG_PATH);
+  if (pl && pl < LONG_PATH && closedTopCount < MAX_PATHS) closedTops[closedTopCount++] = longForm(profile);
   int failed = 0;
   for (int i = 0; i < argc; i++) {
     wchar_t *folder = longForm(argv[i]);
+    for (int j = 0; j < closedTopCount; j++)
+      if (within(folder, closedTops[j])) {
+        fact(L"tool", L"%ls", shown(folder));
+        fact(L"folder", L"%ls", shown(closedTops[j]));
+        refuse(L"tool-overlap", L"%ls would be listed in the sandbox, and it is or lies in %ls, which must stay closed", shown(folder), shown(closedTops[j]));
+      }
     DWORD r = addFolderOnly(folder, capabilitySids[0], listBits | SYNCHRONIZE);
     if (r == ERROR_SUCCESS)
       say(GetStdHandle(STD_OUTPUT_HANDLE), L"%ls: Scholay's sandbox may list this folder (not what is in its files)\n", shown(folder));
@@ -1223,10 +1356,11 @@ static int grant(int argc, wchar_t **argv) {
   if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &self) || createLowBox(&lowbox, self, TOKEN_ALL_ACCESS, &oa, container, 1, &capability, 0, NULL) < 0 ||
       !DuplicateTokenEx(lowbox, TOKEN_QUERY | TOKEN_IMPERSONATE, NULL, SecurityIdentification, TokenImpersonation, &checker))
     refuse(L"other", L"an AppContainer token could not be made");
-  // The administrator's own folder is not a tool's folder, nor anything directly in it.
+  // No person's own folder (the administrator's or another's) is a tool's folder, nor anything directly in one.
+  closeProfiles();
   wchar_t profile[LONG_PATH];
   DWORD pl = GetEnvironmentVariableW(L"USERPROFILE", profile, LONG_PATH);
-  if (pl && pl < LONG_PATH) closedTops[closedTopCount++] = longForm(profile);
+  if (pl && pl < LONG_PATH && closedTopCount < MAX_PATHS) closedTops[closedTopCount++] = longForm(profile);
   int failed = 0;
   for (int i = 0; i < argc; i++) {
     wchar_t *folder = longForm(argv[i]);

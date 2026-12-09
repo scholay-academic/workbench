@@ -321,8 +321,8 @@ test("a program in the sandbox sends nothing to a datagram Unix socket outside, 
 
 /**
  * A program that starts another, which writes a line to a file every 50 ms for as long as it lives: the
- * program then waits for ever ("wait") or ends at once, leaving it running ("leave"). Started detached
- * where it leaves, so that only the sandbox, not the process group, can end it. The child is given the
+ * program then waits for ever ("wait") or ends at once, leaving it running in its process group ("stay") or
+ * outside it ("leave": started detached, so that only the sandbox, not the process group, can end it). The child is given the
  * program's own standard streams: Node's spawn with streams of its own failed in an AppContainer on GitHub's
  * Windows runner (spawn EPERM), which is about the test's program, not about the sandbox's guarantee.
  */
@@ -332,7 +332,7 @@ const fs = require("node:fs");
 const [mode] = process.argv.slice(2);
 const beat = "setInterval(() => require('node:fs').appendFileSync('beat.txt', 'x'), 50)";
 const child = spawn(process.execPath, ["-e", beat], { stdio: "inherit", detached: mode === "leave" });
-if (mode === "leave") { child.unref(); setTimeout(() => process.exit(0), 600); }
+if (mode === "leave" || mode === "stay") { child.unref(); setTimeout(() => process.exit(0), 600); }
 else setInterval(() => {}, 1000);
 `;
 
@@ -366,10 +366,29 @@ test("a program stopped in the sandbox ends with every process it started", { sk
   }
 });
 
+test("a process a program leaves running in its process group ends with it in the sandbox", { skip: unless(isolated) }, async () => {
+  needs(isolated);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-sandbox-stay-"));
+  try {
+    const stage = path.join(root, "staging", "b1");
+    await fs.mkdir(stage, { recursive: true });
+    await fs.writeFile(path.join(stage, "spawner.cjs"), spawner);
+    const log = path.join(stage, "log.txt");
+    const r = await runSandboxed(process.execPath, [...nodeFlags, "spawner.cjs", "stay"], { cwd: stage, stage, deny: [], log, limitMs: 60_000 });
+    assert.equal(r.code, 0, await fs.readFile(log, "utf8"));
+    // The child holds the program's output; the run ends when the program does, not at its time limit.
+    assert.equal(r.timedOut, false, "the run waited for the child the program left");
+    assert.ok(await fs.stat(path.join(stage, "beat.txt")), "the child ran");
+    assert.equal(await stillBeating(path.join(stage, "beat.txt")), false, "a child the program left running in its group outlived it");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
 const leaves =
   isolated ||
   (state.backend === "sandbox-exec"
-    ? "macOS's sandbox-exec holds what a program may touch, not its processes: a child that leaves the process group outlives the program (a stop still ends the group, tested above)"
+    ? "macOS's sandbox-exec holds what a program may touch, not its processes: a child that leaves the process group outlives the program (one in the group ends with it, tested above). It stays in the sandbox, may make no symbolic link, and the engine reads staging without following one (tests/outputs/probes.test.ts)"
     : false);
 
 test("a program's processes end with it in the sandbox, also one it left running", { skip: state.backend === "sandbox-exec" ? leaves : unless(leaves) }, async () => {

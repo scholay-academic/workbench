@@ -22,7 +22,7 @@ import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
 import { atomicJson, digest } from "../kernel/files.ts";
 import { configFile, dumpManuscriptFile, projectPath, readManuscriptFile, storedConfig, type ProjectConfig } from "../projects/config.ts";
-import { findProgram, runSandboxed } from "../outputs/sandbox.ts";
+import { findProgram, readStaged, runSandboxed } from "../outputs/sandbox.ts";
 import { chapterOrder } from "./anchors.ts";
 
 export type ChapterConversion = {
@@ -110,8 +110,8 @@ async function plan(engine: Engine, projectId: string): Promise<Planned> {
       const staged = path.join("chapters", `${i}.md`);
       await fs.writeFile(path.join(stage, staged), markdown);
       const r = await runSandboxed(pandoc, ["--eol=lf", "--from", chapterReader, "--metadata-file", "typesetting.yaml", "--to", "writer.lua", "--output", `chapters/${i}.tex`, staged], { cwd: stage, stage, deny: [project.root], log, limitMs: 120_000 });
-      if (r.code !== 0) throw new OperationError("internal", `Pandoc could not write ${rel} back as LaTeX: ${(await fs.readFile(log, "utf8")).slice(-600)}`);
-      const back = await fs.readFile(path.join(stage, "chapters", `${i}.tex`), "utf8");
+      if (r.code !== 0) throw new OperationError("internal", `Pandoc could not write ${rel} back as LaTeX: ${(await readStaged(stage, log, "utf8").catch(() => "")).slice(-600)}`);
+      const back = await readStaged(stage, path.join(stage, "chapters", `${i}.tex`), "utf8");
       const differences = texDifferences(tex, back, macros.headings);
       if (differences.length) report.same = false;
       texts.set(target, markdown);

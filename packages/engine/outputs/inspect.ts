@@ -14,7 +14,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { digest, fileDigest, isWithin } from "../kernel/files.ts";
+import { digest, isWithin } from "../kernel/files.ts";
 import { fontDirs, officeDirs } from "../kernel/platform.ts";
 import { zipItems, type ZipItem } from "../kernel/zip.ts";
 import { tr } from "../../core/i18n.ts";
@@ -36,7 +36,7 @@ import {
   type Unmeasured,
 } from "../../core/output-facts.ts";
 import { OperationError } from "../errors.ts";
-import { findProgram, runSandboxed, sandboxState } from "./sandbox.ts";
+import { findProgram, readStaged, runSandboxed, sandboxState } from "./sandbox.ts";
 
 const readers = ["pdfinfo", "pdftotext", "pdffonts", "pdfimages", "pdftoppm"] as const;
 export type InspectTools = Record<(typeof readers)[number] | "soffice", string | null>;
@@ -145,7 +145,7 @@ class Reader {
     const r = await runSandboxed(file, args, { cwd: this.o.stage, stage: this.o.stage, deny: this.o.deny, log: path.join(this.o.stage, "log.txt"), signal: this.o.signal, limitMs: programLimit, stdout: printed }).catch(() => null);
     const out = writes ?? printed;
     if (!r || r.code !== 0 || !fs.existsSync(out)) return void this.miss(facts, { text: unmeasuredNotes.failed, vars: { program } });
-    return fsp.readFile(out, "utf8");
+    return readStaged(this.o.stage, out, "utf8");
   }
 
   /** The facts of a staged PDF: whatever each program could read. */
@@ -161,7 +161,7 @@ class Reader {
       await fsp.mkdir(dir, { recursive: true });
       if ((await this.read("pdftoppm", ["-r", "72", "-gray", file, path.join(dir, "p")], pdfProgramFacts.pdftoppm)) !== undefined) {
         const pages = (await fsp.readdir(dir)).sort((a, b) => a.length - b.length || a.localeCompare(b));
-        read.pixels = await Promise.all(pages.map(async (p) => (await fileDigest(path.join(dir, p))).slice(0, 16)));
+        read.pixels = await Promise.all(pages.map(async (p) => digest(await readStaged(this.o.stage, path.join(dir, p))).slice(0, 16)));
       }
     }
     return pdfFacts(read, hash);

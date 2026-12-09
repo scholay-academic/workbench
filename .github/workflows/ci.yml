@@ -111,7 +111,7 @@ jobs:
       - run: npm ci
       # The sandbox's guarantees and the probes of attacks on it (tests/outputs/probes.test.ts: on Windows, the
       # helper's own checks; on every system, a forged refusal, a link left in staging, a name looked up).
-      - run: node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test --test-timeout=300000 --test-force-exit --test-reporter=spec tests/outputs/sandbox.test.ts tests/outputs/probes.test.ts
+      - run: node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test --test-timeout=300000 --test-reporter=spec tests/outputs/sandbox.test.ts tests/outputs/probes.test.ts tests/outputs/probes-windows.test.ts
         env:
           SCHOLAY_REQUIRE_BUILDS: "1"
   windows-helper:
@@ -122,7 +122,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev
+      # The versions the committed file was built with (build.sh); another version would differ byte for byte and say
+      # nothing about the file, so a version that is not there fails here, by name.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64=13.2.0-6ubuntu1+26.1 gcc-mingw-w64-x86-64-win32=13.2.0-6ubuntu1+26.1 binutils-mingw-w64-x86-64=2.41.90.20240122-1ubuntu1+11.4 mingw-w64-x86-64-dev=11.0.1-3build1
+          x86_64-w64-mingw32-gcc --version | head -1
+          dpkg-query -W gcc-mingw-w64-x86-64-win32 binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev
       - run: sh packaging/windows-sandbox/build.sh "$RUNNER_TEMP/scholay-sandbox.exe"
       - run: |
           cmp "$RUNNER_TEMP/scholay-sandbox.exe" packaging/windows-sandbox/scholay-sandbox.exe

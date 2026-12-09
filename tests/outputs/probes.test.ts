@@ -9,7 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { findProgram, runSandboxed, sandboxReason, sandboxState } from "../../packages/engine/outputs/sandbox.ts";
+import { findProgram, readStaged, runSandboxed, sandboxReason, sandboxState, windowsHelperPath } from "../../packages/engine/outputs/sandbox.ts";
+import { place } from "./probe-place.ts";
 
 const state = await sandboxState();
 const isolated = state.backend ? false : `no sandbox here: ${sandboxReason(state)}`;
@@ -23,41 +24,18 @@ const needs = (reason: string | false) => {
   if (reason) assert.fail(reason);
 };
 
-/** Outside every temporary folder, as a real project is (the repository's own cache folder). */
-const outsideRoot = path.join(import.meta.dirname, "../../node_modules/.cache");
-
-/** A staging folder and a project of their own for one probe, removed after it. */
-async function place(name: string) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), `scholay-probe-${name}-`));
-  await fs.mkdir(outsideRoot, { recursive: true });
-  const projectRoot = await fs.mkdtemp(path.join(outsideRoot, `scholay-probe-${name}-`));
-  const project = path.join(projectRoot, "project");
-  const stage = path.join(root, "staging", "b1");
-  await fs.mkdir(project, { recursive: true });
-  await fs.mkdir(stage, { recursive: true });
-  const log = path.join(stage, "log.txt");
-  await fs.writeFile(log, "");
-  const cleanups: Array<() => Promise<unknown>> = [];
-  return {
-    root,
-    project,
-    stage,
-    log,
-    cleanups,
-    async close() {
-      for (const c of cleanups.reverse()) await c().catch(() => undefined);
-      await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-      await fs.rm(projectRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-    },
-  };
-}
-
 /** A small Node program, given as -e (no main script, whose real path Node would look up through closed folders). */
 const node = (code: string) => ["-e", code];
 const icacls = (...args: string[]) => execFileSync("icacls", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 /** Whether an access list names one of Scholay's capabilities (S-1-15-3-…), as icacls prints a SID it cannot name. */
 const namesCapability = (file: string) => /S-1-15-3-/.test(icacls(file));
-const refusedFor = (kind: RegExp) => (e: any) => e.code === "unavailable" && kind.test(JSON.stringify(e.data ?? {}));
+/** The helper's refusal of that kind exactly, naming that file. */
+const refusedFor = (kind: string, named: RegExp) => (e: any) => {
+  assert.equal(e.code, "unavailable", e.message);
+  assert.equal(e.data?.kind, kind, JSON.stringify(e.data ?? {}));
+  assert.match(JSON.stringify(e.data), named);
+  return true;
+};
 
 // Probe 1. A project file deep enough that its folder and "\*" pass MAX_PATH, opened to every app container.
 test("on Windows, a project file at a path over 300 characters opened to all app containers is found and refused", { skip: skipUnlessWindows }, async () => {
@@ -73,7 +51,7 @@ test("on Windows, a project file at a path over 300 characters opened to all app
     const read = path.join(p.stage, "read.txt");
     await assert.rejects(
       runSandboxed(process.execPath, node(`const fs = require("fs"); fs.writeFileSync(${JSON.stringify(read)}, fs.readFileSync(${JSON.stringify(`\\\\?\\${file}`)}, "utf8"))`), { cwd: p.stage, stage: p.stage, deny: [p.project], log: p.log, limitMs: 60_000 }),
-      refusedFor(/secret\.txt/),
+      refusedFor("open", /secret\.txt/),
     );
     await assert.rejects(fs.stat(read), "nothing ran, and the text was not read");
   } finally {
@@ -92,7 +70,7 @@ test("on Windows, a project file the sandbox could delete, or run, is refused, a
     icacls(doomed, "/setintegritylevel", "L");
     await assert.rejects(
       runSandboxed(process.execPath, node(`require("fs").unlinkSync(${JSON.stringify(doomed)})`), { cwd: p.stage, stage: p.stage, deny: [p.project], log: p.log, limitMs: 60_000 }),
-      refusedFor(/doomed\.txt/),
+      refusedFor("open", /doomed\.txt/),
     );
     assert.equal(await fs.readFile(doomed, "utf8"), "the project's own text");
     // Execute alone: a file mapped as an image or an execute-only section is read all the same.
@@ -102,7 +80,7 @@ test("on Windows, a project file the sandbox could delete, or run, is refused, a
     icacls(runnable, "/grant", "*S-1-15-2-1:(X)");
     await assert.rejects(
       runSandboxed(process.execPath, node(`require("fs").writeFileSync("ran.txt", "x")`), { cwd: p.stage, stage: p.stage, deny: [p.project], log: p.log, limitMs: 60_000 }),
-      refusedFor(/runnable\.txt/),
+      refusedFor("open", /runnable\.txt/),
     );
     await assert.rejects(fs.stat(path.join(p.stage, "ran.txt")));
   } finally {
@@ -126,7 +104,7 @@ test("on Windows, a tool folder holding a junction to the person's files is refu
     const read = path.join(p.stage, "read.txt");
     await assert.rejects(
       runSandboxed(program, node(`const fs = require("fs"); fs.writeFileSync(${JSON.stringify(read)}, fs.readFileSync(${JSON.stringify(path.join(tool, "link", "secret.txt"))}, "utf8"))`), { cwd: p.stage, stage: p.stage, deny: [p.project], log: p.log, limitMs: 60_000 }),
-      refusedFor(/tool-link|link/),
+      refusedFor("tool-link", /\\\\link"/),
     );
     await assert.rejects(fs.stat(read));
     assert.equal(namesCapability(target), false, icacls(target));
@@ -151,13 +129,134 @@ test("on Windows, a tool folder that holds the project is refused before any acc
     await fs.writeFile(secret, "the project's own text");
     await assert.rejects(
       runSandboxed(program, node(`require("fs").writeFileSync("ran.txt", "x")`), { cwd: p.stage, stage: p.stage, deny: [project], log: p.log, limitMs: 60_000 }),
-      refusedFor(/tool-overlap|must stay closed/),
+      refusedFor("tool-overlap", /project/),
     );
     await assert.rejects(fs.stat(path.join(p.stage, "ran.txt")));
     assert.equal(namesCapability(secret), false, icacls(secret));
     assert.equal(namesCapability(tool), false, icacls(tool));
   } finally {
     await p.close();
+  }
+});
+
+// Probe 4b. A program at a drive's root: its folder would be the whole drive, granted to every later build.
+test("on Windows, a program at a drive's root is refused before the drive is granted", { skip: skipUnlessWindows }, async () => {
+  needs(windows ? isolated : onWindows);
+  const p = await place("driveroot");
+  // The runner's work drive (D:) where it has one, else the system drive: an administrator may write its root.
+  const drive = (await fs.stat("D:\\").catch(() => null)) ? "D:\\" : path.parse(os.tmpdir()).root;
+  const program = path.join(drive, `scholay-probe-node-${randomUUID().slice(0, 8)}.exe`);
+  p.cleanups.push(() => fs.rm(program, { force: true }));
+  try {
+    await fs.copyFile(process.execPath, program);
+    await assert.rejects(
+      runSandboxed(program, node(`require("fs").writeFileSync("ran.txt", "x")`), { cwd: p.stage, stage: p.stage, deny: [p.project], log: p.log, limitMs: 60_000 }),
+      refusedFor("tool-root", new RegExp(drive[0])),
+    );
+    await assert.rejects(fs.stat(path.join(p.stage, "ran.txt")));
+    assert.equal(/S-1-15-3-/.test(icacls(drive)), false, icacls(drive));
+  } finally {
+    await p.close();
+  }
+});
+
+// Probe 4c. A hard link in a tool's folder to a file of one project: the grant would land on that file, for every build.
+test("on Windows, a tool folder holding a second name of a project's file is refused, and no other build reads the file", { skip: skipUnlessWindows }, async () => {
+  needs(windows ? isolated : onWindows);
+  const a = await place("hardtool-a");
+  const b = await place("hardtool-b");
+  const tool = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-probe-tool-"));
+  a.cleanups.push(() => fs.rm(tool, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  try {
+    const program = path.join(tool, "node.exe");
+    await fs.copyFile(process.execPath, program);
+    const secret = path.join(a.project, "secret.txt");
+    await fs.writeFile(secret, "project A's own text");
+    // A hard link needs both names on one volume: the tool's folder is moved beside project A where the temporary folder is elsewhere.
+    let linked = path.join(tool, "data.txt");
+    try {
+      await fs.link(secret, linked);
+    } catch {
+      const near = await fs.mkdtemp(path.join(path.dirname(path.dirname(a.project)), "scholay-probe-tool-"));
+      a.cleanups.push(() => fs.rm(near, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+      await fs.copyFile(process.execPath, path.join(near, "node.exe"));
+      linked = path.join(near, "data.txt");
+      await fs.link(secret, linked);
+    }
+    const runner = path.join(path.dirname(linked), "node.exe");
+    const read = (p: typeof a) => runSandboxed(runner, node(`require("fs").writeFileSync("read.txt", require("fs").readFileSync(${JSON.stringify(secret)}, "utf8"))`), { cwd: p.stage, stage: p.stage, deny: [p.project], log: p.log, limitMs: 60_000 });
+    await assert.rejects(read(a), refusedFor("tool-link", /data\.txt/));
+    await assert.rejects(read(b), refusedFor("tool-link", /data\.txt/));
+    await assert.rejects(fs.stat(path.join(b.stage, "read.txt")), "another project's build read the file");
+    assert.equal(namesCapability(secret), false, icacls(secret));
+  } finally {
+    await b.close();
+    await a.close();
+  }
+});
+
+// Probe 4d. A link inside the project that stays inside, whose own access list opens it: a program could repoint it.
+test("on Windows, a link inside the project whose own access list opens it is refused", { skip: skipUnlessWindows }, async () => {
+  needs(windows ? isolated : onWindows);
+  const p = await place("innerlink");
+  try {
+    await fs.mkdir(path.join(p.project, "chapters"));
+    await fs.writeFile(path.join(p.project, "chapters", "one.md"), "the project's own text");
+    const link = path.join(p.project, "also");
+    await fs.symlink(path.join(p.project, "chapters"), link, "junction");
+    icacls(link, "/L", "/grant", "*S-1-15-2-1:(F)");
+    await assert.rejects(
+      runSandboxed(process.execPath, node(`require("fs").writeFileSync("ran.txt", "x")`), { cwd: p.stage, stage: p.stage, deny: [p.project], log: p.log, limitMs: 60_000 }),
+      refusedFor("open", /also/),
+    );
+    await assert.rejects(fs.stat(path.join(p.stage, "ran.txt")));
+  } finally {
+    await p.close();
+  }
+});
+
+// Probe 4e. The folder holding the project, opened so that a program could empty it: the project could be moved.
+test("on Windows, a project whose folder above lets the sandbox move it is refused", { skip: skipUnlessWindows }, async () => {
+  needs(windows ? isolated : onWindows);
+  const p = await place("parent");
+  try {
+    await fs.writeFile(path.join(p.project, "secret.txt"), "the project's own text");
+    const parent = path.dirname(p.project);
+    icacls(parent, "/grant", "*S-1-15-2-1:(DC)");
+    await assert.rejects(
+      runSandboxed(process.execPath, node(`require("fs").renameSync(${JSON.stringify(p.project)}, "moved")`), { cwd: p.stage, stage: p.stage, deny: [p.project], log: p.log, limitMs: 60_000 }),
+      refusedFor("open", new RegExp(path.basename(parent))),
+    );
+    assert.equal(await fs.readFile(path.join(p.project, "secret.txt"), "utf8"), "the project's own text");
+  } finally {
+    await p.close();
+  }
+});
+
+// Probe 4f. An administrator's grant or allow of a person's own folder (a mistyped path): refused, nothing changed.
+test("on Windows, the helper's grant and allow refuse a person's own folder and what lies directly in it", { skip: skipUnlessWindows }, async () => {
+  needs(windows ? isolated : onWindows);
+  const documents = path.join(os.homedir(), `scholay-probe-${randomUUID().slice(0, 8)}`);
+  await fs.mkdir(documents);
+  try {
+    for (const command of ["grant", "allow"]) {
+      for (const folder of [os.homedir(), documents]) {
+        let code = 0;
+        let said = "";
+        try {
+          execFileSync(windowsHelperPath(), [command, folder], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+        } catch (e: any) {
+          code = e.status;
+          said = `${e.stdout}${e.stderr}`;
+        }
+        assert.equal(code, 125, `${command} ${folder}: ${said}`);
+        assert.match(said, /must stay closed/);
+      }
+    }
+    assert.equal(namesCapability(documents), false, icacls(documents));
+    assert.equal(namesCapability(os.homedir()), false, icacls(os.homedir()));
+  } finally {
+    await fs.rm(documents, { recursive: true, force: true });
   }
 });
 
@@ -260,11 +359,69 @@ test("an output a program left as a symbolic link is removed, wherever it points
     const r = await runSandboxed(process.execPath, node(code), { cwd: p.stage, stage: p.stage, deny: [p.project], log: p.log, limitMs: 60_000 });
     assert.equal(r.code, 0, await fs.readFile(p.log, "utf8"));
     const made = await fs.readFile(path.join(p.stage, "made.txt"), "utf8");
-    // Windows refuses a sandboxed program a symbolic link (it holds no privilege to make one); elsewhere it is made.
-    if (!windows) assert.equal(made, "link");
+    // Windows refuses a sandboxed program a symbolic link (it holds no privilege to make one), and so does Scholay's
+    // macOS profile; in bubblewrap it is made, and removed.
+    if (state.backend === "bubblewrap") assert.equal(made, "link");
+    if (state.backend === "sandbox-exec") assert.equal(made, "EPERM");
     await assert.rejects(fs.lstat(path.join(p.stage, "out.pdf")));
     if (made === "link") assert.match(await fs.readFile(p.log, "utf8"), /removed: .*out\.pdf/);
     assert.equal(await fs.readFile(elsewhere, "utf8"), "not staging's");
+  } finally {
+    await p.close();
+  }
+});
+
+// A process the program leaves running, outside its process group, plants a link after the engine has looked. On
+// macOS sandbox-exec does not end it (Linux's PID namespace and Windows' job do): Scholay's profile refuses it a
+// symbolic link, and the engine reads staging without following one whenever it reads.
+test("a process the program leaves behind cannot plant a link the engine then reads", { skip: skipUnlessIsolated }, async (t) => {
+  needs(isolated);
+  const p = await place("linger");
+  try {
+    const secret = path.join(p.project, "secret.txt");
+    await fs.writeFile(secret, "the project's own text");
+    // Node in an AppContainer cannot open the null device, so there the child is given the program's own streams.
+    const inner = `require("fs").writeFileSync("started.txt", "x"); setTimeout(() => { try { require("fs").symlinkSync(${JSON.stringify(secret)}, "out.pdf"); require("fs").writeFileSync("planted.txt", "MADE"); } catch (e) { require("fs").writeFileSync("planted.txt", e.code || String(e)); } }, 1500)`;
+    const code = `const c = require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(inner)}], { detached: true, stdio: ${JSON.stringify(windows ? "inherit" : "ignore")} }); c.unref();`;
+    const r = await runSandboxed(process.execPath, node(code), { cwd: p.stage, stage: p.stage, deny: [p.project], log: p.log, limitMs: 60_000 });
+    assert.equal(r.code, 0, await fs.readFile(p.log, "utf8"));
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const started = !!(await fs.stat(path.join(p.stage, "started.txt")).catch(() => null));
+    const planted = await fs.readFile(path.join(p.stage, "planted.txt"), "utf8").catch(() => "never tried: the child had ended");
+    t.diagnostic(`child started: ${started}; its link: ${planted}`);
+    const out = path.join(p.stage, "out.pdf");
+    const there = await fs.lstat(out).catch(() => null);
+    if (there) await assert.rejects(readStaged(p.stage, out), (e: any) => e.code === "refused", "the engine read a link planted after the program ended");
+    assert.equal(await fs.readFile(secret, "utf8"), "the project's own text");
+  } finally {
+    await p.close();
+  }
+});
+
+// The engine's own read of staging, on every system and without a sandbox: a link, a folder that is a link, or a
+// file with a second name is refused whenever it is read, and a plain file is read.
+test("the engine reads a staged file only when it is a plain file in staging", async (t) => {
+  const p = await place("readstaged");
+  try {
+    const secret = path.join(p.project, "secret.txt");
+    await fs.writeFile(secret, "the project's own text");
+    await fs.writeFile(path.join(p.stage, "plain.txt"), "staged");
+    assert.equal(await readStaged(p.stage, "plain.txt", "utf8"), "staged");
+    assert.equal(await readStaged(p.stage, path.join(p.stage, "plain.txt"), "utf8"), "staged");
+    const refused = (e: any) => e.code === "refused";
+    await assert.rejects(readStaged(p.stage, secret), refused, "a path outside staging");
+    await assert.rejects(readStaged(p.stage, "../../outside.txt"), refused, "a path leading out");
+    // A folder that is a link to the project: a junction on Windows (no privilege needed), a symbolic link elsewhere.
+    await fs.symlink(p.project, path.join(p.stage, "dir"), process.platform === "win32" ? "junction" : "dir");
+    await assert.rejects(readStaged(p.stage, path.join("dir", "secret.txt")), refused, "a file under a folder that is a link");
+    await fs.link(secret, path.join(p.stage, "hard.txt")).then(
+      () => assert.rejects(readStaged(p.stage, "hard.txt"), refused, "a file with a second name"),
+      (e) => t.diagnostic(`a hard link could not be made here (${e.code})`),
+    );
+    await fs.symlink(secret, path.join(p.stage, "out.pdf"), "file").then(
+      () => assert.rejects(readStaged(p.stage, "out.pdf"), refused, "a symbolic link"),
+      (e) => t.diagnostic(`a symbolic link could not be made here (${e.code}), which this account may not do`),
+    );
   } finally {
     await p.close();
   }
@@ -311,7 +468,10 @@ test("on Windows, a program in the sandbox cannot have the print spooler write a
     t.diagnostic(`outside the sandbox the spooler ${control ? "wrote the file" : `did not write it (${await fs.readFile(path.join(p.root, "control.json"), "utf8").catch(() => "")}), so this run shows less`}`);
     const outside = path.join(p.root, "printed.pdf");
     const r = await runSandboxed(python!, ["-I", "spool.py", outside, "spool.json"], { cwd: p.stage, stage: p.stage, deny: [p.project], log: p.log, limitMs: 60_000 });
-    t.diagnostic(`in the sandbox: exit ${r.code}, ${await fs.readFile(path.join(p.stage, "spool.json"), "utf8").catch(() => "no result")}`);
+    const said = await fs.readFile(path.join(p.stage, "spool.json"), "utf8").catch(() => "");
+    t.diagnostic(`in the sandbox: exit ${r.code}, ${said || "no result"}`);
+    // The probe itself ran and reached the spooler's API: otherwise nothing below would show anything.
+    assert.match(said, /"open": "(OPENED|error \d+)"/, `the probe did not run in the sandbox: ${await fs.readFile(p.log, "utf8")}`);
     await new Promise((resolve) => setTimeout(resolve, 5000));
     await assert.rejects(fs.stat(outside), "the spooler wrote a file outside staging for the sandboxed program");
   } finally {
