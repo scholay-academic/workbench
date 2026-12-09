@@ -153,7 +153,7 @@ export const sandboxInstallOf = (backend: SandboxBackend) => (backend === "bubbl
  * file against it before each use and builds nothing with a helper that differs; CI builds the helper again
  * from its source and compares.
  */
-export const windowsSandboxSha256 = "931daf02f9efb5b0bde064c465fd1d0ab3666a76296e0fda11f1c61f08683b20";
+export const windowsSandboxSha256 = "b86540ef8cbc3e7537b7da39bb510c3878740468aee31cbf43d4cb020af267ac";
 
 /**
  * The Windows helper's arguments for one program: the folders the program may write (granted to this run's
@@ -186,7 +186,7 @@ export const appContainerRefusalIn = (said: string) => /^scholay-sandbox: refuse
 export function appContainerChecksOf(printed: string) {
   const out: Array<{ what: string; target: string; allowed: boolean; error?: string }> = [];
   for (const line of printed.split(/\r?\n/)) {
-    const m = /^(connect|read|list|write) (.+?) (allowed|refused(?: (\S+))?)$/.exec(line.trim());
+    const m = /^(connect|read|list|write|stat|long) (.+?) (allowed|refused(?: (\S+))?)$/.exec(line.trim());
     if (m) out.push({ what: m[1], target: m[2], allowed: m[3] === "allowed", ...(m[4] ? { error: m[4] } : {}) });
   }
   return out;

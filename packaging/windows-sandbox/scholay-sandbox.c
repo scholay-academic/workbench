@@ -5,6 +5,7 @@
  *   scholay-sandbox run [--read DIR]... [--write DIR]... [--deny DIR]... [--deny-top DIR]...
  *                       [--memory MB] [--processes N] [--stop-on-input] -- PROGRAM [ARG]...
  *   scholay-sandbox check [--connect HOST:PORT]... [--read FILE]... [--list DIR]... [--write FILE]...
+ *                         [--stat PATH]... [--long PATH]...
  *   scholay-sandbox version
  *
  * `run` starts PROGRAM in an AppContainer of its own, made for this run and given no capability but
@@ -384,6 +385,22 @@ static void tryFile(const wchar_t *what, const wchar_t *target) {
     }
     return;
   }
+  if (!wcscmp(what, L"stat")) {
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    if (GetFileAttributesExW(target, GetFileExInfoStandard, &data))
+      say(out, L"stat %ls allowed\n", target);
+    else
+      say(out, L"stat %ls refused %lu\n", target, GetLastError());
+    return;
+  }
+  if (!wcscmp(what, L"long")) {
+    wchar_t buf[LONG_PATH];
+    if (GetLongPathNameW(target, buf, LONG_PATH))
+      say(out, L"long %ls allowed\n", target);
+    else
+      say(out, L"long %ls refused %lu\n", target, GetLastError());
+    return;
+  }
   int write = !wcscmp(what, L"write");
   HANDLE h = CreateFileW(target, write ? GENERIC_WRITE : GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, write ? CREATE_NEW : OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | (write ? FILE_FLAG_DELETE_ON_CLOSE : 0), NULL);
   if (h == INVALID_HANDLE_VALUE)
@@ -406,6 +423,10 @@ static int check(int argc, wchar_t **argv) {
       tryFile(L"list", argv[i + 1]);
     else if (!wcscmp(argv[i], L"--write"))
       tryFile(L"write", argv[i + 1]);
+    else if (!wcscmp(argv[i], L"--stat"))
+      tryFile(L"stat", argv[i + 1]);
+    else if (!wcscmp(argv[i], L"--long"))
+      tryFile(L"long", argv[i + 1]);
   }
   WSACleanup();
   return 0;

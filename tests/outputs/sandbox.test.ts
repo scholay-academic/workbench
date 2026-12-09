@@ -398,7 +398,7 @@ test("on Windows, a project whose access list would open it to the sandbox is re
     const ran = path.join(stage, "ran.txt");
     await assert.rejects(
       runSandboxed(process.execPath, ["-e", `require("node:fs").writeFileSync(${JSON.stringify(ran)}, "x")`], { cwd: stage, stage, deny: [project], log, limitMs: 60_000 }),
-      (e: any) => e.code === "unavailable" && /one\.md/.test(e.vars?.reason ?? ""),
+      (e: any) => e.code === "unavailable" && /one\.md/.test(e.data?.reason ?? ""),
     );
     await assert.rejects(fs.stat(ran));
   } finally {
