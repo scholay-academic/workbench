@@ -17,19 +17,30 @@ test("a record replaced again and again is never read as missing, by any of the 
     let reading = true;
     const seen = { json: 0, text: 0, digest: 0, stat: 0, held: 0 };
     const raw: Record<string, number> = {};
-    const readers = [
-      // readJson with a fallback must never give the fallback for a record that exists.
-      (async () => { while (reading) { const r = await readJson<any>(file, missing as any); assert.notEqual(r, missing, "readJson gave its fallback for a record that exists"); assert.equal(typeof r.n, "number"); seen.json++; } })(),
-      (async () => { while (reading) { assert.equal(typeof JSON.parse(await readReplaced(file, "utf8")).n, "number"); seen.text++; } })(),
-      (async () => { while (reading) { assert.notEqual(await currentDigest(file), null, "currentDigest said a record that exists is absent"); seen.digest++; } })(),
-      (async () => { while (reading) { assert.ok((await statReplaced(file)).size > 0); seen.stat++; } })(),
-      // A reader that keeps the file open a moment (Windows' timers make that about 15 ms there).
+    // Each failure of an engine reader is kept with when it began and ended, against when each replace ran.
+    const failures: { kind: string; error: string; from: number; to: number }[] = [];
+    const writes: [number, number][] = [];
+    const reader = (kind: keyof typeof seen, read: () => Promise<void>) =>
       (async () => {
         while (reading) {
-          await readWhileReplaced(file, async () => { const h = await fs.open(file, "r"); try { await h.readFile(); await pause(1); } finally { await h.close(); } });
-          seen.held++;
+          const from = performance.now();
+          try {
+            await read();
+            seen[kind]++;
+          } catch (e: any) {
+            failures.push({ kind, error: e?.code ?? e?.message ?? String(e), from, to: performance.now() });
+            if (failures.length > 20) return;
+          }
         }
-      })(),
+      })();
+    const readers = [
+      // readJson with a fallback must never give the fallback for a record that exists.
+      reader("json", async () => { const r = await readJson<any>(file, missing as any); assert.notEqual(r, missing, "readJson gave its fallback for a record that exists"); assert.equal(typeof r.n, "number"); }),
+      reader("text", async () => { assert.equal(typeof JSON.parse(await readReplaced(file, "utf8")).n, "number"); }),
+      reader("digest", async () => { assert.notEqual(await currentDigest(file), null, "currentDigest said a record that exists is absent"); }),
+      reader("stat", async () => { assert.ok((await statReplaced(file)).size > 0); }),
+      // A reader that keeps the file open a moment (Windows' timers make that about 15 ms there).
+      reader("held", () => readWhileReplaced(file, async () => { const h = await fs.open(file, "r"); try { await h.readFile(); await pause(1); } finally { await h.close(); } })),
       // A plain fs.readFile, as code that bypassed the helpers would read: what it meets is counted, not judged.
       (async () => { while (reading) { await fs.readFile(file, "utf8").then(() => (raw.ok = (raw.ok ?? 0) + 1), (e) => (raw[e.code] = (raw[e.code] ?? 0) + 1)); await pause(0); } })(),
     ];
@@ -38,12 +49,26 @@ test("a record replaced again and again is never read as missing, by any of the 
     let otherSaw = "";
     other.stdout.on("data", (d) => (otherSaw += d));
     await pause(200);
-    for (let n = 1; n <= 200; n++) await atomicJson(file, { n });
-    reading = false;
-    other.stdin.write("stop\n");
+    try {
+      for (let n = 1; n <= 200; n++) {
+        const from = performance.now();
+        await atomicJson(file, { n });
+        writes.push([from, performance.now()]);
+      }
+    } finally {
+      reading = false;
+      other.stdin.end("stop\n");
+    }
     await new Promise((r) => other.on("close", r));
     await Promise.all(readers);
+    for (const f of failures.slice(0, 10)) {
+      const during = writes.filter(([a, b]) => a < f.to && b > f.from).length;
+      const before = writes.filter(([, b]) => b <= f.from).at(-1);
+      const after = writes.find(([a]) => a >= f.to);
+      t.diagnostic(`${f.kind} failed with ${f.error} after ${(f.to - f.from).toFixed(1)} ms; replaces overlapping it ${during}; last replace ended ${before ? (f.from - before[1]).toFixed(1) : "-"} ms before it began; next began ${after ? (after[0] - f.to).toFixed(1) : "-"} ms after it failed`);
+    }
     t.diagnostic(`${process.platform}: engine readers ${JSON.stringify(seen)}; plain fs.readFile in the engine ${JSON.stringify(raw)}; another process's readFileSync ${otherSaw.trim()}`);
+    assert.deepEqual(failures.map((f) => `${f.kind}: ${f.error}`), [], "an engine reader failed while the record was replaced");
     for (const [k, v] of Object.entries(seen)) assert.ok(v > 0, `the ${k} reader never read`);
     const others = JSON.parse(otherSaw);
     for (const code of Object.keys({ ...raw, ...others })) assert.ok(["ok", "ENOENT", "EPERM"].includes(code), `a plain reader met ${code}`);
