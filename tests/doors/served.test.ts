@@ -291,6 +291,30 @@ test("a folder of static files is served behind the same token; the cookie a bro
     const second = String(json.headers["set-cookie"]?.[0]).split(";")[0];
     assert.notEqual(second, pair);
     assert.equal((await get("/", { Cookie: second })).status, 200);
+    // A browser's own form post, with the headers Chromium sends: the sign-in page's referrer policy keeps the
+    // origin, so the post carries it (under no-referrer Chromium sends `Origin: null`, which stays refused).
+    assert.equal(asked.headers["referrer-policy"], "same-origin");
+    const browserForm = (origin: string, site: string) =>
+      request(lock.port, {
+        method: "POST",
+        path: "/session",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Origin: origin,
+          Referer: `${own}/`,
+          "Sec-Fetch-Site": site,
+          "Sec-Fetch-Mode": "navigate",
+          "Sec-Fetch-Dest": "document",
+          "Sec-Fetch-User": "?1",
+        },
+        body: `token=${lock.token}`,
+      });
+    const chromium = await browserForm(own, "same-origin");
+    assert.equal(chromium.status, 303);
+    assert.match(String(chromium.headers["set-cookie"]?.[0]), /^scholay_serve_\d+=[0-9a-f]{64};/);
+    assert.equal((await browserForm("null", "same-origin")).status, 403);
+    assert.equal((await browserForm("null", "cross-site")).status, 403);
+    assert.equal((await browserForm("https://evil.example", "cross-site")).status, 403);
     // Another site's form cannot set it.
     const cross = await request(lock.port, { method: "POST", path: "/session", headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: "https://evil.example" }, body: `token=${lock.token}` });
     assert.equal(cross.status, 403);

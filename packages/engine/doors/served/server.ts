@@ -169,7 +169,10 @@ export async function startServed(o: ServedOptions & {
   const common = (res: http.ServerResponse) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Referrer-Policy", "no-referrer");
+    // Not no-referrer: under it Chromium posts the sign-in form with `Origin: null`, which the Origin check refuses.
+    // same-origin keeps the origin (and a path, which never holds the token) for the door's own requests and sends
+    // nothing to another site. "null" stays refused: a sandboxed frame or a file: page sends it too.
+    res.setHeader("Referrer-Policy", "same-origin");
     res.setHeader("Content-Security-Policy", `frame-ancestors 'self'${extraOrigins.map((x) => " " + x).join("")}`);
   };
   /** A refusal in plain text, in the language the request asks for. */
