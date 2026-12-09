@@ -10,6 +10,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Box } from "../../core/sources.ts";
+import { renameOver } from "../kernel/files.ts";
 import type { Region } from "../../core/edition.ts";
 import { run } from "./tools.ts";
 
@@ -68,7 +69,7 @@ export async function cleanFigure(png: Uint8Array, out: string, signal?: AbortSi
     await fs.mkdir(path.dirname(out), { recursive: true });
     const temp = `${out}.${process.pid}.tmp.jpg`;
     await run("magick", [src, ...ops, "-strip", "-quality", "85", temp], signal);
-    await fs.rename(temp, out);
+    await renameOver(temp, out);
     return kind;
   } finally {
     await fs.rm(dir, { recursive: true, force: true });

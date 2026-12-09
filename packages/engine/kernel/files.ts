@@ -57,11 +57,28 @@ export async function atomicJson(file: string, value: unknown) {
     await handle.close();
   }
   try {
-    await fs.rename(temp, file);
+    await renameOver(temp, file);
   } finally {
     await fs.rm(temp, { force: true });
   }
   await syncFolder(path.dirname(file));
+}
+/**
+ * Replaces `to` with `from`. Windows refuses to replace a file another handle has open (the engine reading the same
+ * record, a virus scanner, an indexer) with EPERM, EACCES or EBUSY; that lasts milliseconds, so the rename is tried
+ * again for up to about three seconds, as graceful-fs does. Elsewhere the first error is final.
+ */
+export async function renameOver(from: string, to: string, platform: NodeJS.Platform = process.platform) {
+  for (let attempt = 0, waited = 0; ; attempt++) {
+    try {
+      return await fs.rename(from, to);
+    } catch (e: any) {
+      if (platform !== "win32" || !["EPERM", "EACCES", "EBUSY"].includes(e?.code) || waited >= 3000) throw e;
+      const pause = Math.min(10 * 2 ** attempt, 500);
+      await new Promise((r) => setTimeout(r, pause));
+      waited += pause;
+    }
+  }
 }
 export async function readJson<T>(file: string, fallback?: T): Promise<T> {
   try {
@@ -156,7 +173,7 @@ export async function replaceChecked(
     if (now !== expected)
       throw new Error("The file has changed since it was read");
     if (expected === null) await fs.link(temp, file);
-    else await fs.rename(temp, file);
+    else await renameOver(temp, file);
   } finally {
     await fs.rm(temp, { force: true });
   }

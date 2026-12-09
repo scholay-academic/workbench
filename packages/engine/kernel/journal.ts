@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { atomicJson, currentDigest, digest, readJson } from "./files.ts";
+import { atomicJson, currentDigest, digest, readJson, renameOver } from "./files.ts";
 
 /** One file of a multi-file write. `expected` is the digest the file must have now, or null if it must not exist. */
 export type JournalWrite = {
@@ -77,7 +77,7 @@ export class Journal {
       for (const step of steps) {
         if ((await currentDigest(step.file)) !== step.before)
           throw new Error(`The file has changed since it was read: ${step.file}`);
-        await fs.rename(step.staged, step.file);
+        await renameOver(step.staged, step.file);
       }
     } catch (e) {
       await this.rollBack({ ...entry, state: "applying" });

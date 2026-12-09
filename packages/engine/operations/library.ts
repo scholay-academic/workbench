@@ -1,4 +1,5 @@
 import { literatureRoles } from "../../core/records.ts";
+import { renameOver } from "../kernel/files.ts";
 import { importBatchFile, isBatchManifest } from "../library/batch.ts";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -252,7 +253,7 @@ export const libraryOperations = [
       await fs.mkdir(path.dirname(target), { recursive: true });
       const temp = `${target}.${process.pid}.tmp`;
       await fs.writeFile(temp, text, { flag: "wx" });
-      await fs.rename(temp, target);
+      await renameOver(temp, target);
       return { path: target, entries: ids.length };
     },
   }),

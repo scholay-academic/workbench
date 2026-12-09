@@ -27,7 +27,7 @@ import { displayResourceForm } from "../../core/resource-classify.ts";
 import { patentOf } from "../../core/patents.ts";
 import { bibliography } from "../../core/bibtex.ts";
 import { citekeyFor } from "../../core/citations.ts";
-import { fileDigest, isWithin } from "../kernel/files.ts";
+import { fileDigest, isWithin, renameOver } from "../kernel/files.ts";
 import { FileFingerprints } from "../kernel/fingerprints.ts";
 import { UndoShelf } from "../kernel/undo.ts";
 import type { EventBus } from "../kernel/events.ts";
@@ -97,7 +97,7 @@ export class Library {
         const target = this.heldPath(asset);
         if (!(await exists(target))) {
           await fs.mkdir(path.dirname(target), { recursive: true });
-          await fs.rename(staged, target);
+          await renameOver(staged, target);
           report.finished++;
           continue;
         }
@@ -332,7 +332,7 @@ export class Library {
       });
       const target = this.heldPath(asset);
       await fs.mkdir(path.dirname(target), { recursive: true });
-      await fs.rename(staged, target);
+      await renameOver(staged, target);
       added.push(assetId);
       result.itemIds.push(id);
       if (!itemId && !isPdf) result.datasets.push(id);

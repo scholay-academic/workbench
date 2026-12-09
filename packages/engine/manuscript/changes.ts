@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { atomicJson, readJson, safePath, digest } from "../kernel/files.ts";
+import { atomicJson, readJson, safePath, digest, renameOver } from "../kernel/files.ts";
 import { readConfig, isProtected } from "../projects/config.ts";
 import {
   ChangeInputSchema,
@@ -600,7 +600,7 @@ export class ChangeService {
       }
       if (digest(await fs.readFile(full)) !== expected)
         throw new Error("An outside change was found during writing; stopped");
-      await fs.rename(temp, full);
+      await renameOver(temp, full);
     } finally {
       await fs.rm(temp, { force: true });
     }
