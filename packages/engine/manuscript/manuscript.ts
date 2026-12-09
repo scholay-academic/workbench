@@ -10,7 +10,7 @@ import { chapterTitle, sourceBlocks, wordCount, type BuildRun, type ChangeInput,
 import { manuscriptHistory, recordedDigests, recordedPaths, rowBefore, textSources, type HeadFile } from "../../core/history.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest, isWithin, readJson } from "../kernel/files.ts";
+import { atomicJson, digest, isWithin, readJson, safePath } from "../kernel/files.ts";
 import type { EventBus } from "../kernel/events.ts";
 import { configFile, dumpManuscriptFile, isProtected, manuscriptEntry, projectPath, readManuscriptFile, storedConfig, alwaysProtected, type ProjectConfig } from "../projects/config.ts";
 import { manuscriptParts } from "../../core/genres.ts";
@@ -18,7 +18,7 @@ import { markdownImages } from "../../core/outputs.ts";
 import { purposesFile } from "../projects/genres.ts";
 import { requestStart, type Projects } from "../projects/projects.ts";
 import { chapterOrder, readChapter } from "./anchors.ts";
-import { ChangeService, NEW_FILE } from "./changes.ts";
+import { ChangeService, HandWriteConflict, HandWriteFailed, IneligiblePath, NEW_FILE } from "./changes.ts";
 import { Gate, type Watched } from "./gate.ts";
 import { TurnChanges, type AmendInput, type Selection } from "./turn-changes.ts";
 
@@ -255,6 +255,16 @@ export class Manuscripts {
   }
 
   /**
+   * Mark a job as holding the project once no version is being written: a person's writing that passed its check
+   * before the job started lands first, and one that comes after is refused while the job runs.
+   */
+  async startJob(id: string, jobId: string) {
+    const { project } = await this.open(id);
+    await this.changes.idle(project.root);
+    this.projects.startJob(id, jobId);
+  }
+
+  /**
    * A fixed point: compare the manuscript with what was recorded. What the
    * person wrote becomes a version; what changed during a job, or in a
    * protected file, is held.
@@ -441,6 +451,90 @@ export class Manuscripts {
     if (decision === "reject" || change.status === "accepted") await fs.rm(stash, { recursive: true, force: true });
     this.events.emit({ type: "manuscript/changed", projectId: id });
     return change;
+  }
+
+  /**
+   * A chapter as the person wrote it in a shell's editor, written as a version recorded as their own writing
+   * (`acceptedVia: hand`, as the gate records writing found in the vault), never as an accepted proposal. Refused
+   * when the chapter is no longer the version the editor started from (a conflict, with the version it is now),
+   * when a proposal waits on the chapter (proposed, or in conflict and so still to be accepted or discarded), when a
+   * job holds the project, and while a change is held at the gate.
+   */
+  async write(id: string, input: { path: string; version: string; text: string; title?: string }, failAfter?: number) {
+    const { project } = await this.open(id);
+    const rel = input.path.replaceAll("\\", "/").replace(/^\.\//, "");
+    if (!(await this.chapters(id)).some((c) => c.path === rel && !c.missing))
+      throw new OperationError("not_found", tr("There is no chapter {path} in this manuscript"), { path: rel });
+    const guard = async () => {
+      const job = this.projects.jobOf(id);
+      if (job) throw new OperationError("refused", tr("A job is running in this project; save your writing when it ends"), { jobId: job });
+      // A proposal's paths are kept as they were given; each is resolved as a write would resolve it and compared by
+      // the file it names, so "./x", "a//x", "a/./x", another case on a system that ignores case, or a link all count.
+      const same = await this.sameFile(project.root, rel);
+      const waiting: ChangeSet[] = [];
+      for (const c of await this.changes.list(project.root)) {
+        // A proposal in conflict can still be accepted (after a revision, or once the file is as it expects), so it
+        // waits as a proposed one does; a person's own write that recovery left as it is waits on no decision.
+        const waits = c.status === "proposed" || (c.status === "conflict" && c.acceptedVia !== "hand");
+        if (!waits) continue;
+        for (const e of c.edits)
+          if (await same(e.path)) {
+            waiting.push(c);
+            break;
+          }
+      }
+      if (waiting.length)
+        throw new OperationError("refused", tr("A proposal waits for a decision on {path}; accept or discard it before saving your writing"), {
+          path: rel,
+          changes: waiting.map((c) => c.id),
+        });
+    };
+    let change: ChangeSet | null;
+    try {
+      change = await this.changes.writeByHand(project.root, { ...input, path: rel }, guard, failAfter);
+    } catch (e) {
+      if (e instanceof OperationError) throw e;
+      if (e instanceof HandWriteConflict)
+        throw new OperationError("conflict", tr("{path} changed since the editor opened it; nothing was written"), { path: rel, version: e.current });
+      if (e instanceof HandWriteFailed && e.leftAsIs)
+        throw new OperationError(
+          "conflict",
+          tr("Your writing could not be written: {path} was changed again while it was being written, and was left as it is. Compare it with your text before saving again"),
+          { path: rel, outcome: "left_as_is", changeId: e.changeId, error: e.message },
+        );
+      if (e instanceof HandWriteFailed)
+        throw new OperationError("conflict", tr("Your writing could not be written; nothing of it was kept in {path}"), { path: rel, outcome: "rolled_back", error: e.message });
+      if (e instanceof IneligiblePath) {
+        const said = {
+          protected: tr("{path} is protected; it is not saved from an editor. Create a new working version to change it"),
+          not_text: tr("{path} is not a text file; it is not saved from an editor"),
+          too_large: tr("{path} is too large to be saved from an editor"),
+          not_project: tr("This folder is not a project"),
+        }[e.reason];
+        throw new OperationError("refused", said, { path: rel, reason: e.reason });
+      }
+      throw new OperationError("refused", (e as Error).message, { path: rel });
+    }
+    if (change) this.events.emit({ type: "manuscript/changed", projectId: id });
+    return { path: rel, changeId: change?.id ?? null, version: change?.results?.[rel] ?? input.version, written: !!change };
+  }
+
+  /** Whether a project-relative path, spelled any way, resolves to the same file as `rel` does. */
+  private async sameFile(root: string, rel: string) {
+    const identity = async (p: string) => {
+      const full = await safePath(root, p, true).catch(() => null);
+      const stat = full ? await fs.stat(full).catch(() => null) : null;
+      return full ? { full, dev: stat?.dev ?? null, ino: stat?.ino ?? null } : null;
+    };
+    const target = await identity(rel);
+    return async (p: string) => {
+      if (!target) return false;
+      if (p === rel) return true;
+      const other = await identity(p);
+      if (!other) return false;
+      if (other.full === target.full) return true;
+      return target.ino !== null && other.ino === target.ino && other.dev === target.dev;
+    };
   }
 
   private async builds(root: string): Promise<BuildRun[]> {

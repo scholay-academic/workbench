@@ -17,6 +17,38 @@ const writtenBackPrefix = "Written back";
 const isWrittenBackError = (e?: string) => !!e && e.startsWith(writtenBackPrefix);
 
 export { NEW_FILE };
+
+/** A person's writing refused because the file is no longer the version their editor started from. */
+export class HandWriteConflict extends Error {
+  constructor(
+    readonly path: string,
+    readonly current: string,
+  ) {
+    super(`The file changed since the editor opened it: ${path}`);
+  }
+}
+/**
+ * A person's writing that could not be written. `leftAsIs` when recovery found the file edited again during the
+ * write and left it as it was, with the change and its journal kept; otherwise nothing of it stayed.
+ */
+export class HandWriteFailed extends Error {
+  constructor(
+    message: string,
+    readonly leftAsIs = false,
+    readonly changeId?: string,
+  ) {
+    super(message);
+  }
+}
+/** A path a change may not edit: why, for a caller that says it in the person's language. */
+export class IneligiblePath extends Error {
+  constructor(
+    message: string,
+    readonly reason: "not_project" | "protected" | "not_text" | "too_large",
+  ) {
+    super(message);
+  }
+}
 export const changeSchema = ChangeInputSchema;
 type Write = {
   path: string;
@@ -116,22 +148,22 @@ export class ChangeService {
   /** `missing` allows a path with no file yet, for a file a change creates. */
   private async eligible(root: string, rel: string, missing = false) {
     const config = await readConfig(root);
-    if (!config) throw new Error("This folder is not a project");
+    if (!config) throw new IneligiblePath("This folder is not a project", "not_project");
     const full = await safePath(root, rel, missing);
     const actual = path
       .relative(await fs.realpath(root), full)
       .split(path.sep)
       .join("/");
     if (isProtected(config, rel) || isProtected(config, actual))
-      throw new Error("This path is protected; create a new working version");
+      throw new IneligiblePath("This path is protected; create a new working version", "protected");
     if (!/\.(tex|bib|sty|cls|css|md|txt|csv|json|py|yaml|yml)$/.test(actual))
-      throw new Error("A proposed change can only edit text files");
+      throw new IneligiblePath("A proposed change can only edit text files", "not_text");
     const stat = await fs.stat(full).catch((e) => {
       if (missing && e.code === "ENOENT") return null;
       throw e;
     });
     if (stat && stat.size > 5_000_000)
-      throw new Error("The file is too large; narrow the change");
+      throw new IneligiblePath("The file is too large; narrow the change", "too_large");
     return full;
   }
   async propose(
@@ -342,6 +374,97 @@ export class ChangeService {
           await atomicJson(file, change);
           return change;
         }
+        return this.commit(root, file, change, writes, via, failAfter);
+      });
+    this.locks.set(root, operation);
+    try {
+      return await operation;
+    } finally {
+      if (this.locks.get(root) === operation) this.locks.delete(root);
+    }
+  }
+
+  /**
+   * A person's own writing of one file, written as a version: the whole text, against the version their editor
+   * started from. `guard` runs inside the same lock as every acceptance, after the person's earlier writing is taken
+   * in, and may refuse. Recorded as written by hand (`acceptedVia: hand`), never as an accepted proposal. Null when
+   * the text is the file's already.
+   */
+  async writeByHand(
+    root: string,
+    input: { path: string; version: string; text: string; title?: string },
+    guard: () => Promise<void>,
+    failAfter?: number,
+  ): Promise<ChangeSet | null> {
+    const prior = this.locks.get(root) ?? Promise.resolve();
+    const operation = prior
+      .catch(() => {})
+      .then(async () => {
+        await this.hooks.beforeAccept?.(root);
+        await guard();
+        const full = await this.eligible(root, input.path);
+        const current = await fs.readFile(full, "utf8");
+        const version = digest(current);
+        if (version !== input.version)
+          throw new HandWriteConflict(input.path, version);
+        if (current === input.text) return null;
+        const id = randomUUID();
+        const change: ChangeSet = {
+          ...(input.title ? { title: input.title } : {}),
+          reason: "Written by hand",
+          evidence: [],
+          edits: [{ path: input.path, version, before: current, after: input.text, whole: true }],
+          id,
+          createdAt: Date.now(),
+          // Recorded before anything is written, so recovery finds it; "accepted" once every write is through.
+          status: "recovering",
+          // Said now, so a write recovery completes after a stop is still recorded as the person's.
+          acceptedVia: "hand",
+          source: "manual",
+        };
+        const writes = await this.prepare(root, change);
+        const file = await safePath(root, `.scholay/changes/${id}.json`, true);
+        await atomicJson(file, change);
+        const written = await this.commit(root, file, change, writes, "hand", failAfter);
+        if (written.status !== "accepted") {
+          // Nothing stayed written: the record goes, as a turned-down proposal's does, unless recovery left files as they are.
+          const journal = await safePath(root, `.scholay/transactions/${id}.json`, true);
+          const tx = await readJson<Transaction | null>(journal, null);
+          const leftAsIs = tx?.state === "conflict";
+          if (!leftAsIs) {
+            await fs.rm(file, { force: true });
+            await fs.rm(journal, { force: true });
+          }
+          throw new HandWriteFailed(written.error ?? "", leftAsIs, leftAsIs ? id : undefined);
+        }
+        return written;
+      });
+    this.locks.set(root, operation);
+    try {
+      return await operation;
+    } finally {
+      if (this.locks.get(root) === operation) this.locks.delete(root);
+    }
+  }
+
+  /**
+   * Resolves when no acceptance and no write by hand is in progress for this root. Whoever goes on synchronously
+   * after it (marking a job, say) is seen by the next one's guard, and none is half done.
+   */
+  async idle(root: string): Promise<void> {
+    for (let held = this.locks.get(root); held; held = this.locks.get(root)) await held.catch(() => {});
+  }
+
+  /** Write a prepared change through the journal: whole, or rolled back. */
+  private async commit(
+    root: string,
+    file: string,
+    change: ChangeSet,
+    writes: Write[],
+    via: NonNullable<ChangeSet["acceptedVia"]>,
+    failAfter?: number,
+  ): Promise<ChangeSet> {
+        const id = change.id;
         const journal = await safePath(
           root,
           `.scholay/transactions/${id}.json`,
@@ -394,13 +517,6 @@ export class ChangeService {
           await atomicJson(file, change);
           return change;
         }
-      });
-    this.locks.set(root, operation);
-    try {
-      return await operation;
-    } finally {
-      if (this.locks.get(root) === operation) this.locks.delete(root);
-    }
   }
   private async mapAnchors(root: string, tx: Transaction, change: ChangeSet) {
     for (const w of tx.writes) {

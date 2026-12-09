@@ -6,6 +6,7 @@
 import { App, Modal, Setting } from "obsidian";
 import type { HostHandlers } from "../../packages/protocol/client.ts";
 import { t } from "./i18n.ts";
+import { checkedPath } from "./open-check.ts";
 
 declare const require: (id: string) => any;
 
@@ -65,6 +66,17 @@ export async function chooseFile(name: string, extensions: string[]): Promise<st
   return r.canceled ? null : (r.filePaths[0] ?? null);
 }
 
+/**
+ * Open a file or folder in the application the system gives it, after the open check (open-check.ts) as the last
+ * step; throws the refusal, in the person's words, when the check refuses it.
+ */
+export async function openWithSystem(target: string): Promise<void> {
+  const shell = electron()?.shell;
+  if (!shell?.openPath) throw new Error(t("This Obsidian cannot open files"));
+  const error = await shell.openPath(await checkedPath(target));
+  if (error) throw new Error(error);
+}
+
 export function hostFunctions(app: App): HostHandlers {
   return {
     async pickFiles(p: { multiple?: boolean; folders?: boolean }) {
@@ -97,23 +109,27 @@ export function hostFunctions(app: App): HostHandlers {
         ).open(),
       );
     },
+    // Each of these checks the path itself as its last step before the system has it (open-check.ts), and hands
+    // the system only the path the check answered; a refusal answers the request with an error in the person's words.
     async open(p: { path: string }) {
-      const error = await electron()?.shell?.openPath(p.path);
-      if (error) throw new Error(error);
+      await openWithSystem(p.path);
       return true;
     },
-    reveal(p: { path: string }) {
-      electron()?.shell?.showItemInFolder(p.path);
+    async reveal(p: { path: string }) {
+      const shell = electron()?.shell;
+      if (!shell?.showItemInFolder) throw new Error(t("This Obsidian cannot open files"));
+      shell.showItemInFolder(await checkedPath(p.path));
       return true;
     },
     /** Open a folder as a vault in a new window, as Obsidian's own "Open folder as vault" does. */
-    openVault(p: { path: string }) {
+    async openVault(p: { path: string }) {
       const ipc = electron()?.ipcRenderer;
+      const folder = await checkedPath(p.path);
       if (ipc?.sendSync) {
-        const r = ipc.sendSync("vault-open", p.path, false);
+        const r = ipc.sendSync("vault-open", folder, false);
         if (r === true || r === undefined) return true;
       }
-      window.open(`obsidian://open?path=${encodeURIComponent(p.path)}`);
+      window.open(`obsidian://open?path=${encodeURIComponent(folder)}`);
       return true;
     },
   };

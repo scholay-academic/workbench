@@ -42,9 +42,17 @@ export type Link = { send(m: RpcMessage): void; close(): void };
  */
 export type DoorKind = "socket" | "served" | "http";
 
+/** A host request the engine sent on a connection and that has not been answered. */
+export type PendingHostRequest = { id: string; name: HostFunction; params: Record<string, unknown>; connection: string; sentAt: number };
+
 class Connection implements Host {
   private next = 1;
-  private pending = new Map<RpcId, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+  private pending = new Map<RpcId, { resolve: (v: any) => void; reject: (e: Error) => void; name: HostFunction; params: Record<string, unknown>; sentAt: number }>();
+  /**
+   * The connection's key, told to it alone in `initialize`'s result: whoever holds it may ask which host requests
+   * wait on this connection (`host.pending`), as the host that answers for a page does.
+   */
+  readonly key = randomBytes(32).toString("hex");
   authorised = false;
   /** For a connection from the tool shim: the conversation its token is bound to. It may only list and call tools. */
   conversation: string | null = null;
@@ -71,17 +79,24 @@ class Connection implements Host {
       return Promise.reject(new OperationError("unavailable", `The interface cannot ${fn}`));
     const id = `engine-${this.next++}`;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      this.pending.set(id, { resolve, reject, name: fn, params, sentAt: Date.now() });
       this.link.send({ jsonrpc: "2.0", id, method: `host/${fn}`, params });
     });
   }
 
-  answer(response: RpcResponse) {
-    const waiting = this.pending.get(response.id);
-    if (!waiting) return;
-    this.pending.delete(response.id);
+  /** Take an answer to a host request. False when the engine sent no request of that id on this connection, or it was answered. */
+  answer(response: RpcResponse): boolean {
+    const waiting = response.id === null ? undefined : this.pending.get(response.id);
+    if (!waiting) return false;
+    this.pending.delete(response.id!);
     if ("error" in response) waiting.reject(new OperationError("unavailable", response.error.message));
     else waiting.resolve(response.result);
+    return true;
+  }
+
+  /** The host requests sent on this connection and not yet answered, oldest first. */
+  waiting(): PendingHostRequest[] {
+    return [...this.pending].map(([id, w]) => ({ id: String(id), name: w.name, params: w.params, connection: this.record?.id ?? "", sentAt: w.sentAt }));
   }
 
   close() {
@@ -249,7 +264,7 @@ export async function startServer(engine: Engine, options: ServerOptions) {
           if (o !== c && o.authorised && !o.conversation && !o.listOnly)
             o.link.send({ jsonrpc: "2.0", method: "event", params: { type: "engine/connected", id: c.record.id, name: c.record.name } });
       }
-      return { jsonrpc: "2.0", id: req.id, result: { engine: engine.info(), protocol: PROTOCOL_VERSION, host: [...c.functions], connection: c.record.id } };
+      return { jsonrpc: "2.0", id: req.id, result: { engine: engine.info(), protocol: PROTOCOL_VERSION, host: [...c.functions], connection: c.record.id, key: c.key } };
     }
     if (!c.authorised)
       return { jsonrpc: "2.0", id: req.id, error: { code: rpcCodes.unauthorised, message: "Initialize first" } };
@@ -286,7 +301,18 @@ export async function startServer(engine: Engine, options: ServerOptions) {
         if ("method" in m && "id" in m) {
           void handle(c, m as RpcRequest).then((r) => link.send(r));
         } else if (!("method" in m) && "id" in m) {
-          c.answer(m as RpcResponse);
+          // An answer to a request the engine did not send on this connection, or already had answered, is refused:
+          // it settles nothing. The refusal carries no id, so a client never takes it for the answer to a call of its own.
+          if (!c.answer(m as RpcResponse))
+            link.send({
+              jsonrpc: "2.0",
+              id: null,
+              error: {
+                code: rpcCodes.invalidRequest,
+                message: "The engine sent no host request with this id on this connection, or it was answered",
+                data: { code: "refused", detail: { id: (m as RpcResponse).id } },
+              },
+            });
         }
         // Notifications from a client carry nothing the engine acts on yet.
       },
@@ -350,6 +376,23 @@ export async function startServer(engine: Engine, options: ServerOptions) {
   });
   const port = (server.address() as net.AddressInfo).port;
   engine.assistant.setDoor(port);
+  /**
+   * The host requests waiting on the caller's own connection, or on another one whose id and key the caller gives.
+   * A wrong key and an unknown id are refused alike, so the answer says nothing of other connections.
+   */
+  engine.hostRequests = (caller, target) => {
+    const all = [...connections, ...(httpConnection ? [httpConnection] : [])];
+    if (!target?.connection || (target.connection === caller && target.key === undefined)) {
+      const own = all.find((c) => c.record && c.record.id === caller);
+      return own ? own.waiting() : [];
+    }
+    const c = all.find((x) => x.record?.id === target.connection);
+    const given = Buffer.from(String(target.key ?? ""));
+    const expected = Buffer.from(c?.key ?? "");
+    if (!c || given.length !== expected.length || !timingSafeEqual(given, expected))
+      throw new OperationError("refused", tr("No connection has that id and key"));
+    return c.waiting();
+  };
   engine.openConnections = () =>
     [...connections, ...(httpConnection ? [httpConnection] : [])].flatMap((c) => (c.record ? [{ ...c.record, held: c.door !== "http" }] : []));
   const lock: EngineLock = { pid: process.pid, port, token, version: engineVersion, protocol: PROTOCOL_VERSION, startedAt: Date.now() };
@@ -400,6 +443,7 @@ export async function startServer(engine: Engine, options: ServerOptions) {
       if (idleTimer) clearTimeout(idleTimer);
       if (served) await stopServing();
       engine.served = null;
+      engine.hostRequests = null;
       for (const c of connections) c.link.close();
       await new Promise<void>((r) => server.close(() => r()));
       try {

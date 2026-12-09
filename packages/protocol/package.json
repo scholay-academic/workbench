@@ -1,6 +1,6 @@
 {
   "name": "@scholay-workbench/protocol",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The protocol of Scholay Workbench's engine: the wire format and a client over a loopback socket or a WebSocket",
   "license": "MIT",
   "repository": {
@@ -15,6 +15,8 @@
     "./socket": { "types": "./dist/socket.d.ts", "node": "./dist/socket.js" },
     "./websocket": { "types": "./dist/websocket.d.ts", "default": "./dist/websocket.js" },
     "./wire": { "types": "./dist/wire.d.ts", "default": "./dist/wire.js" },
+    "./open-check": { "types": "./dist/open-check.d.ts", "default": "./dist/open-check.js" },
+    "./open-check/node": { "types": "./dist/open-check-node.d.ts", "node": "./dist/open-check-node.js" },
     "./package.json": "./package.json"
   },
   "files": ["dist", "README.md"],

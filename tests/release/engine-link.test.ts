@@ -18,6 +18,7 @@ const { EngineLink } = await import("../../apps/obsidian/engine-link.ts");
 const { pluginNeeds } = await import("../../apps/obsidian/needs.ts");
 const { Engine } = await import("../../packages/engine/engine.ts");
 const { startServer } = await import("../../packages/engine/doors/rpc/server.ts");
+const { PROTOCOL_VERSION } = await import("../../packages/protocol/version.ts");
 const pkg = JSON.parse(await fs.readFile("package.json", "utf8"));
 
 async function withEngine(fn: (dataDir: string, root: string, server: Awaited<ReturnType<typeof startServer>>, engine: any) => Promise<void>) {
@@ -93,7 +94,7 @@ test("an engine from before system.version is read by what it said at initialize
     const link = new EngineLink(path.join(root, "engine.mjs"), () => ({ nodePath: "", dataDir }), {});
     await link.call("engine.info", {});
     assert.equal(link.version?.engine, pkg.version);
-    assert.equal(link.version?.protocol, "1.0.0");
+    assert.equal(link.version?.protocol, PROTOCOL_VERSION);
     link.close();
 
     const refused = new EngineLink(path.join(root, "engine.mjs"), () => ({ nodePath: "", dataDir }), {}, { engine: pluginNeeds.engine, protocol: "^2.0.0" });

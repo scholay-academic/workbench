@@ -9,7 +9,8 @@ export type RpcRequest = { jsonrpc: "2.0"; id: RpcId; method: string; params?: u
 export type RpcNotification = { jsonrpc: "2.0"; method: string; params?: unknown };
 export type RpcResponse =
   | { jsonrpc: "2.0"; id: RpcId; result: unknown }
-  | { jsonrpc: "2.0"; id: RpcId; error: RpcError };
+  /** `id` is null only for the engine's refusal of an answer it did not ask for (a host request it did not send). */
+  | { jsonrpc: "2.0"; id: RpcId | null; error: RpcError };
 export type RpcError = { code: number; message: string; data?: unknown };
 export type RpcMessage = RpcRequest | RpcNotification | RpcResponse;
 

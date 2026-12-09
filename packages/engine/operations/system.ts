@@ -9,6 +9,7 @@ import { importDraft, listDrafts, readDraft } from "../manuscript/drafts.ts";
 import { catalogueKinds, recordFromCsl } from "../research/catalogues.ts";
 import { normaliseDoi } from "../../core/records.ts";
 import { PROTOCOL_VERSION } from "../../protocol/version.ts";
+import { hostFunctionNames } from "../../protocol/wire.ts";
 import { engineBuild, engineVersion } from "../engine.ts";
 
 const op = operation<Engine, any, any>;
@@ -185,6 +186,21 @@ export const systemOperations = [
         .setting<{ id: string }[]>("door.connections", [])
         .map((c) => open.get(c.id) ?? c)
         .reverse();
+    },
+  }),
+  op({
+    name: "host.pending",
+    class: "query",
+    summary:
+      "The host requests the engine sent on a connection and that have not been answered yet, oldest first: each with its id, the host function's name, the params the engine gave and the connection's id. Without connection, the calling connection's own. With connection and key (the key the engine gave that connection in initialize's result), that connection's: a host that answers for a page (a desktop application, an editor's webview) checks here that a pickFiles, open or reveal the page asks it to carry out is one the engine sent on the page's own connection, and carries it out with the engine's params. A wrong key and an unknown connection are refused alike.",
+    input: z.object({ connection: z.string().min(1).max(100).optional(), key: z.string().min(1).max(200).optional() }).refine((i) => !i.key || !!i.connection, { message: "A key names the connection it belongs to" }),
+    output: z.array(z.object({ id: z.string(), name: z.enum(hostFunctionNames), params: z.record(z.string(), z.unknown()), connection: z.string(), sentAt: z.number() })),
+    effects: [],
+    policy: "never",
+    host: [],
+    run: ({ engine, host }, { connection, key }) => {
+      if (!engine.hostRequests) throw new OperationError("unavailable", tr("Host requests are sent only through a door of a running engine"));
+      return engine.hostRequests(host.connection, connection ? { connection, key } : undefined);
     },
   }),
   op({

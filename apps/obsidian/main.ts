@@ -4,7 +4,7 @@ import { FileSystemAdapter, FuzzySuggestModal, MarkdownView, Modal, Notice, Plug
 import { partRoleNames } from "../../packages/core/genres.ts";
 import type { Looking } from "../../packages/core/assistant.ts";
 import { EngineLink, findNode } from "./engine-link.ts";
-import { hostFunctions } from "./host.ts";
+import { hostFunctions, openWithSystem } from "./host.ts";
 import { offerEngine } from "./engine-download.ts";
 import { t, tError } from "./i18n.ts";
 import { LIBRARY_VIEW, LibraryView } from "./views/library.ts";
@@ -343,12 +343,19 @@ export default class ScholayPlugin extends Plugin {
     }
   }
 
-  /** A file of the project: Markdown in its tab, the LaTeX editor for TeX, anything else in the system's application. */
+  /**
+   * A file of the project: Markdown in its tab, the LaTeX editor for TeX, anything else in the system's application,
+   * after the same open check a host request gets (open-check.ts).
+   */
   async openFile(rel: string) {
     const file = this.app.vault.getAbstractFileByPath(vaultPathOf(rel));
     if (!(file instanceof TFile)) return void new Notice(t("The file is missing"));
     if (file.extension === "md" || texExtensions.includes(file.extension)) return this.openChapter(rel);
-    await (this.app as any).openWithDefaultApp?.(file.path);
+    try {
+      await openWithSystem((this.app.vault.adapter as FileSystemAdapter).getFullPath(file.path));
+    } catch (e) {
+      new Notice(tError(e), 8000);
+    }
   }
 
   async openLibrary() {

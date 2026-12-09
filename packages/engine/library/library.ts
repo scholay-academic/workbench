@@ -292,6 +292,10 @@ export class Library {
       const name = path.basename(source);
       const staged = path.join(this.incoming, assetId);
       await fs.copyFile(source, staged, constants.COPYFILE_EXCL);
+      // A file from a FAT drive or a share often has every bit set; the library keeps documents, not programs, and
+      // only the person's own account writes them.
+      const mode = (await fs.stat(staged)).mode & 0o777;
+      if (mode & 0o133) await fs.chmod(staged, mode & 0o644);
       if ((await fileDigest(staged)) !== version) {
         await fs.rm(staged, { force: true });
         throw new OperationError("conflict", `The file changed while it was read: ${name}`);

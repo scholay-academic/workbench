@@ -25,8 +25,14 @@ export class EngineCallError extends Error {
   }
 }
 
-/** The host functions this client answers, by name (`confirm`, `reveal`, ...). Each answers one request and decides nothing. */
-export type HostHandlers = Record<string, (params: any) => Promise<unknown> | unknown>;
+/** The host request a handler answers: the id the engine gave it on this connection, and the function's name. */
+export type HostRequest = { id: RpcId; name: string };
+
+/**
+ * The host functions this client answers, by name (`confirm`, `reveal`, ...). Each answers one request and decides
+ * nothing. The second argument is the request answered, for a host that checks it against `host.pending`.
+ */
+export type HostHandlers = Record<string, (params: any, request: HostRequest) => Promise<unknown> | unknown>;
 
 export type Initialized = {
   /** What the engine said of itself (`engine.info`). */
@@ -35,6 +41,11 @@ export type Initialized = {
   protocol: string;
   /** The id the engine recorded this connection under (`engine.connections`); empty when it records none. */
   connection: string;
+  /**
+   * The connection's key: with `connection`, it lets a host this client trusts ask which host requests wait on this
+   * connection (`host.pending`). Empty from an engine before protocol 1.1. Give it to no one else.
+   */
+  key: string;
 };
 
 export class EngineConnection {
@@ -71,12 +82,12 @@ export class EngineConnection {
    * door took its token when the connection opened, so `token` is left out there.
    */
   async initialize(options: { token?: string; name?: string } = {}): Promise<Initialized> {
-    const init = await this.call<{ engine: any; protocol?: string; host: string[]; connection?: string }>("initialize", {
+    const init = await this.call<{ engine: any; protocol?: string; host: string[]; connection?: string; key?: string }>("initialize", {
       ...(options.token !== undefined ? { token: options.token } : {}),
       client: { name: options.name ?? "client" },
       host: Object.keys(this.host),
     });
-    return { engine: init.engine, protocol: init.protocol ?? "", connection: init.connection ?? "" };
+    return { engine: init.engine, protocol: init.protocol ?? "", connection: init.connection ?? "", key: init.key ?? "" };
   }
 
   private receive(m: RpcMessage) {
@@ -88,6 +99,8 @@ export class EngineConnection {
       if ("id" in m) void this.answerHost(m as RpcRequest);
       return;
     }
+    // An error with no id is the engine refusing an answer it did not ask for; it settles none of this client's calls.
+    if (m.id === null) return;
     const waiting = this.pending.get(m.id);
     if (!waiting) return;
     this.pending.delete(m.id);
@@ -109,7 +122,7 @@ export class EngineConnection {
       return;
     }
     try {
-      const result = await handler(req.params);
+      const result = await handler(req.params, { id: req.id, name: fn });
       this.write({ jsonrpc: "2.0", id: req.id, result: result ?? null });
     } catch (e: any) {
       this.write({ jsonrpc: "2.0", id: req.id, error: { code: rpcCodes.operation, message: e?.message ?? String(e) } });

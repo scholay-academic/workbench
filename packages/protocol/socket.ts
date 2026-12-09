@@ -41,7 +41,7 @@ export class EngineClient extends EngineConnection {
     const client = new EngineClient(socketTransport(socket), host);
     try {
       const init = await client.initialize({ token, name });
-      return { client, engine: init.engine, protocol: init.protocol, connection: init.connection };
+      return { client, engine: init.engine, protocol: init.protocol, connection: init.connection, key: init.key };
     } catch (e) {
       client.close();
       throw e;

@@ -1,5 +1,6 @@
 import { z } from "zod/v4";
 import { OperationError } from "./errors.ts";
+import { guardHost } from "./kernel/open-guard.ts";
 import { hostFunctionNames, type HostFunctionName } from "../protocol/wire.ts";
 
 /**
@@ -90,7 +91,8 @@ export class Catalogue<E> {
       throw new OperationError("invalid_input", z.prettifyError(parsed.error), {
         issues: parsed.error.issues,
       });
-    const out = await op.run(ctx, parsed.data);
+    // The one point where open and reveal are refused for a program, whichever operation asks (kernel/open-guard.ts).
+    const out = await op.run({ ...ctx, host: guardHost(ctx.host) }, parsed.data);
     const checked = op.output.safeParse(out);
     if (!checked.success)
       throw new OperationError(

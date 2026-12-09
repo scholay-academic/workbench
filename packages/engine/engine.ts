@@ -114,6 +114,13 @@ export class Engine {
   openConnections: () => { id: string; name: string; held: boolean }[] = () => [];
   /** Door 1 sets this: the served door (`scholay serve`), started and stopped beside it. Null when no door runs. */
   served: ServedControl | null = null;
+  /**
+   * Door 1 sets this: the host requests waiting on the calling connection (its id), or on the connection named in
+   * `target` when its key is given. Null when no door runs.
+   */
+  hostRequests:
+    | ((caller: string | undefined, target?: { connection?: string; key?: string }) => { id: string; name: string; params: Record<string, unknown>; connection: string; sentAt: number }[])
+    | null = null;
   /** The process that runs the engine sets this: how to stop it, through `engine.stop`. Null where nothing can. */
   requestStop: ((why: string) => void) | null = null;
   readonly events = new EventBus();

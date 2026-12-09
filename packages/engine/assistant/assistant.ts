@@ -593,7 +593,7 @@ export class Assistant {
       const { project, config } = await this.engine.projects.open(projectId);
       // A fixed point first: what the person wrote by hand becomes a version before the agent sees the text.
       await this.engine.manuscripts.fixedPoint(projectId);
-      this.engine.projects.startJob(projectId, job.id);
+      await this.engine.manuscripts.startJob(projectId, job.id);
       marked = true;
       unwatch = await this.watch(projectId, project.root, job.conversationId, job.id, r.told);
       const conversation = this.conversation(job.conversationId);
@@ -986,7 +986,7 @@ export class Assistant {
       this.putJob(job);
       // A fixed point first: what the person wrote by hand becomes a version before the agent sees the text.
       await this.engine.manuscripts.fixedPoint(projectId);
-      this.engine.projects.startJob(projectId, job.id);
+      await this.engine.manuscripts.startJob(projectId, job.id);
       marked = true;
       r.outside!.unwatch = await this.watch(projectId, project.root, c.id, job.id, r.told);
       this.tokens.set(token, c.id);

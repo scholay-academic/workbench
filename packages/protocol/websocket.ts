@@ -59,7 +59,7 @@ export async function connectWebSocket(url: string, options: WebSocketOptions = 
   const client = new EngineConnection(webSocketTransport(ws), options.host ?? {});
   try {
     const init = await client.initialize({ name: options.name });
-    return { client, engine: init.engine, protocol: init.protocol, connection: init.connection };
+    return { client, engine: init.engine, protocol: init.protocol, connection: init.connection, key: init.key };
   } catch (e) {
     client.close();
     throw e;

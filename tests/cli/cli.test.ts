@@ -269,7 +269,8 @@ test("build a purpose and wait for it, then deliver it and export the delivery; 
     const files = await fs.readdir(shown);
     assert.ok(files.length > 0);
     const asJson = json(await scholay(f.dataDir, ["export", "Built", delivery.id, "--json"]));
-    assert.equal(asJson.folder, shown);
+    // What was shown is the folder with every link followed (the open guard sends the path it checked).
+    assert.equal(await fs.realpath(asJson.folder), shown);
   } finally {
     await f.close();
   }

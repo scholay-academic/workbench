@@ -13,5 +13,5 @@
     "outDir": "dist",
     "rootDir": "."
   },
-  "files": ["index.ts", "wire.ts", "core.ts", "socket.ts", "websocket.ts", "lines.ts", "client.ts", "version.ts"]
+  "files": ["index.ts", "wire.ts", "core.ts", "socket.ts", "websocket.ts", "lines.ts", "client.ts", "version.ts", "open-check.ts", "open-check-node.ts"]
 }
