@@ -12,7 +12,7 @@ Between 2026-12-05 and 2026-12-07 the thesis was revised from an outside-agent s
 
 Two things are missing in the plugin:
 
-1. **Nothing that stays on screen says a card is waiting.** The only signal is a notice shown for 10 seconds. It is raised by the Assistant view (`onOpen` in `obsidian/views/assistant.ts`), so with that view closed there is none.
+1. **Nothing that stays on screen says a card is waiting.** The only signal is a notice shown for 10 seconds. It is raised by the Assistant view (`onOpen` in `apps/obsidian/views/assistant.ts`), so with that view closed there is none.
 2. **A session that ended is opened again from nothing.** The dialog starts from its defaults each time (scope Propose, two hours). When the engine stopped, the panel says only "No session for an outside agent is open in this project", not why.
 
 This note covers those two. Section 7 lists what was found beside them and is left for later.
@@ -38,7 +38,7 @@ The list and its wording are the engine's, so another shell draws the same mark.
 
 ### 2.3 Plugin
 
-- **The listener moves to `obsidian/main.ts`.** The notice is raised whether or not the Assistant view is open, and the sidebar's mark is read again from there when the list changes.
+- **The listener moves to `apps/obsidian/main.ts`.** The notice is raised whether or not the Assistant view is open, and the sidebar's mark is read again from there when the list changes.
 - **Status bar.** One item, shown only while something waits: "1 waiting" (or the count). It stays until the list is empty. A click opens the Assistant panel on the conversation of the oldest item and scrolls to its card.
 - **Projects sidebar.** The project's row shows the count as a mark, as Versions shows "to decide".
 - **A command**, "Go to what waits for me", does what the status bar click does.

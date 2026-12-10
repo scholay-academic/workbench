@@ -1,4 +1,4 @@
-// A change summed up without its texts (core/manuscript.ts): what proposing,
+// A change summed up without its texts (packages/core/manuscript.ts): what proposing,
 // accepting and discarding answer, through every door.
 import test from "node:test";
 import assert from "node:assert/strict";

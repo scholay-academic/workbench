@@ -222,7 +222,7 @@ test("the agent closes its session; a quiet session closes itself; changes wait 
 test("a change to eight long chapters: proposing and accepting answer in a few lines with the id and status; the texts are read a file at a time", async () => {
   const s = await served();
   const agent = outsideShim(s.dataDir, s.project.root);
-  // Tool results an agent is sent are cut at this many characters (resultChars in engine/assistant/assistant.ts).
+  // Tool results an agent is sent are cut at this many characters (resultChars in packages/engine/assistant/assistant.ts).
   const cut = 100_000;
   try {
     await agent.request("initialize", {});

@@ -1,0 +1,30 @@
+{
+  "name": "@scholay-workbench/protocol",
+  "version": "1.1.0",
+  "description": "The protocol of Scholay Workbench's engine: the wire format and a client over a loopback socket or a WebSocket",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/scholay-workbench/workbench.git",
+    "directory": "packages/protocol"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./socket": { "types": "./dist/socket.d.ts", "node": "./dist/socket.js" },
+    "./websocket": { "types": "./dist/websocket.d.ts", "default": "./dist/websocket.js" },
+    "./wire": { "types": "./dist/wire.d.ts", "default": "./dist/wire.js" },
+    "./open-check": { "types": "./dist/open-check.d.ts", "default": "./dist/open-check.js" },
+    "./open-check/node": { "types": "./dist/open-check-node.d.ts", "node": "./dist/open-check-node.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "README.md"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

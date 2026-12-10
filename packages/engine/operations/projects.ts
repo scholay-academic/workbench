@@ -602,6 +602,18 @@ export const projectOperations = [
     run: async (ctx, { projectId, changeId }) => summarizeChange(await ctx.engine.manuscripts.decide(projectId, changeId, "reject", via(ctx)), digest, true),
   }),
   op({
+    name: "manuscript.write",
+    class: "edit",
+    summary:
+      "Save the person's own writing of one chapter from a shell's editor: its whole text, against the version (digest) the editor started from. Written through the journal with a digest-checked write, as a version recorded as written by hand (acceptedVia hand, as writing found in the vault is), never as an accepted proposal. What the person wrote elsewhere since the last version is taken in first. Refused when the chapter changed since the editor opened it (a conflict whose detail carries the version it is now), when a proposal waits on the chapter, when a job holds the project, and while a change is held at the gate. A text the chapter already has writes nothing.",
+    input: z.object({ projectId, path: z.string().min(1).max(4096), version: z.string().length(64), text: z.string().max(5_000_000), title: z.string().max(500).optional() }),
+    output: z.object({ path: z.string(), changeId: z.string().nullable(), version: z.string(), written: z.boolean() }),
+    effects: ["version"],
+    policy: "never",
+    host: [],
+    run: ({ engine }, { projectId, ...input }) => engine.manuscripts.write(projectId, input),
+  }),
+  op({
     name: "manuscript.record",
     class: "act",
     summary:

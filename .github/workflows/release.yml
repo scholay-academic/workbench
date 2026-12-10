@@ -1,0 +1,78 @@
+name: Release
+# A pushed tag v<version> (the package's version) builds the release and attaches it to a draft release,
+# which a person reads and publishes. Run by hand, it builds the same files and keeps them as the run's artefact only.
+# The build and the check (npm ci's install scripts and every test included) run with a read-only token that is
+# not kept in the git config; only the last job, which runs no code of the repository, may write the release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    name: Build and check the release
+    runs-on: macos-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.digests.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 23
+          cache: npm
+      - run: brew install poppler tesseract
+      - run: npm ci
+      - run: npm run check
+      # Refuses a tag that is not v<package version>, and the private tree; writes release/<version>/ and its SHA256SUMS.
+      - run: npm run release
+      - name: Check the digests
+        id: digests
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          cd "release/$version"
+          shasum -a 256 -c SHA256SUMS
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scholay-workbench-${{ steps.digests.outputs.version }}
+          path: release/${{ steps.digests.outputs.version }}/
+          if-no-files-found: error
+
+  attach:
+    name: Attach to a draft release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: scholay-workbench-${{ needs.build.outputs.version }}
+          path: release
+      - name: Check the digests again and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cd release
+          sha256sum -c SHA256SUMS
+          assets=$(cat assets.txt)
+          protocol=$(jq -r .protocol engine/engine-bundle.json)
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" $assets --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" $assets --draft --verify-tag --repo "$GITHUB_REPOSITORY" \
+              --title "Scholay Workbench $VERSION" \
+              --notes "Engine $VERSION, door 1 protocol $protocol. The plugin files (main.js, manifest.json, styles.css) carry the SHA-256 of the engine bundle they download. Check every file against SHA256SUMS."
+          fi

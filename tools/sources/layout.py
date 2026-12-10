@@ -23,7 +23,7 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TRANSFORMERS_OFFLINE"] = "1"
 os.environ.setdefault("TQDM_DISABLE", "1")
 
-# What each of the model's labels is, in the edition's terms (core/edition.ts, RegionKind).
+# What each of the model's labels is, in the edition's terms (packages/core/edition.ts, RegionKind).
 KINDS = {
     "abstract": "text",
     "algorithm": "text",

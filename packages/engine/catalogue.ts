@@ -1,5 +1,7 @@
 import { z } from "zod/v4";
 import { OperationError } from "./errors.ts";
+import { guardHost } from "./kernel/open-guard.ts";
+import { hostFunctionNames, type HostFunctionName } from "../protocol/wire.ts";
 
 /**
  * The operation catalogue (plan, 4.2). Every capability is declared here once:
@@ -9,18 +11,14 @@ import { OperationError } from "./errors.ts";
  */
 export type OperationClass = "query" | "edit" | "act";
 export type AgentPolicy = "free" | "confirm" | "never";
-export const hostFunctions = [
-  "pickFiles",
-  "pickSavePath",
-  "confirm",
-  "open",
-  "reveal",
-  "openVault",
-] as const;
-export type HostFunction = (typeof hostFunctions)[number];
+/** The host functions, as the protocol states them (`packages/protocol/wire.ts`). */
+export const hostFunctions = hostFunctionNames;
+export type HostFunction = HostFunctionName;
 
 /** What the client that made a call can do for the engine. */
 export interface Host {
+  /** The door-1 connection that made the call, when the call came through door 1. */
+  readonly connection?: string;
   has(fn: HostFunction): boolean;
   request<T = unknown>(fn: HostFunction, params: Record<string, unknown>): Promise<T>;
 }
@@ -93,7 +91,8 @@ export class Catalogue<E> {
       throw new OperationError("invalid_input", z.prettifyError(parsed.error), {
         issues: parsed.error.issues,
       });
-    const out = await op.run(ctx, parsed.data);
+    // The one point where open and reveal are refused for a program, whichever operation asks (kernel/open-guard.ts).
+    const out = await op.run({ ...ctx, host: guardHost(ctx.host) }, parsed.data);
     const checked = op.output.safeParse(out);
     if (!checked.success)
       throw new OperationError(

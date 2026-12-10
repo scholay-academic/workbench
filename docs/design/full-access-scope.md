@@ -6,7 +6,7 @@ Status: **design accepted, 2026-12-08, with the seven choices of section 8 taken
 
 Codex has "full access" and Claude Code has "bypass permissions": the person says once that the agent may act, and is not asked again. People now expect this of any tool an agent works in. Scholay has no such setting. Its widest scope, `apply`, still stops in four places:
 
-1. **Eight of the 79 agent actions ask every time** (`decide` in `core/assistant.ts`, measured on main `ee86309`):
+1. **Eight of the 79 agent actions ask every time** (`decide` in `packages/core/assistant.ts`, measured on main `ee86309`):
 
    | Agent action | Operation | In a turn, `apply` | In an outside session, `apply` |
    | --- | --- | --- | --- |
@@ -110,9 +110,9 @@ As first drafted the second button was "Allow in this project" and turned the pr
 
 ## 6. What is built, in order
 
-0. **The limit stated and door 1's connections recorded** (8.5, as changed): `doors/rpc/server.ts` keeps the last 200 connections that gave the engine token and tells the other clients of a new one; `engine.connections` lists them; the settings show them and say what Scholay cannot prevent.
-1. **The ask for the agent's own tools** (3.5): `engine/assistant/assistant.ts` (`agentRequest`), the panel's ask card, translations.
-2. **The scope and the rule**: `core/assistant.ts` (`turnScopes`, `decide`, `refusalReason`, `turnInstructions`), the project setting, the engine's refusal of `full` where it is off.
+0. **The limit stated and door 1's connections recorded** (8.5, as changed): `packages/engine/doors/rpc/server.ts` keeps the last 200 connections that gave the engine token and tells the other clients of a new one; `engine.connections` lists them; the settings show them and say what Scholay cannot prevent.
+1. **The ask for the agent's own tools** (3.5): `packages/engine/assistant/assistant.ts` (`agentRequest`), the panel's ask card, translations.
+2. **The scope and the rule**: `packages/core/assistant.ts` (`turnScopes`, `decide`, `refusalReason`, `turnInstructions`), the project setting, the engine's refusal of `full` where it is off.
 3. **The end of a `full` job**: accepting an outside session's changes at close; keeping this job's gate findings as a version.
 4. **The interface**: the selector, the outside-session dialog and panel, History's attribution, the three languages.
 5. **The entry skill and the guide**: one paragraph on `full` in `resources/`, and in the Claude Code plugin's pointer.
@@ -123,22 +123,22 @@ Steps 0 to 5 are built.
 
 **Step 0, as changed (8.5).** Read before building: the engine is one detached process per data folder, serves every vault and outlives the plugin that started it, so a later client must be able to get the token; a keychain item read through `/usr/bin/security` is readable by any program running as the person; the plugin could keep the token in Obsidian's secret storage, but the scripts that change live data connect as a client with the token from `engine.lock` (AGENTS.md, "Real data"), and the database in the data folder stays writable by the same agent whatever is done with the token. So the token is left, and:
 
-- `doors/rpc/server.ts` records each connection that gave the engine token (setting `door.connections`, the last 200): an id, the name the client stated (a statement, not a proof: a program can call itself `obsidian`), when it opened and closed, how many calls it made, and the operations other than queries it called. A wrong token leaves no record. The other connected clients are sent `engine/connected`.
+- `packages/engine/doors/rpc/server.ts` records each connection that gave the engine token (setting `door.connections`, the last 200): an id, the name the client stated (a statement, not a proof: a program can call itself `obsidian`), when it opened and closed, how many calls it made, and the operations other than queries it called. A wrong token leaves no record. The other connected clients are sent `engine/connected`.
 - `engine.connections` (a query, not offered to an agent) lists them, newest first.
-- `obsidian/main.ts`: a notice when a client that does not call itself `obsidian` connects; in the settings, "Connections to the engine" says what cannot be prevented and lists those connections, with Obsidian's own folded below; the description of "Allow full access in this project" says the same in a sentence.
+- `apps/obsidian/main.ts`: a notice when a client that does not call itself `obsidian` connects; in the settings, "Connections to the engine" says what cannot be prevented and lists those connections, with Obsidian's own folded below; the description of "Allow full access in this project" says the same in a sentence.
 - Not covered, and said in the interface: a write to the data folder's files that does not go through the engine.
 
 Checked for step 0: `npm run check` passes (282 tests; `tests/doors/rpc.test.ts` covers the record, the event to the other clients only, a refused call not counted as a change, the close time, a wrong token leaving no record, a long name cut). In the separate trial Obsidian, with a script connecting to the trial's engine under another name: the notice appeared, the settings listed the script with its calls and `tags.save`, Obsidian's own connections were folded below, and the heading and the switch's description were read in English and Chinese. Not checked: the Japanese interface on screen; two Obsidian windows on one engine; the Chinese wording after its last correction (the catalogue check only).
 
-**Step 5.** One paragraph in `resources/skills/scholay-assistant/SKILL.md` and one sentence in the Claude Code plugin's skill (`packaging/claude-code/scholay/skills/scholay/SKILL.md`).
+**Step 5.** One paragraph in `resources/skills/scholay-assistant/SKILL.md` and one sentence in the Claude Code plugin's skill (`integrations/claude-code/scholay/skills/scholay/SKILL.md`).
 
-**Step 1, the ask for the agent's own tools (3.5).** `agentRequest` in `engine/assistant/assistant.ts` puts the request to the person through the ask a `confirm` operation uses, under the name `agent.ownTool` (`core/assistant.ts`). The agent waits on its request, so an unanswered ask is a no after ten minutes (`SCHOLAY_OWN_ASK_MS`), and a stop or the turn's end is a no at once. An edit that names a protected file is refused without an ask in every scope; an edit that names no file (a shell command that writes) is asked like any other tool of the agent's own.
+**Step 1, the ask for the agent's own tools (3.5).** `agentRequest` in `packages/engine/assistant/assistant.ts` puts the request to the person through the ask a `confirm` operation uses, under the name `agent.ownTool` (`packages/core/assistant.ts`). The agent waits on its request, so an unanswered ask is a no after ten minutes (`SCHOLAY_OWN_ASK_MS`), and a stop or the turn's end is a no at once. An edit that names a protected file is refused without an ask in every scope; an edit that names no file (a shell command that writes) is asked like any other tool of the agent's own.
 
 **Steps 2 to 4, the scope.**
 
-- `core/assistant.ts`: `turnScopes` gains `full`; `decide` allows an acceptance and a `confirm` operation in `full`, for a turn and an outside session alike, and still asks for `deliveries.make` and `deliveries.publish`; the turn's instructions say what `full` means.
-- `engine/assistant/assistant.ts`: the project's switch (`fullAccess`, `setFullAccess`; operations `assistant.fullAccess` and `assistant.setFullAccess` in place of `assistant.ownTools` and `assistant.setOwnTools`); `send` and `openOutside` refuse `full` where the switch is off, and `openOutside` refuses `full` kept open until closed; a tool of the agent's own is allowed in a `full` job; at the end of a `full` turn or session what the gate holds with the job's mark in a manuscript source is kept as a version (`keepFindings`), then the job's change set is applied.
-- `obsidian/`: "Full access" in the scope selector, in a warning colour, and in the outside-session dialog, only where the switch is on; the dialog offers no "Until I close it" with it; "Open again" never reopens a `full` session in one click; the setting "Allow full access in this project" with its cost said.
+- `packages/core/assistant.ts`: `turnScopes` gains `full`; `decide` allows an acceptance and a `confirm` operation in `full`, for a turn and an outside session alike, and still asks for `deliveries.make` and `deliveries.publish`; the turn's instructions say what `full` means.
+- `packages/engine/assistant/assistant.ts`: the project's switch (`fullAccess`, `setFullAccess`; operations `assistant.fullAccess` and `assistant.setFullAccess` in place of `assistant.ownTools` and `assistant.setOwnTools`); `send` and `openOutside` refuse `full` where the switch is off, and `openOutside` refuses `full` kept open until closed; a tool of the agent's own is allowed in a `full` job; at the end of a `full` turn or session what the gate holds with the job's mark in a manuscript source is kept as a version (`keepFindings`), then the job's change set is applied.
+- `apps/obsidian/`: "Full access" in the scope selector, in a warning colour, and in the outside-session dialog, only where the switch is on; the dialog offers no "Until I close it" with it; "Open again" never reopens a `full` session in one click; the setting "Allow full access in this project" with its cost said.
 - Found by the tests and fixed: with the old setting on, an edit of the agent's own that named a protected file (`scholay.project.json`) was allowed and only held at the gate afterwards; it is now refused in every scope.
 
 Checks:

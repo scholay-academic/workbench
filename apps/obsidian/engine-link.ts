@@ -11,6 +11,9 @@ import path from "node:path";
 import { EngineClient, type HostHandlers } from "../../packages/protocol/client.ts";
 import type { EngineLock } from "../../packages/protocol/wire.ts";
 import { nodeCandidatesOf, systemOf } from "../../packages/core/platform.ts";
+import { unmetNeeds, type EngineVersion, type Needs } from "../../packages/protocol/version.ts";
+import { pluginNeeds, pluginVersion, releasesPage } from "./needs.ts";
+import { t } from "./i18n.ts";
 
 export type LinkSettings = { nodePath: string; dataDir: string };
 
@@ -39,11 +42,15 @@ export class EngineLink {
   lastError = "";
   /** The engine answering is another build than the engine file this plugin ships: it was started by another vault's plugin, or before an update. */
   otherBuild = false;
+  /** What the engine that answered said of its version. */
+  version: EngineVersion | null = null;
 
   constructor(
     private readonly enginePath: string,
     private settings: () => LinkSettings,
     private readonly host: HostHandlers,
+    /** What this plugin needs of the engine; stated once in needs.ts, given here only by a test. */
+    private readonly needs: Needs = pluginNeeds,
   ) {}
 
   onEvent(fn: (event: any) => void) {
@@ -53,6 +60,12 @@ export class EngineLink {
 
   /** What to do each time a connection is made: an engine that restarted has forgotten what it held in memory. */
   private connected = new Set<() => void>();
+  /** Told when the engine that answered is not one this plugin works with, with the words to show. */
+  private refused = new Set<(said: string) => void>();
+  onRefused(fn: (said: string) => void) {
+    this.refused.add(fn);
+    return () => this.refused.delete(fn);
+  }
   onConnected(fn: () => void) {
     this.connected.add(fn);
     return () => this.connected.delete(fn);
@@ -60,6 +73,8 @@ export class EngineLink {
 
   private async start(): Promise<EngineLock> {
     const { nodePath, dataDir } = this.settings();
+    if (!fs.existsSync(this.enginePath))
+      throw new Error(t("Scholay's engine is not beside the plugin. Run the command “Download Scholay's engine”, or install the release {version} with its engine from {page}.", { version: pluginVersion, page: releasesPage }));
     fs.mkdirSync(dataDir, { recursive: true });
     const child = spawn(
       findNode(nodePath),
@@ -97,7 +112,23 @@ export class EngineLink {
   private async connect(): Promise<EngineClient> {
     const { dataDir } = this.settings();
     const lock = readLock(dataDir) ?? (await this.start());
-    const { client, engine } = await EngineClient.connect(lock.port, lock.token, this.host, "obsidian");
+    const { client, engine, protocol } = await EngineClient.connect(lock.port, lock.token, this.host, "obsidian");
+    // The engine's version and protocol, checked against what this plugin needs before anything else is asked of it.
+    let running: EngineVersion;
+    try {
+      running = await client.call<EngineVersion>("system.version", {});
+    } catch {
+      // An engine from before the protocol was stated speaks its first version.
+      running = { engine: String(engine?.version ?? ""), protocol: protocol || "1.0.0", build: String(engine?.build ?? ""), node: "" };
+    }
+    this.version = running;
+    const unmet = unmetNeeds(this.needs, running);
+    if (unmet.length) {
+      client.close();
+      const refusal = this.mismatch(running);
+      for (const fn of this.refused) fn(refusal);
+      throw new Error(refusal);
+    }
     this.info = engine;
     client.onEvent((e) => {
       for (const l of this.listeners) l(e);
@@ -116,6 +147,28 @@ export class EngineLink {
     }
     for (const fn of this.connected) queueMicrotask(fn);
     return client;
+  }
+
+  /** Why this plugin will not work with the engine that answered, and how to get the one it needs. */
+  private mismatch(running: EngineVersion) {
+    const said = t("Scholay's engine {running} (protocol {protocol}) does not work with this plugin, which needs engine {engine} and protocol {needed}.", {
+      running: running.engine || "?",
+      protocol: running.protocol || "?",
+      engine: this.needs.engine,
+      needed: this.needs.protocol,
+    });
+    let own = "";
+    try {
+      own = createHash("sha256").update(fs.readFileSync(this.enginePath)).digest("hex").slice(0, 12);
+    } catch {
+      // No engine file beside the plugin.
+    }
+    // The engine beside the plugin is itself the wrong one (an update replaced main.js only), or another one is running.
+    const how =
+      running.build && running.build === own
+        ? t("Run the command “Download Scholay's engine” to put engine {version} beside the plugin, or install the release {version} with its engine from {page}.", { version: pluginVersion, page: releasesPage })
+        : t("An engine started by another vault or an earlier plugin is still running. Close every other vault that uses Scholay, wait a minute, then reload this one; it then starts the engine beside this plugin.");
+    return t("{said} {how}", { said, how });
   }
 
   async call<T = any>(method: string, params: unknown = {}): Promise<T> {

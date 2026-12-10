@@ -1,4 +1,4 @@
-// Named verification checks (distillation, 7.4): a script the project names, run in isolation on digested copies.
+// Named verification checks (plan, 2.5): a script the project names, run in isolation on digested copies.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -6,6 +6,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { engineFixture } from "../helpers.ts";
 import { digest } from "../../packages/engine/kernel/files.ts";
+import { sandboxState } from "../../packages/engine/outputs/sandbox.ts";
 
 const have = (p: string) => {
   try {
@@ -15,7 +16,7 @@ const have = (p: string) => {
     return false;
   }
 };
-const canRun = process.platform === "darwin" && have("python3");
+const canRun = !!(await sandboxState()).backend && have("python3");
 
 const script = `import csv, json, sys
 from pathlib import Path
@@ -53,7 +54,7 @@ async function project(f: Awaited<ReturnType<typeof engineFixture>>) {
   return { id, root };
 }
 
-test("a named check runs on digested copies with the project unreadable, and its run is recorded", { skip: !canRun && "needs the macOS sandbox and python3" }, async () => {
+test("a named check runs on digested copies with the project unreadable, and its run is recorded", { skip: !canRun && "needs a sandbox and python3" }, async () => {
   const f = await engineFixture("scholay-checks-");
   try {
     const p = await project(f);

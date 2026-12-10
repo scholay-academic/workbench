@@ -40,8 +40,13 @@ export async function engineFixture(prefix = "scholay-test-", options: { autoEdi
     call,
     file,
     close: async () => {
+      // A background task (an extraction the engine queued on its own) may still be writing into the library;
+      // removing the folder under it fails with ENOTEMPTY. Let it finish first, for a few seconds at most.
+      await Promise.race([engine.tasks.idle(), new Promise((r) => setTimeout(r, 5000).unref())]);
       engine.close();
-      await fs.rm(root, { recursive: true, force: true });
+      // Engine.close aborts background tasks without waiting for them, so a text-layer read can still be writing
+      // under data/Library for a moment (ENOTEMPTY); removing is tried again rather than failing the test.
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }

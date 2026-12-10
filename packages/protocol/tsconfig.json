@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
+    "strict": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "rewriteRelativeImportExtensions": true,
+    "declaration": true,
+    "outDir": "dist",
+    "rootDir": "."
+  },
+  "files": ["index.ts", "wire.ts", "core.ts", "socket.ts", "websocket.ts", "lines.ts", "client.ts", "version.ts", "open-check.ts", "open-check-node.ts"]
+}

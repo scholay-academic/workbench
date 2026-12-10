@@ -6,6 +6,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { engineFixture } from "../helpers.ts";
 import { deckMarkdown, deckPreview } from "../../packages/engine/outputs/deck.ts";
+import { sandboxState } from "../../packages/engine/outputs/sandbox.ts";
 
 const have = (p: string) => {
   try {
@@ -37,7 +38,7 @@ test("a deck is written as Pandoc reads it, with its text taken literally", () =
   assert.match(html, /Concrete \| brick/);
 });
 
-test("the deck is made in a new candidate folder: PPTX, preview and source; the limits hold", { skip: process.platform === "darwin" && have("pandoc") ? false : "needs macOS and Pandoc" }, async () => {
+test("the deck is made in a new candidate folder: PPTX, preview and source; the limits hold", { skip: (await sandboxState()).backend && have("pandoc") ? false : "needs a sandbox and Pandoc" }, async () => {
   const f = await engineFixture("scholay-deck-");
   try {
     const project = await f.call("projects.create", { name: "Deck", folder: path.join(f.root, "p") });

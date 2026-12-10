@@ -89,8 +89,20 @@ export const toolGroups: ToolGroup[] = [
   },
   {
     name: "outputs",
-    summary: "The project's purposes (each output named by what it is for, with its latest build), its builds with their steps, checks and review records; the end of a build's log; the deliveries made and the occasions; the programs builds use; the templates.",
-    actions: { purposes: "purposes.list", builds: "outputs.builds", log: "outputs.log", deliveries: "deliveries.list", occasions: "occasions.list", tools: "tools.status", templates: "templates.list" },
+    summary:
+      "The project's purposes (each output named by what it is for, with its latest build), its builds with their steps, checks and review records; the end of a build's log; the deliveries made and the occasions; the programs builds use; the templates; and independent checks of a PDF or Word output read from the file itself: its measured format facts, or two outputs compared fact by fact. These measure and compare; they judge no layout, which stays the person's review.",
+    actions: {
+      purposes: "purposes.list",
+      builds: "outputs.builds",
+      log: "outputs.log",
+      deliveries: "deliveries.list",
+      occasions: "occasions.list",
+      tools: "tools.status",
+      templates: "templates.list",
+      measurable: "outputs.measurable",
+      format_report: "outputs.formatReport",
+      compare: "outputs.compare",
+    },
   },
   { name: "build", summary: "Build one purpose of the project from fixed inputs into a candidate, in the background, or stop the running build. A candidate is not a delivery.", actions: { build: "outputs.build", stop: "outputs.stop" } },
   {

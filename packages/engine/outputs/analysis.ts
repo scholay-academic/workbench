@@ -13,14 +13,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { here } from "../kernel/platform.ts";
-import { sandboxOf } from "../../core/platform.ts";
 import { tr } from "../../core/i18n.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
 import { atomicJson, digest } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
-import { findProgram, runSandboxed } from "./sandbox.ts";
+import { findProgram, requireSandbox, runSandboxed } from "./sandbox.ts";
 
 const maxInputs = 50;
 const maxInputBytes = 200_000_000;
@@ -79,7 +77,7 @@ export class Analyses {
   /** Run Python on frozen inputs. Results must be written to `outputs/`. */
   async run(projectId: string, input: { title: string; code: string; inputs: string[] }): Promise<AnalysisRun> {
     const { project } = await this.engine.projects.open(projectId);
-    if (!sandboxOf(here().system)) throw new OperationError("unavailable", tr("Builds need the macOS sandbox; this system has none"));
+    await requireSandbox();
     const python = this.engine.tools.python("analysis") ?? findProgram("python3");
     if (!python) throw new OperationError("unavailable", tr("{tool} is needed for this build and was not found"), { tool: "python3" });
     if (!input.code.trim()) throw new OperationError("invalid_input", tr("An analysis needs its code"));
@@ -182,7 +180,7 @@ export class Analyses {
     const { project, config } = await this.engine.projects.open(projectId);
     const named = (config.checks ?? []).find((c) => c.id === checkId);
     if (!named) throw new OperationError("not_found", tr("This project has no check of that name"));
-    if (!sandboxOf(here().system)) throw new OperationError("unavailable", tr("Builds need the macOS sandbox; this system has none"));
+    await requireSandbox();
     const python = this.engine.tools.python("analysis") ?? findProgram("python3");
     if (!python) throw new OperationError("unavailable", tr("{tool} is needed for this build and was not found"), { tool: "python3" });
     if (!/\.py$/i.test(named.script)) throw new OperationError("refused", tr("A check is a Python script"));

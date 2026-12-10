@@ -19,6 +19,7 @@ import { atomicJson, fileDigest, readJson } from "../kernel/files.ts";
 import { unzipTo } from "../kernel/zip.ts";
 import { contentFile } from "../manuscript/gate.ts";
 import { projectPath } from "../projects/config.ts";
+import { within } from "./outputs.ts";
 
 
 export class Deliveries {
@@ -75,6 +76,17 @@ export class Deliveries {
     return d;
   }
 
+  /** Where one file of a delivery is kept, by its digest; it is checked against the digest the delivery recorded. */
+  async file(projectId: string, id: string, rel: string) {
+    const { project } = await this.engine.projects.open(projectId);
+    const f = (await this.get(projectId, id)).files.find((x) => x.path === rel);
+    if (!f) throw new OperationError("not_found", tr("The delivery has no such file"));
+    const kept = contentFile(project.root, f.digest);
+    if (!fs.existsSync(kept)) throw new OperationError("not_found", tr("A file of the delivery is not in the store: {path}"), { path: f.path });
+    if ((await fileDigest(kept)) !== f.digest) throw new OperationError("conflict", tr("A kept file does not match its digest: {path}"), { path: f.path });
+    return kept;
+  }
+
   private async save(root: string, projectId: string, d: Delivery) {
     await atomicJson(path.join(this.dir(root), `${d.id}.json`), DeliverySchema.parse(d));
     this.engine.events.emit({ type: "project/changed", projectId, what: "deliveries" });
@@ -107,10 +119,23 @@ export class Deliveries {
     if (disagree.length) throw new OperationError("refused", tr("These builds read different versions of {path}; build them again from one version"), { path: disagree[0] });
     await this.engine.manuscripts.fixedPoint(projectId);
     await this.engine.manuscripts.gate.assertClear(project.root);
+    // A build record is a file of the project, which an assistant can write: each file it names is taken only from
+    // inside its build's own folder (or its template's), by its name and through links, as outputFile does.
+    const sources = new Map<string, { outputs: Map<string, string>; generated: Map<string, string> }>();
     for (const b of builds) {
-      const from = this.engine.outputs.candidateDir(projectId, b.id);
+      const outputs = new Map<string, string>();
+      for (const o of b.outputs) outputs.set(o.path, await this.engine.outputs.outputFile(projectId, b.id, o.path));
+      const generated = new Map<string, string>();
+      for (const rel of Object.keys(b.generated ?? {})) {
+        const fromTemplate = rel.startsWith("template/") && b.template;
+        const root = fromTemplate ? (await this.engine.outputs.templates.get(b.template)).dir : path.join(this.engine.outputs.candidateDir(projectId, b.id), "generated");
+        generated.set(rel, await within(root, fromTemplate ? rel.slice(9) : rel));
+      }
+      sources.set(b.id, { outputs, generated });
+    }
+    for (const b of builds) {
       for (const o of b.outputs)
-        if ((await fileDigest(path.join(from, o.path)).catch(() => "")) !== o.version) throw new OperationError("conflict", tr("An output changed since the build: {path}"), { path: o.path });
+        if ((await fileDigest(sources.get(b.id)!.outputs.get(o.path)!).catch(() => "")) !== o.version) throw new OperationError("conflict", tr("An output changed since the build: {path}"), { path: o.path });
       for (const [rel, d] of Object.entries(b.inputs))
         if ((await fileDigest(projectPath(project.root, rel)).catch(() => "")) !== d) throw new OperationError("conflict", tr("The manuscript changed since this build: {path}"), { path: rel });
     }
@@ -134,13 +159,10 @@ export class Deliveries {
     };
     const several = builds.length > 1;
     for (const b of builds) {
-      const from = this.engine.outputs.candidateDir(projectId, b.id);
+      const { outputs, generated } = sources.get(b.id)!;
       const sub = several ? `${exportName(b.purposeName ?? b.purpose ?? b.formats.join("+"))}/` : "";
-      for (const o of b.outputs) await add(path.join(from, o.path), `${sub}${o.path}`, "output", o.version);
-      for (const [rel, d] of Object.entries(b.generated ?? {})) {
-        const source = rel.startsWith("template/") && b.template ? path.join((await this.engine.outputs.templates.get(b.template)).dir, rel.slice(9)) : path.join(from, "generated", rel);
-        await add(source, `generated/${sub}${rel}`, "generated", d);
-      }
+      for (const o of b.outputs) await add(outputs.get(o.path)!, `${sub}${o.path}`, "output", o.version);
+      for (const [rel, d] of Object.entries(b.generated ?? {})) await add(generated.get(rel)!, `generated/${sub}${rel}`, "generated", d);
     }
     for (const b of builds) for (const [rel, d] of Object.entries(b.inputs)) await add(projectPath(project.root, rel), `inputs/${rel}`, "input", d);
     for (const rel of attachments) await add(projectPath(project.root, rel), rel, "attachment");

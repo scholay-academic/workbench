@@ -17,15 +17,15 @@ Working today, on macOS, as an engine and an Obsidian plugin built from source:
 - **Assistant.** Any agent that speaks the Agent Client Protocol, started by the engine and given Scholay's tools; or an agent the person runs themself (Claude Code), in a session they open. Every capability is one entry of the operation catalogue (about two hundred), reached the same way by the plugin and by an agent.
 - **Languages.** The interface in English, Chinese and Japanese.
 
-Known limits: macOS only (the sandbox, the paths and the tool search are macOS's); installed from source; the thesis Word export follows one template family; the continuous-integration run does not cover the PDF and Word builds.
+Known limits: builds on macOS and Linux only (Windows has no sandbox yet and refuses to build); installed from source or a local release build, with no published release yet; the thesis Word export follows one template family; the paper template's fonts are macOS's.
 
 ## The lines
 
 | Line | Repository | State |
 | --- | --- | --- |
 | Engine, rules, protocol | [workbench](https://github.com/scholay-workbench/workbench) | Working |
-| Command line | [workbench](https://github.com/scholay-workbench/workbench) | Planned (line B) |
-| Local service | [workbench](https://github.com/scholay-workbench/workbench) | Planned (line B) |
+| Command line | [workbench](https://github.com/scholay-workbench/workbench); source in `apps/cli/` | First cut, from source (B1) |
+| Local service | [workbench](https://github.com/scholay-workbench/workbench) | Working, from source (B2), checked with Node clients and plain HTTP on macOS and Linux; not yet tried from a real browser or webview. B3 protocol package built, not published |
 | Obsidian plugin | [workbench-obsidian](https://github.com/scholay-workbench/workbench-obsidian); source here in `apps/obsidian/` | Working, from source |
 | Panel for the browser | [workbench-web](https://github.com/scholay-workbench/workbench-web) | Planned |
 | Desktop application | [workbench-desktop](https://github.com/scholay-workbench/workbench-desktop) | An earlier application exists; to be revised |
@@ -49,8 +49,8 @@ A and B do not wait for each other. The panel waits for the local service; the d
 ### A. Every system
 
 - **A1. A platform layer.** One module for what differs by system: the data folder, the socket or pipe the engine listens on, the search for Pandoc, TeX, LibreOffice, Tesseract and Python, and file cloning. Nothing else names a system.
-- **A2. Sandbox backends.** Builds and analyses run today under macOS's `sandbox-exec`. Linux: bubblewrap. Windows: a container or a restricted job. The guarantee stays the same on each: staged copies of fixed inputs, the project unreadable, no network. A system without a backend refuses to build; it does not build unprotected.
-- **A3. Tests on each system.** The run on GitHub covers macOS, Linux and Windows, and the builds that need Pandoc and TeX.
+- **A2. Sandbox backends.** Builds and analyses run under macOS's `sandbox-exec` and, on Linux, bubblewrap (`docs/design/sandbox-backends.md`). Windows: an AppContainer, a restricted job or a container; not built yet. The guarantee stays the same on each: staged copies of fixed inputs, the project unreadable, no network. A system without a backend refuses to build; it does not build unprotected.
+- **A3. Tests on each system.** The run on GitHub covers macOS, Linux and Windows. A job that makes a real PDF and Word build in the sandbox on macOS and Linux is configured (`.github/workflows/ci.yml`, job `builds`) but has not run on GitHub yet; until it has passed once, builds in CI are not covered.
 
 ### B. Command line and local service
 
@@ -60,14 +60,14 @@ A and B do not wait for each other. The panel waits for the local service; the d
 
 ### C. Getting it
 
-- **C1. Releases.** The engine as a release: an npm package and a bundle each shell can fetch, with the version each shell needs stated.
+- **C1. Releases.** The engine as a release: an npm package and a bundle each shell can fetch, with the version each shell needs stated. Built: `npm run release` and the tag workflow, `system.version` and the protocol version, the plugin's check at connection. Not yet: a published release, and the npm package published.
 - **C2. Tools.** The Python environments and the programs a build needs, set up on each system by the engine, with what is missing said plainly.
 
 ### D. Writing and outputs
 
 - **D1. Word export beyond one template family.** The thesis exporter reads a school's words from the project's LaTeX; it still assumes the commands of one family of templates.
 - **D2. A template gallery.** Paper and thesis templates a project can choose, each versioned, each with its format requirements stated and checked.
-- **D3. Independent checks.** The comparison of PDF and Word outputs, and the format checks a person's review rests on, as operations.
+- **D3. Independent checks.** The comparison of PDF and Word outputs, and the format checks a person's review rests on, as operations. Built: `outputs.measurable`, `outputs.formatReport` and `outputs.compare`, with a section of the Output page and `npm run compare:outputs` calling the same module. PDFs are measured only where a sandbox exists (macOS for now); `check_native.py`'s checks are not yet among them.
 
 ### E. Documents
 

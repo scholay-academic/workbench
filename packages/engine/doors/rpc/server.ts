@@ -4,16 +4,12 @@ import path from "node:path";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { hostFunctions, type Host, type HostFunction } from "../../catalogue.ts";
 import { OperationError } from "../../errors.ts";
-import { engineVersion, type Engine } from "../../engine.ts";
-import {
-  readMessages,
-  rpcCodes,
-  send,
-  type EngineLock,
-  type RpcId,
-  type RpcRequest,
-  type RpcResponse,
-} from "../../../protocol/wire.ts";
+import { tr } from "../../../core/i18n.ts";
+import { engineVersion, type Engine, type ServedState } from "../../engine.ts";
+import { rpcCodes, type EngineLock, type RpcId, type RpcMessage, type RpcRequest, type RpcResponse } from "../../../protocol/wire.ts";
+import { readMessages, send } from "../../../protocol/lines.ts";
+import { startServed, type ServedOptions } from "../served/server.ts";
+import { PROTOCOL_VERSION } from "../../../protocol/version.ts";
 
 export const lockPath = (dataDir: string) => path.join(dataDir, "engine.lock");
 
@@ -36,9 +32,27 @@ export function readLock(dataDir: string): EngineLock | null {
   }
 }
 
+/** How a message reaches one client: a line on door 1's socket, or a frame on the served door's WebSocket. */
+export type Link = { send(m: RpcMessage): void; close(): void };
+
+/**
+ * Which door a connection came through. Door 1's socket takes the engine token in `initialize`, and the tool
+ * shim's agent token. The served door took its own token before the connection opened; it serves the interface's
+ * calls only, never an agent's tools. Its HTTP calls share one connection, which answers no host function.
+ */
+export type DoorKind = "socket" | "served" | "http";
+
+/** A host request the engine sent on a connection and that has not been answered. */
+export type PendingHostRequest = { id: string; name: HostFunction; params: Record<string, unknown>; connection: string; sentAt: number };
+
 class Connection implements Host {
   private next = 1;
-  private pending = new Map<RpcId, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+  private pending = new Map<RpcId, { resolve: (v: any) => void; reject: (e: Error) => void; name: HostFunction; params: Record<string, unknown>; sentAt: number }>();
+  /**
+   * The connection's key, told to it alone in `initialize`'s result: whoever holds it may ask which host requests
+   * wait on this connection (`host.pending`), as the host that answers for a page does.
+   */
+  readonly key = randomBytes(32).toString("hex");
   authorised = false;
   /** For a connection from the tool shim: the conversation its token is bound to. It may only list and call tools. */
   conversation: string | null = null;
@@ -47,7 +61,14 @@ class Connection implements Host {
   functions = new Set<HostFunction>();
   /** What is kept of a connection that gave the engine token (door 1). */
   record: DoorConnection | null = null;
-  constructor(readonly socket: net.Socket) {}
+  constructor(
+    readonly link: Link,
+    readonly door: DoorKind,
+  ) {}
+
+  get connection() {
+    return this.record?.id;
+  }
 
   has(fn: HostFunction) {
     return this.functions.has(fn);
@@ -58,17 +79,24 @@ class Connection implements Host {
       return Promise.reject(new OperationError("unavailable", `The interface cannot ${fn}`));
     const id = `engine-${this.next++}`;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      send(this.socket, { jsonrpc: "2.0", id, method: `host/${fn}`, params });
+      this.pending.set(id, { resolve, reject, name: fn, params, sentAt: Date.now() });
+      this.link.send({ jsonrpc: "2.0", id, method: `host/${fn}`, params });
     });
   }
 
-  answer(response: RpcResponse) {
-    const waiting = this.pending.get(response.id);
-    if (!waiting) return;
-    this.pending.delete(response.id);
+  /** Take an answer to a host request. False when the engine sent no request of that id on this connection, or it was answered. */
+  answer(response: RpcResponse): boolean {
+    const waiting = response.id === null ? undefined : this.pending.get(response.id);
+    if (!waiting) return false;
+    this.pending.delete(response.id!);
     if ("error" in response) waiting.reject(new OperationError("unavailable", response.error.message));
     else waiting.resolve(response.result);
+    return true;
+  }
+
+  /** The host requests sent on this connection and not yet answered, oldest first. */
+  waiting(): PendingHostRequest[] {
+    return [...this.pending].map(([id, w]) => ({ id: String(id), name: w.name, params: w.params, connection: this.record?.id ?? "", sentAt: w.sentAt }));
   }
 
   close() {
@@ -91,11 +119,32 @@ export type DoorConnection = {
   changes: Record<string, number>;
 };
 
+/**
+ * A folder of static files is never the data folder, the library, the projects' folder or a project's folder, nor
+ * inside or around one of them: the door would hand out the store, serve.json or a chapter to anyone with the token.
+ */
+function refuseKeptFolders(engine: Engine, staticDir: string) {
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync.native(path.resolve(p));
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const within = (inner: string, outer: string) => inner === outer || inner.startsWith(outer.endsWith(path.sep) ? outer : outer + path.sep);
+  const dir = real(staticDir);
+  const kept = [engine.dataDir, engine.library.root, engine.projects.root(), ...engine.projects.list().map((p) => p.root)].map(real);
+  if (kept.some((k) => within(dir, k) || within(k, dir)))
+    throw new OperationError("refused", tr("The folder of static files cannot be or hold Scholay's data, library or projects"));
+}
+
 export const doorConnectionsKey = "door.connections";
 const keptConnections = 200;
 
 export type ServerOptions = {
   dataDir: string;
+  /** Start the served door with door 1 (`scholay serve`). It can also be started later by `engine.serve`. */
+  serve?: ServedOptions;
   /** Exit after this long with no client connected and no call running. */
   idleMs?: number;
   onIdle?: () => void;
@@ -112,6 +161,7 @@ export async function startServer(engine: Engine, options: ServerOptions) {
   const connections = new Set<Connection>();
   let running = 0;
   let idleTimer: NodeJS.Timeout | null = null;
+  let served: Awaited<ReturnType<typeof startServed>> | null = null;
 
   /** Write what is known of a connection among the last ones kept. */
   const keep = (r: DoorConnection) => {
@@ -123,7 +173,8 @@ export async function startServer(engine: Engine, options: ServerOptions) {
   const checkIdle = () => {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = null;
-    if (options.idleMs === undefined || connections.size || running) return;
+    // While the served door listens the engine stays: it is stopped by `engine.serveStop` or a signal.
+    if (options.idleMs === undefined || connections.size || running || served) return;
     idleTimer = setTimeout(() => {
       // A turn or a build keeps running when the interface goes away; the engine waits for it.
       if (engine.assistant.busy() || engine.outputs.busy()) checkIdle();
@@ -133,7 +184,7 @@ export async function startServer(engine: Engine, options: ServerOptions) {
 
   const unsubscribe = engine.events.on((event) => {
     for (const c of connections)
-      if (c.authorised && !c.conversation && !c.listOnly) send(c.socket, { jsonrpc: "2.0", method: "event", params: event });
+      if (c.authorised && !c.conversation && !c.listOnly) c.link.send({ jsonrpc: "2.0", method: "event", params: event });
   });
 
   const fail = (id: RpcId, e: unknown): RpcResponse => {
@@ -151,6 +202,13 @@ export async function startServer(engine: Engine, options: ServerOptions) {
   };
 
   async function handle(c: Connection, req: RpcRequest): Promise<RpcResponse> {
+    if (c.door !== "socket" && req.method === "initialize") {
+      const p = (req.params ?? {}) as { agentToken?: unknown; outside?: unknown };
+      if (c.door === "http")
+        return { jsonrpc: "2.0", id: req.id, error: { code: rpcCodes.invalidRequest, message: "An HTTP call needs no initialize; open a WebSocket to answer host requests and hear events" } };
+      if (p.agentToken !== undefined || p.outside === true)
+        return { jsonrpc: "2.0", id: req.id, error: { code: rpcCodes.unauthorised, message: "An agent's tools connect through door 1, not the served door" } };
+    }
     if (req.method === "initialize" && (req.params as any)?.outside === true && (req.params as any)?.agentToken === undefined) {
       c.listOnly = true;
       return { jsonrpc: "2.0", id: req.id, result: { conversation: null } };
@@ -186,10 +244,13 @@ export async function startServer(engine: Engine, options: ServerOptions) {
     }
     if (req.method === "initialize") {
       const p = (req.params ?? {}) as { token?: string; host?: string[]; client?: { name?: unknown } };
-      const given = Buffer.from(String(p.token ?? ""));
-      const expected = Buffer.from(token);
-      if (given.length !== expected.length || !timingSafeEqual(given, expected))
-        return { jsonrpc: "2.0", id: req.id, error: { code: rpcCodes.unauthorised, message: "Wrong engine token" } };
+      // The served door checked its own token before the connection opened.
+      if (c.door === "socket") {
+        const given = Buffer.from(String(p.token ?? ""));
+        const expected = Buffer.from(token);
+        if (given.length !== expected.length || !timingSafeEqual(given, expected))
+          return { jsonrpc: "2.0", id: req.id, error: { code: rpcCodes.unauthorised, message: "Wrong engine token" } };
+      }
       c.authorised = true;
       c.functions = new Set(
         (p.host ?? []).filter((f): f is HostFunction => (hostFunctions as readonly string[]).includes(f)),
@@ -201,9 +262,9 @@ export async function startServer(engine: Engine, options: ServerOptions) {
         // Every other client hears of it; the one that connected knows.
         for (const o of connections)
           if (o !== c && o.authorised && !o.conversation && !o.listOnly)
-            send(o.socket, { jsonrpc: "2.0", method: "event", params: { type: "engine/connected", id: c.record.id, name: c.record.name } });
+            o.link.send({ jsonrpc: "2.0", method: "event", params: { type: "engine/connected", id: c.record.id, name: c.record.name } });
       }
-      return { jsonrpc: "2.0", id: req.id, result: { engine: engine.info(), host: [...c.functions], connection: c.record.id } };
+      return { jsonrpc: "2.0", id: req.id, result: { engine: engine.info(), protocol: PROTOCOL_VERSION, host: [...c.functions], connection: c.record.id, key: c.key } };
     }
     if (!c.authorised)
       return { jsonrpc: "2.0", id: req.id, error: { code: rpcCodes.unauthorised, message: "Initialize first" } };
@@ -229,37 +290,84 @@ export async function startServer(engine: Engine, options: ServerOptions) {
     }
   }
 
-  const server = net.createServer((socket) => {
-    const c = new Connection(socket);
+  /** Take a client in through either door: its messages are answered, and what it was is kept when it goes. */
+  function accept(link: Link, door: Exclude<DoorKind, "http">) {
+    const c = new Connection(link, door);
     connections.add(c);
     checkIdle();
-    readMessages(
-      socket,
-      (m) => {
+    let left = false;
+    return {
+      receive(m: RpcMessage) {
         if ("method" in m && "id" in m) {
-          void handle(c, m as RpcRequest).then((r) => send(socket, r));
+          void handle(c, m as RpcRequest).then((r) => link.send(r));
         } else if (!("method" in m) && "id" in m) {
-          c.answer(m as RpcResponse);
+          // An answer to a request the engine did not send on this connection, or already had answered, is refused:
+          // it settles nothing. The refusal carries no id, so a client never takes it for the answer to a call of its own.
+          if (!c.answer(m as RpcResponse))
+            link.send({
+              jsonrpc: "2.0",
+              id: null,
+              error: {
+                code: rpcCodes.invalidRequest,
+                message: "The engine sent no host request with this id on this connection, or it was answered",
+                data: { code: "refused", detail: { id: (m as RpcResponse).id } },
+              },
+            });
         }
         // Notifications from a client carry nothing the engine acts on yet.
       },
-      () => send(socket, { jsonrpc: "2.0", id: 0, error: { code: rpcCodes.parse, message: "Not JSON" } }),
-    );
-    const gone = () => {
-      if (c.record && !c.record.closedAt) {
-        c.record.closedAt = Date.now();
-        try {
-          keep(c.record);
-        } catch {
-          // The engine is closing and its store is shut.
+      notJson() {
+        link.send({ jsonrpc: "2.0", id: 0, error: { code: rpcCodes.parse, message: "Not JSON" } });
+      },
+      gone() {
+        if (left) return;
+        left = true;
+        if (c.record && !c.record.closedAt) {
+          c.record.closedAt = Date.now();
+          try {
+            keep(c.record);
+          } catch {
+            // The engine is closing and its store is shut.
+          }
         }
-      }
-      c.close();
-      connections.delete(c);
-      checkIdle();
+        c.close();
+        connections.delete(c);
+        checkIdle();
+      },
     };
-    socket.on("close", gone);
-    socket.on("error", gone);
+  }
+
+  /**
+   * The served door's HTTP calls: one connection for all of them while the door listens, recorded once under the
+   * name "http". It answers no host function and hears no event.
+   */
+  let httpConnection: Connection | null = null;
+  function httpCall(req: RpcRequest) {
+    if (!httpConnection) {
+      httpConnection = new Connection({ send: () => undefined, close: () => undefined }, "http");
+      httpConnection.authorised = true;
+      httpConnection.record = { id: randomUUID(), name: "http", openedAt: Date.now(), calls: 0, changes: {} };
+      keep(httpConnection.record);
+    }
+    return handle(httpConnection, req);
+  }
+  function endHttp() {
+    if (httpConnection?.record) {
+      httpConnection.record.closedAt = Date.now();
+      try {
+        keep(httpConnection.record);
+      } catch {
+        // The engine is closing and its store is shut.
+      }
+    }
+    httpConnection = null;
+  }
+
+  const server = net.createServer((socket) => {
+    const a = accept({ send: (m) => send(socket, m), close: () => socket.destroy() }, "socket");
+    readMessages(socket, (m) => a.receive(m), () => a.notJson());
+    socket.on("close", () => a.gone());
+    socket.on("error", () => a.gone());
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -268,11 +376,60 @@ export async function startServer(engine: Engine, options: ServerOptions) {
   });
   const port = (server.address() as net.AddressInfo).port;
   engine.assistant.setDoor(port);
-  engine.openConnections = () => [...connections].flatMap((c) => (c.record ? [c.record] : []));
-  const lock: EngineLock = { pid: process.pid, port, token, version: engineVersion, startedAt: Date.now() };
+  /**
+   * The host requests waiting on the caller's own connection, or on another one whose id and key the caller gives.
+   * A wrong key and an unknown id are refused alike, so the answer says nothing of other connections.
+   */
+  engine.hostRequests = (caller, target) => {
+    const all = [...connections, ...(httpConnection ? [httpConnection] : [])];
+    if (!target?.connection || (target.connection === caller && target.key === undefined)) {
+      const own = all.find((c) => c.record && c.record.id === caller);
+      return own ? own.waiting() : [];
+    }
+    const c = all.find((x) => x.record?.id === target.connection);
+    const given = Buffer.from(String(target.key ?? ""));
+    const expected = Buffer.from(c?.key ?? "");
+    if (!c || given.length !== expected.length || !timingSafeEqual(given, expected))
+      throw new OperationError("refused", tr("No connection has that id and key"));
+    return c.waiting();
+  };
+  engine.openConnections = () =>
+    [...connections, ...(httpConnection ? [httpConnection] : [])].flatMap((c) => (c.record ? [{ ...c.record, held: c.door !== "http" }] : []));
+  const lock: EngineLock = { pid: process.pid, port, token, version: engineVersion, protocol: PROTOCOL_VERSION, startedAt: Date.now() };
   const file = lockPath(options.dataDir);
   fs.rmSync(file, { force: true });
   fs.writeFileSync(file, JSON.stringify(lock), { flag: "wx", mode: 0o600 });
+
+  const servedState = (): ServedState => (served ? { listening: true, ...served.state() } : { listening: false });
+  async function serve(o: ServedOptions = {}) {
+    if (served) throw new OperationError("refused", tr("The served door already listens; stop it first"));
+    if (o.staticDir) refuseKeptFolders(engine, o.staticDir);
+    served = await startServed({ dataDir: options.dataDir, accept, httpCall, ...o });
+    checkIdle();
+    return servedState();
+  }
+  /** Close the served door. From `engine.serveStop` the caller's own WebSocket still gets the answer first. */
+  async function stopServing(o: { answerFirst?: boolean } = {}) {
+    const s = served;
+    served = null;
+    if (s) {
+      const closed = s.close(o);
+      if (!o.answerFirst) await closed;
+    }
+    endHttp();
+    checkIdle();
+    return servedState();
+  }
+  engine.served = { start: serve, stop: () => stopServing({ answerFirst: true }), state: servedState };
+  if (options.serve) {
+    try {
+      await serve(options.serve);
+    } catch (e) {
+      await new Promise<void>((r) => server.close(() => r()));
+      fs.rmSync(file, { force: true });
+      throw e;
+    }
+  }
   checkIdle();
 
   return {
@@ -280,10 +437,14 @@ export async function startServer(engine: Engine, options: ServerOptions) {
     token,
     lock,
     connections: () => connections.size,
+    served: servedState,
     async close() {
       unsubscribe();
       if (idleTimer) clearTimeout(idleTimer);
-      for (const c of connections) c.socket.destroy();
+      if (served) await stopServing();
+      engine.served = null;
+      engine.hostRequests = null;
+      for (const c of connections) c.link.close();
       await new Promise<void>((r) => server.close(() => r()));
       try {
         const now = JSON.parse(fs.readFileSync(file, "utf8")) as EngineLock;

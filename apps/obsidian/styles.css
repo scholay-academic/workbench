@@ -169,6 +169,15 @@ textarea.scholay-text-input { resize: vertical; min-height: 6em; }
 .scholay-layout-review-note { grid-column: 2 / -1; color: var(--text-muted); font-size: var(--font-ui-smaller); white-space: pre-wrap; overflow-wrap: anywhere; }
 .scholay-layout-review > button, .scholay-output-file > button:not(.clickable-icon), .scholay-build-actions > button, .scholay-purpose-card-foot > button { font-size: var(--font-ui-smaller); height: auto; padding: 2px var(--size-4-2); }
 .scholay-build-actions { display: flex; justify-content: flex-end; gap: var(--size-4-2); }
+/* Independent checks: two outputs chosen, measured or compared, the facts that differ first. */
+.scholay-checks { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: var(--size-4-2) var(--size-4-3); display: flex; flex-direction: column; gap: var(--size-4-2); }
+.scholay-checks-choice { display: grid; grid-template-columns: 6em minmax(0, 1fr); align-items: center; gap: var(--size-4-2); }
+.scholay-checks-choice select { min-width: 0; width: 100%; }
+.scholay-checks-head { display: flex; align-items: center; gap: var(--size-4-2); border-top: 1px solid var(--background-modifier-border); padding-top: var(--size-4-2); }
+.scholay-checks-head .scholay-title { font-weight: var(--font-semibold); }
+.scholay-checks-row { display: flex; flex-direction: column; gap: 2px; padding-left: var(--size-4-2); border-left: 2px solid var(--background-modifier-border); }
+.scholay-checks-row.is-different { border-left-color: var(--text-warning); }
+.scholay-checks-value { overflow-wrap: anywhere; }
 .scholay-build-list, .scholay-run-list { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); overflow: hidden; }
 .scholay-build-row + .scholay-build-row, .scholay-run-row + .scholay-run-row, .scholay-build-list > .scholay-build-more { border-top: 1px solid var(--background-modifier-border); }
 .scholay-build-row > summary { display: flex; align-items: center; gap: var(--size-4-2); padding: 4px var(--size-4-3); cursor: pointer; list-style: none; }

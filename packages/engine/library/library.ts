@@ -34,6 +34,8 @@ import type { EventBus } from "../kernel/events.ts";
 import type { Store } from "../store/store.ts";
 import { OperationError } from "../errors.ts";
 import { tr } from "../../core/i18n.ts";
+import { imageResizeArgsOf, imageResizersOf } from "../../core/platform.ts";
+import { findProgram, here } from "../kernel/platform.ts";
 
 export type ItemInput = Omit<
   Item,
@@ -290,6 +292,10 @@ export class Library {
       const name = path.basename(source);
       const staged = path.join(this.incoming, assetId);
       await fs.copyFile(source, staged, constants.COPYFILE_EXCL);
+      // A file from a FAT drive or a share often has every bit set; the library keeps documents, not programs, and
+      // only the person's own account writes them.
+      const mode = (await fs.stat(staged)).mode & 0o777;
+      if (mode & 0o133) await fs.chmod(staged, mode & 0o644);
       if ((await fileDigest(staged)) !== version) {
         await fs.rm(staged, { force: true });
         throw new OperationError("conflict", `The file changed while it was read: ${name}`);
@@ -473,13 +479,19 @@ export class Library {
       const dir = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-preview-"));
       try {
         const out = path.join(dir, "preview.jpg");
-        await new Promise<void>((resolve, reject) =>
-          execFile("sips", ["-Z", String(size), "-s", "format", "jpeg", file, "--out", out], (e) => (e ? reject(e) : resolve())),
-        );
-        hit = { bytes: await fs.readFile(out), type: "image/jpeg" };
-      } catch {
-        // Without sips the original is shown as it is.
-        hit = { bytes: await fs.readFile(file), type: `image/${/\.png$/i.test(asset.name) ? "png" : "jpeg"}` };
+        // sips on macOS, else ImageMagick; the first that makes the copy is used.
+        for (const name of imageResizersOf(here().system)) {
+          const program = findProgram(name);
+          const args = program && imageResizeArgsOf(name, file, out, size);
+          if (!program || !args) continue;
+          const made = await new Promise<boolean>((resolve) => execFile(program, args, { timeout: 60_000 }, (e) => resolve(!e)));
+          if (made && (await fs.stat(out).catch(() => null))?.size) {
+            hit = { bytes: await fs.readFile(out), type: "image/jpeg" };
+            break;
+          }
+        }
+        // Without any of them the original is shown as it is.
+        hit ??= { bytes: await fs.readFile(file), type: `image/${/\.png$/i.test(asset.name) ? "png" : "jpeg"}` };
       } finally {
         await fs.rm(dir, { recursive: true, force: true });
       }

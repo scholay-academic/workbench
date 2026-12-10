@@ -11,16 +11,23 @@
   "engines": {
     "node": ">=23.3"
   },
+  "bin": {
+    "scholay": "dist/cli/scholay.mjs"
+  },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test \"tests/**/*.test.ts\"",
     "i18n:check": "node scripts/i18n-check.mjs",
     "build:engine": "node scripts/build.mjs engine",
     "build:plugin": "node scripts/build.mjs plugin",
-    "build": "node scripts/build.mjs engine plugin claude-code",
+    "build": "node scripts/build.mjs engine plugin claude-code cli",
     "build:claude-code": "node scripts/build.mjs claude-code",
+    "build:protocol": "tsc -p packages/protocol/tsconfig.json",
+    "build:cli": "node scripts/build.mjs cli",
+    "release": "node --import tsx scripts/release.mjs",
     "check": "npm run typecheck && npm run i18n:check && npm test",
     "engine": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx packages/engine/main.ts",
+    "scholay": "node --import tsx apps/cli/main.ts",
     "trial:copy": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx scripts/trial-copy.ts",
     "build:editions": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx scripts/build-editions.ts",
     "install:plugin": "npm run build && node scripts/install-plugin.mjs",
@@ -33,11 +40,13 @@
   },
   "dependencies": {
     "js-yaml": "4.3.2",
+    "ws": "8.23.1",
     "zod": "3.25.76"
   },
   "devDependencies": {
     "@types/js-yaml": "4.0.9",
     "@types/node": "24.19.2",
+    "@types/ws": "8.18.2",
     "esbuild": "0.28.2",
     "obsidian": "1.14.4",
     "tsx": "4.23.15",

@@ -1,17 +1,7 @@
-/** What the engine tells every connected client. */
-export type EngineEvent =
-  | { type: "library/changed"; ids?: string[] }
-  | { type: "projects/changed" }
-  | { type: "engine/notice"; message: string }
-  | { type: "engine/connected"; id: string; name: string }
-  | { type: "tasks/changed"; task: unknown }
-  | { type: "sources/changed"; assetId: string }
-  | { type: "manuscript/changed"; projectId: string }
-  | { type: "assistant/changed"; conversationId: string; jobId?: string; ask?: string }
-  | { type: "assistant/line"; conversationId: string; line: unknown }
-  | { type: "assistant/agent"; agentId: string }
-  | { type: "outputs/changed"; projectId: string; buildId?: string }
-  | { type: "project/changed"; projectId: string; what: "comments" | "datasets" | "analyses" | "citations" | "guides" | "deliveries" | "occasions" };
+import type { EngineEvent } from "../../protocol/wire.ts";
+
+/** What the engine tells every connected client: stated by the protocol (`packages/protocol/wire.ts`). */
+export type { EngineEvent };
 
 export class EventBus {
   private listeners = new Set<(event: EngineEvent) => void>();

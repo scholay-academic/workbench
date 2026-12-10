@@ -7,9 +7,12 @@ Scholay Workbench is under the MIT licence (`LICENSE`). This file lists what it 
 | Package | Licence |
 | --- | --- |
 | js-yaml | MIT |
+| ws | MIT |
 | zod | MIT |
 
-Build time only: esbuild (MIT), TypeScript (Apache-2.0), tsx (MIT), the Obsidian API typings (MIT).
+`ws` is the WebSocket server of the served door (`scholay serve`), in the engine only; the plugin and `packages/protocol` use the WebSocket a browser or Node provides.
+
+Build time only: esbuild (MIT), TypeScript (Apache-2.0), tsx (MIT), the Obsidian API typings (MIT), the `ws` typings (MIT).
 
 ## Programs the engine starts
 

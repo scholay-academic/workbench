@@ -64,8 +64,15 @@ export function writeZip(entries: ZipEntry[], at: Date): Buffer {
   return Buffer.concat([...locals, dir, end]);
 }
 
-/** The files of a ZIP (folders left out), read from its central directory; stored and deflated entries only. */
-export function readZip(zip: Buffer): ZipEntry[] {
+/** A file of a ZIP, read from its central directory: its name, the size it says it has, and its bytes on demand. */
+export type ZipItem = { name: string; size: number; read: (limit?: number) => Buffer };
+
+/**
+ * The files of a ZIP (folders left out), from its central directory, without inflating any: each is inflated
+ * when it is read, to at most `limit` bytes if one is given (a larger one throws), so that an archive can be
+ * looked into without holding every file at once. Stored and deflated entries only.
+ */
+export function zipItems(zip: Buffer): ZipItem[] {
   let end = -1;
   for (let i = zip.length - 22; i >= Math.max(0, zip.length - 65_557); i--)
     if (zip.readUInt32LE(i) === 0x06054b50) {
@@ -75,11 +82,12 @@ export function readZip(zip: Buffer): ZipEntry[] {
   if (end < 0) throw new Error("Not a ZIP archive");
   const count = zip.readUInt16LE(end + 10);
   let p = zip.readUInt32LE(end + 16);
-  const out: ZipEntry[] = [];
+  const out: ZipItem[] = [];
   for (let n = 0; n < count; n++) {
-    if (zip.readUInt32LE(p) !== 0x02014b50) throw new Error("The ZIP's directory cannot be read");
+    if (p + 46 > zip.length || zip.readUInt32LE(p) !== 0x02014b50) throw new Error("The ZIP's directory cannot be read");
     const method = zip.readUInt16LE(p + 10);
-    const size = zip.readUInt32LE(p + 20);
+    const packed = zip.readUInt32LE(p + 20);
+    const size = zip.readUInt32LE(p + 24);
     const nameLen = zip.readUInt16LE(p + 28);
     const extraLen = zip.readUInt16LE(p + 30);
     const commentLen = zip.readUInt16LE(p + 32);
@@ -88,13 +96,29 @@ export function readZip(zip: Buffer): ZipEntry[] {
     const name = zip.subarray(p + 46, p + 46 + nameLen).toString("utf8");
     p += 46 + nameLen + extraLen + commentLen;
     if (name.endsWith("/")) continue;
-    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
-    const data = zip.subarray(start, start + size);
-    if (method === 0) out.push({ name, bytes: Buffer.from(data) });
-    else if (method === 8) out.push({ name, bytes: zlib.inflateRawSync(data) });
-    else throw new Error(`The ZIP entry ${name} is compressed in a way that cannot be read (${method})`);
+    if (method !== 0 && method !== 8) throw new Error(`The ZIP entry ${name} is compressed in a way that cannot be read (${method})`);
+    const read = (limit?: number) => {
+      const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+      const data = zip.subarray(start, start + packed);
+      if (method === 0) {
+        if (limit !== undefined && data.length > limit) throw new Error(`The ZIP entry ${name} is larger than ${limit} bytes`);
+        return Buffer.from(data);
+      }
+      try {
+        return zlib.inflateRawSync(data, limit === undefined ? {} : { maxOutputLength: Math.max(1, limit) });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE" || e instanceof RangeError) throw new Error(`The ZIP entry ${name} is larger than ${limit} bytes`);
+        throw e;
+      }
+    };
+    out.push({ name, size, read });
   }
   return out;
+}
+
+/** The files of a ZIP (folders left out), read from its central directory; stored and deflated entries only. */
+export function readZip(zip: Buffer): ZipEntry[] {
+  return zipItems(zip).map((i) => ({ name: i.name, bytes: i.read() }));
 }
 
 /** One file of a ZIP on disk, or null when it has none of that name. */

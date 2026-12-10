@@ -1,6 +1,6 @@
 // The assistant: policy, door 3's tools, and whole turns through door 2 with
 // a model-free stand-in agent that starts the real shim. Real turns with real
-// agents are run separately and reported in docs/milestones/r4.md.
+// agents are run separately, in Obsidian on a copy (milestone R4).
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";

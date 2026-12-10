@@ -1,4 +1,4 @@
-// A patent application (docs/milestones/r13.md): claims and reference numerals in Scholay Markdown with their
+// A patent application (writing-model 2 and 13, milestone R13): claims and reference numerals in Scholay Markdown with their
 // checks; a design's views, brief description and the office's files; the amendment compared with what was filed;
 // the filing package and replacement pages built and delivered.
 import test from "node:test";

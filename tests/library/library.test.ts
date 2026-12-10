@@ -9,6 +9,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { blankItem, engineFixture, scriptedHost } from "../helpers.ts";
+import { imageResizersOf, systemOf } from "../../packages/core/platform.ts";
+import { findProgram } from "../../packages/engine/kernel/platform.ts";
 import { isPublicationItem } from "../../packages/core/resource-classify.ts";
 import { shortTagName, tagNameProblem, tagWidth } from "../../packages/core/tag-name.ts";
 
@@ -342,13 +344,15 @@ test("BibTeX export writes the file the host chose, and a cancelled choice write
 test("an image keeps only its original; a preview is made on request and nothing else is stored", async () => {
   const f = await engineFixture();
   try {
-    // A 2 x 2 PNG.
-    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDK+mmyAAAAABJRU5ErkJggg==", "base64");
+    // A 2 x 2 PNG, whole: ImageMagick refuses one whose checksum is wrong, where sips let it pass.
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVQI12M0TjvDwMDAxMDAwMDAAAAQTQFplbpTkgAAAABJRU5ErkJggg==", "base64");
     const source = await f.file("photo.png", png);
     const { itemIds } = await f.call("library.import", { files: [source] });
     const asset = f.store.assetsOf(itemIds[0])[0];
     const preview = await f.call("library.preview", { assetId: asset.id, size: 64 });
-    assert.match(preview.dataUrl, /^data:image\/(jpeg|png);base64,/);
+    // Made smaller as a JPEG where sips or ImageMagick is found; else the original is shown as it is.
+    const resizer = imageResizersOf(systemOf(process.platform)).some((name) => findProgram(name));
+    assert.match(preview.dataUrl, resizer ? /^data:image\/jpeg;base64,\/9j\// : /^data:image\/png;base64,/);
     const held = await fs.readdir(path.join(f.library.root, itemIds[0], asset.id));
     assert.deepEqual(held, ["photo.png"]);
     assert.deepEqual(new Uint8Array((await f.library.read(asset.id)).bytes), new Uint8Array(png));

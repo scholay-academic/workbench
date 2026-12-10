@@ -19,7 +19,7 @@ import { agentPath } from "../kernel/platform.ts";
 import { AcpConnection, AcpError, currentOf, optionOf, valuesOf, type ConfigOption, type McpServer } from "../doors/acp/connection.ts";
 import type { Host, Operation, Said } from "../catalogue.ts";
 import { OperationError } from "../errors.ts";
-import type { Engine } from "../engine.ts";
+import { engineVersion, type Engine } from "../engine.ts";
 import { digest } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
 import { datasetVersions } from "../projects/datasets.ts";
@@ -368,7 +368,7 @@ export class Assistant {
         args: agent.args,
         cwd: this.engine.dataDir,
         env: agentEnv(),
-        clientInfo: { name: "scholay-workbench", version: "0.1.0" },
+        clientInfo: { name: "scholay-workbench", version: engineVersion },
         onRequest: (method, params) => this.agentRequest(link, method, params),
         onNotification: (method, params) => this.agentNotification(link, method, params),
       });
@@ -593,7 +593,7 @@ export class Assistant {
       const { project, config } = await this.engine.projects.open(projectId);
       // A fixed point first: what the person wrote by hand becomes a version before the agent sees the text.
       await this.engine.manuscripts.fixedPoint(projectId);
-      this.engine.projects.startJob(projectId, job.id);
+      await this.engine.manuscripts.startJob(projectId, job.id);
       marked = true;
       unwatch = await this.watch(projectId, project.root, job.conversationId, job.id, r.told);
       const conversation = this.conversation(job.conversationId);
@@ -986,7 +986,7 @@ export class Assistant {
       this.putJob(job);
       // A fixed point first: what the person wrote by hand becomes a version before the agent sees the text.
       await this.engine.manuscripts.fixedPoint(projectId);
-      this.engine.projects.startJob(projectId, job.id);
+      await this.engine.manuscripts.startJob(projectId, job.id);
       marked = true;
       r.outside!.unwatch = await this.watch(projectId, project.root, c.id, job.id, r.told);
       this.tokens.set(token, c.id);

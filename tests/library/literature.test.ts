@@ -1,4 +1,4 @@
-// Literature (docs/milestones/r11.md): the library holds published works only, the other records are moved to
+// Literature (writing-model 3, milestone R11): the library holds published works only, the other records are moved to
 // their project's collections with every link kept; five roles; patent documents; a published delivery becomes a
 // library record that another project cites.
 import test from "node:test";

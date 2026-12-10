@@ -14,10 +14,10 @@ The same people write all of these *(user: those who write patents and those who
 
 The current code assumes, in particular:
 
-- one manuscript per project (`ProjectConfigSchema.manuscript`, singular, in `engine/projects/config.ts`);
+- one manuscript per project (`ProjectConfigSchema.manuscript`, singular, in `packages/engine/projects/config.ts`);
 - the template on the manuscript (`ManuscriptFileSchema.template`, `.outputs.word`, `.outputs.templateVersion`);
 - builds by format (`outputs.build` with PDF, Word, HTML or slides), layout reviewed per format, sealed into `releases/`;
-- a library that holds everything: item forms include `manuscript`, `dataset` and `output`, origins include `own` and `generated`, link roles include `own`, `output` and `input` (`core/records.ts`), carried over from the earlier app.
+- a library that holds everything: item forms include `manuscript`, `dataset` and `output`, origins include `own` and `generated`, link roles include `own`, `output` and `input` (`packages/core/records.ts`), carried over from the earlier app.
 
 ## 2. Use cases
 
@@ -85,7 +85,7 @@ Notes, drafts and excerpts are written by the person but are not handed out: the
 
 ### 3.4 Engineering and other large files
 
-Data may be a file outside the vault, registered by path and digest, not copied: a patent vault's models, circuits and firmware, several gigabytes of them, stay where they are. *(Built in R15: `docs/milestones/r15.md`.)*
+Data may be a file outside the vault, registered by path and digest, not copied: a patent vault's models, circuits and firmware, several gigabytes of them, stay where they are. *(Built in R15.)*
 
 ## 4. Manuscripts
 
@@ -99,7 +99,7 @@ A project holds one or more manuscripts. Each has:
 
 The anchor lets Scholay say that a companion is out of date ("slide 5 gives n = 312; the thesis now says 298"), and gives the change between two meetings as the difference between their anchors.
 
-A companion is versioned like the main manuscript and fixed when it is delivered. What the person writes in any manuscript becomes a version at the next fixed point, as now; what the assistant writes goes into its turn's change set for review in every manuscript, companions included, since that is a guarantee (corrected 2026-12-04 in R9, `docs/milestones/r9.md`).
+A companion is versioned like the main manuscript and fixed when it is delivered. What the person writes in any manuscript becomes a version at the next fixed point, as now; what the assistant writes goes into its turn's change set for review in every manuscript, companions included, since that is a guarantee (corrected 2026-12-04 in R9).
 
 ### 4.2 Parts
 
@@ -118,14 +118,14 @@ A version records the state of all manuscripts of a project at once, not of one 
 
 ### 4.4 Syntax
 
-The main syntax stays Markdown: Pandoc's, with Scholay's own conventions, already in use (`workspace-design.md` section 5). This proposal names it **Scholay Markdown** and asks for one written specification, read by one parser in `core/`:
+The main syntax stays Markdown: Pandoc's, with Scholay's own conventions, already in use (`workspace-design.md` section 5). This proposal names it **Scholay Markdown** and asks for one written specification, read by one parser in `packages/core/`:
 
 | What | Written as |
 |---|---|
 | Citation with locator | `[@key, p. 22]` |
 | Footnote | `^[…]` |
 | Source language | `[…]{lang=lo}` |
-| Table | a fenced `table` block (`core/table-blocks.ts`) |
+| Table | a fenced `table` block (`packages/core/table-blocks.ts`) |
 | Cross-reference | `@tbl:id`, `@fig:id` |
 | What Markdown cannot say | a raw LaTeX block |
 | Claims (new) | a fenced `claims` block, numbered, dependencies read by the engine |
@@ -155,7 +155,7 @@ Examples. Thesis: review copy (PDF), editable copy (Word), blind-review copy, gr
 
 ### 5.2 The template belongs to the purpose
 
-The template moves from the manuscript to the purpose. A paper rejected by one journal and sent to another is a second purpose with a second template, not a copy of the manuscript. Templates stay versioned and installed once (`engine/outputs/templates.ts`); a purpose names the version it uses, and changing it is a recorded change.
+The template moves from the manuscript to the purpose. A paper rejected by one journal and sent to another is a second purpose with a second template, not a copy of the manuscript. Templates stay versioned and installed once (`packages/engine/outputs/templates.ts`); a purpose names the version it uses, and changing it is a recorded change.
 
 ### 5.3 Refresh policy
 
@@ -186,7 +186,7 @@ The occasions of a project are its timeline.
 
 A project has a genre, chosen when it is created. A genre is a **profile file**, not code. It declares the manuscripts a project starts with and their parts, the default purposes and their templates, the literature roles in use, the kinds of occasion, and the checks of the genre.
 
-The code holds one fixed set of building blocks: collections, manuscripts and parts, purposes, deliveries and occasions, checks in `core/`. A new genre that needs only a profile, a template or a new check in `core/` is added. A genre that needs a new building block is a design decision taken on its own. This keeps genres from becoming branches in code *(user's concern: types help the eye and the hand, but development may not converge)*.
+The code holds one fixed set of building blocks: collections, manuscripts and parts, purposes, deliveries and occasions, checks in `packages/core/`. A new genre that needs only a profile, a template or a new check in `packages/core/` is added. A genre that needs a new building block is a design decision taken on its own. This keeps genres from becoming branches in code *(user's concern: types help the eye and the hand, but development may not converge)*.
 
 A **general** profile declares nothing: every page works without a genre.
 
