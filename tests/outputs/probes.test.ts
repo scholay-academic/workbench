@@ -7,7 +7,7 @@ import fs from "node:fs/promises";
 import dns from "node:dns/promises";
 import os from "node:os";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { findProgram, readStaged, runSandboxed, sandboxReason, sandboxState, windowsHelperPath } from "../../packages/engine/outputs/sandbox.ts";
 import { place } from "./probe-place.ts";
@@ -27,8 +27,25 @@ const needs = (reason: string | false) => {
 /** A small Node program, given as -e (no main script, whose real path Node would look up through closed folders). */
 const node = (code: string) => ["-e", code];
 const icacls = (...args: string[]) => execFileSync("icacls", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-/** Whether an access list names one of Scholay's capabilities (S-1-15-3-…), as icacls prints a SID it cannot name. */
-const namesCapability = (file: string) => /S-1-15-3-/.test(icacls(file));
+/**
+ * The SID Windows derives for a capability name (DeriveCapabilitySidsFromName): S-1-15-3-1024- and the SHA-256 of the
+ * name in capitals, UTF-16LE, read as eight little-endian numbers. Checked below against registryRead's published SID.
+ */
+const capabilitySid = (name: string) => {
+  const h = createHash("sha256").update(Buffer.from(name.toUpperCase(), "utf16le")).digest();
+  return "S-1-15-3-1024-" + Array.from({ length: 8 }, (_, i) => h.readUInt32LE(i * 4)).join("-");
+};
+/** Scholay's own capability, the one the helper grants tool folders to (packaging/windows-sandbox, toolsCapability). */
+const scholaySid = capabilitySid("scholayBuildTools");
+/**
+ * Whether an access list names Scholay's capability, as icacls prints a SID it cannot name. Another program's
+ * capability is not counted: a person's temporary folder may inherit one, which no build of Scholay put there.
+ */
+const namesCapability = (file: string) => icacls(file).includes(scholaySid);
+
+test("Scholay's capability SID is derived as Windows derives one", () => {
+  assert.equal(capabilitySid("registryRead"), "S-1-15-3-1024-1065365936-1281604716-3511738428-1654721687-432734479-3232135806-4053264122-3456934681");
+});
 /** The helper's refusal of that kind exactly, naming that file. */
 const refusedFor = (kind: string, named: RegExp) => (e: any) => {
   assert.equal(e.code, "unavailable", e.message);
@@ -137,6 +154,8 @@ test("on Windows, a tool folder that holds the project is refused before any acc
     await assert.rejects(fs.stat(path.join(p.stage, "ran.txt")));
     assert.equal(icacls(secret), secretList, "the project's access list changed");
     assert.equal(icacls(tool), toolList, "the tool folder's access list changed");
+    assert.equal(namesCapability(secret), false, icacls(secret));
+    assert.equal(namesCapability(tool), false, icacls(tool));
   } finally {
     await p.close();
   }
@@ -157,7 +176,7 @@ test("on Windows, a program at a drive's root is refused before the drive is gra
       refusedFor("tool-root", new RegExp(drive[0])),
     );
     await assert.rejects(fs.stat(path.join(p.stage, "ran.txt")));
-    assert.equal(/S-1-15-3-/.test(icacls(drive)), false, icacls(drive));
+    assert.equal(namesCapability(drive), false, icacls(drive));
   } finally {
     await p.close();
   }
