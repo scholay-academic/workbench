@@ -146,8 +146,8 @@ export class Projects {
     const target = path.join(root, ".obsidian", "plugins", "scholay-workbench");
     await fs.mkdir(target, { recursive: true });
     for (const f of bundle.pluginFiles)
-      await fs.copyFile(path.join(this.pluginDir, f), path.join(target, f)).catch(() => undefined);
-    for (const d of bundle.engineFolders) await fs.cp(path.join(this.pluginDir, d), path.join(target, d), { recursive: true, force: true }).catch(() => undefined);
+      await fs.copyFile(path.join(this.pluginDir, f), path.join(target, f)).catch(() => undefined); // fs-direct: files shipped with the plugin
+    for (const d of bundle.engineFolders) await fs.cp(path.join(this.pluginDir, d), path.join(target, d), { recursive: true, force: true }).catch(() => undefined); // fs-direct: folders shipped with the plugin
     await atomicJson(path.join(target, "data.json"), { dataDir: this.dataDir });
     await atomicJson(path.join(root, ".obsidian", "community-plugins.json"), ["scholay-workbench"]);
     return true;

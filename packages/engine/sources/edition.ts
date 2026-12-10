@@ -250,8 +250,8 @@ export class Editions {
       if (tool.python && tool.model) {
         model = "PP-DocLayoutV2";
         const out = path.join(work, "layout.jsonl");
-        if (old && oldManifest?.layout.model === model && fsSync.existsSync(path.join(old, "layout.jsonl"))) {
-          await fs.copyFile(path.join(old, "layout.jsonl"), out);
+        if (old && oldManifest?.layout.model === model && fsSync.existsSync(path.join(old, "layout.jsonl"))) { // fs-direct: an earlier edition's folder, never written again
+          await fs.copyFile(path.join(old, "layout.jsonl"), out); // fs-direct: an earlier edition's folder, never written again
           done += pages.length;
         } else {
           const start = done;
@@ -286,8 +286,8 @@ export class Editions {
         // A figure cut out before from the same box of the same page is taken over as it is.
         const prior = earlier.get(key(f));
         let cleaned: Cleaned;
-        if (prior && fsSync.existsSync(prior.file)) {
-          await fs.copyFile(prior.file, path.join(work, name));
+        if (prior && fsSync.existsSync(prior.file)) { // fs-direct: an earlier edition's figure, never written again
+          await fs.copyFile(prior.file, path.join(work, name)); // fs-direct: an earlier edition's figure, never written again
           cleaned = prior.cleaned;
         } else {
           const png = await renderToBytes(file, f.page, figureDpi, padded(f.box), ctx.signal);

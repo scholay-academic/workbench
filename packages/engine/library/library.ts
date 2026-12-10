@@ -288,7 +288,7 @@ export class Library {
       const assetId = randomUUID();
       const name = path.basename(source);
       const staged = path.join(this.incoming, assetId);
-      await fs.copyFile(source, staged, constants.COPYFILE_EXCL);
+      await fs.copyFile(source, staged, constants.COPYFILE_EXCL); // fs-direct: a file the person names from outside the library, copied once
       // A file from a FAT drive or a share often has every bit set; the library keeps documents, not programs, and
       // only the person's own account writes them.
       const mode = (await statReplaced(staged)).mode & 0o777;

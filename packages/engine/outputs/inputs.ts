@@ -9,7 +9,7 @@ import path from "node:path";
 import { latexCandidates, latexMacroValues, latexReferences, markdownImages, soleMacro, type LatexReference } from "../../core/outputs.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { digest, readReplaced, statReplaced } from "../kernel/files.ts";
+import { copyReplaced, digest, readReplaced, statReplaced } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
 
 const maxFiles = 2000;
@@ -171,7 +171,7 @@ export async function stageInputs(root: string, stage: string, files: Map<string
   for (const [rel, expected] of files) {
     const target = path.join(stage, rel);
     await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.copyFile(projectPath(root, rel), target);
+    await copyReplaced(projectPath(root, rel), target);
     const staged = digest(await readReplaced(target));
     if (staged !== expected) throw new OperationError("conflict", tr("An input changed while the build was being prepared: {path}"), { path: rel });
   }

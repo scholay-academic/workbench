@@ -14,7 +14,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { digest, isWithin, readReplaced, statReplaced, withOpenReplaced } from "../kernel/files.ts";
+import { copyReplaced, digest, isWithin, readReplaced, statReplaced, withOpenReplaced } from "../kernel/files.ts";
 import { fontDirs, officeDirs } from "../kernel/platform.ts";
 import { zipItems, type ZipItem } from "../kernel/zip.ts";
 import { tr } from "../../core/i18n.ts";
@@ -144,7 +144,7 @@ class Reader {
     const printed = path.join(this.o.stage, `printed-${++this.n}.txt`);
     const r = await runSandboxed(file, args, { cwd: this.o.stage, stage: this.o.stage, deny: this.o.deny, log: path.join(this.o.stage, "log.txt"), signal: this.o.signal, limitMs: programLimit, stdout: printed }).catch(() => null);
     const out = writes ?? printed;
-    if (!r || r.code !== 0 || !fs.existsSync(out)) return void this.miss(facts, { text: unmeasuredNotes.failed, vars: { program } });
+    if (!r || r.code !== 0 || !fs.existsSync(out)) return void this.miss(facts, { text: unmeasuredNotes.failed, vars: { program } }); // fs-direct: the call's own staging folder
     return readStaged(this.o.stage, out, "utf8");
   }
 
@@ -191,7 +191,7 @@ class Reader {
       env: { FONTCONFIG_FILE: conf },
     }).catch(() => null);
     const pdf = path.join(dir, path.basename(file).replace(/\.[^.]*$/, "") + ".pdf");
-    if (!r || r.code !== 0 || !fs.existsSync(pdf)) return this.miss(facts, { text: unmeasuredNotes.officeFailed }), null;
+    if (!r || r.code !== 0 || !fs.existsSync(pdf)) return this.miss(facts, { text: unmeasuredNotes.officeFailed }), null; // fs-direct: the call's own staging folder
     return pdf;
   }
 }
@@ -244,7 +244,7 @@ async function inspectStaged(file: string, kind: OutputKind, o: InspectOptions &
 /** Copy a file into the staging folder under a plain name, so that no program sees where it came from. */
 async function stageCopy(file: string, stage: string, name: string, kind: OutputKind) {
   const to = path.join(stage, `${name}.${kind === "pdf" ? "pdf" : "docx"}`);
-  await fsp.copyFile(file, to);
+  await copyReplaced(file, to);
   return to;
 }
 

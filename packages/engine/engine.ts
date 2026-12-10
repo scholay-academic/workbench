@@ -167,7 +167,7 @@ export class Engine {
     };
     // When the engine runs from an installed plugin, its folder holds the plugin's files.
     const here = path.dirname(process.argv[1] ?? "");
-    const pluginDir = fs.existsSync(path.join(here, "manifest.json")) && fs.existsSync(path.join(here, "main.js")) ? here : null;
+    const pluginDir = fs.existsSync(path.join(here, "manifest.json")) && fs.existsSync(path.join(here, "main.js")) ? here : null; // fs-direct: files shipped with the plugin
     this.projects = new Projects(this.store, this.events, pluginDir, dataDir);
     this.manuscripts = new Manuscripts(this.projects, this.events);
     this.genres = new Genres(this.projects);

@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import { atomicJson, currentDigest, readJson, readReplaced, readWhileReplaced, renameOver, renameOverSync, replaceBegins, statReplaced } from "../../packages/engine/kernel/files.ts";
+import { atomicJson, currentDigest, readJson, readReplaced, readWhileReplaced, renameOver, renameOverSync, replaceBegins, replaceLimits, statReplaced } from "../../packages/engine/kernel/files.ts";
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -183,6 +183,103 @@ test("on Windows a replace waits for the engine's reads of the name already unde
     assert.ok(took >= 2900 && took < 6000, `the replace waited ${took.toFixed(0)} ms`);
     never();
     await stuck;
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+/** Runs `body` with replaceLimits scaled down, so that a test of the bounds takes milliseconds, not seconds. */
+async function withLimits(limits: typeof replaceLimits, body: () => Promise<void>) {
+  const kept = { ...replaceLimits };
+  Object.assign(replaceLimits, limits);
+  try {
+    await body();
+  } finally {
+    Object.assign(replaceLimits, kept);
+  }
+}
+
+test("on Windows a read that waited behind a replace longer than its budget is still read again when another replace fails it, and never answers absent", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-budget-"));
+  try {
+    const file = path.join(dir, "record.json");
+    await withLimits({ readingMs: 100, readingWhileReplacingMs: 300, totalMs: 5000 }, async () => {
+      // readJson's own rule, with the platform given: ENOENT is the fallback, anything else is thrown.
+      const missing = Symbol("missing");
+      const asReadJson = (read: () => Promise<unknown>) =>
+        readWhileReplaced(file, read, "win32").catch((e: any) => { if (e?.code === "ENOENT") return missing; throw e; });
+      const slow = replaceBegins(file);
+      let calls = 0;
+      const read = asReadJson(async () => {
+        // The second replace of the same file fails the first read, as on Windows when it goes through mid-open.
+        if (++calls === 1) { replaceBegins(file)(); throw enoent(); }
+        return { n: 1 };
+      });
+      await pause(400); // longer than readingMs and readingWhileReplacingMs: the wait does not count against them
+      assert.equal(calls, 0);
+      slow();
+      const value = await read;
+      assert.notEqual(value, missing, "the fallback was returned for a record that exists");
+      assert.deepEqual(value, { n: 1 });
+      assert.equal(calls, 2);
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("on Windows a read that replaces keep failing gives up with EBUSY, not with the ENOENT that would read as absent", async () => {
+  const file = path.join(os.tmpdir(), "keeps-failing.json");
+  await withLimits({ readingMs: 100, readingWhileReplacingMs: 100, totalMs: 5000 }, async () => {
+    let calls = 0;
+    const error: any = await readWhileReplaced(file, async () => { calls++; replaceBegins(file)(); await pause(30); throw enoent(); }, "win32").then(
+      () => assert.fail("the read did not fail"),
+      (e) => e,
+    );
+    assert.equal(error.code, "EBUSY");
+    assert.equal(error.cause?.code, "ENOENT");
+    assert.ok(calls > 1, "it was not read again");
+  });
+});
+
+test("on Windows a replace of a file of the same name in another folder does not hold up a read, and one reached by a link does", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-keys-"));
+  try {
+    await fs.mkdir(path.join(dir, "a"));
+    await fs.mkdir(path.join(dir, "b"));
+    // An absent manifest.json in a/ while b/manifest.json is being replaced: one read, the real ENOENT, no wait.
+    const other = replaceBegins(path.join(dir, "b", "manifest.json"));
+    let calls = 0;
+    const from = performance.now();
+    await assert.rejects(readWhileReplaced(path.join(dir, "a", "manifest.json"), async () => { calls++; throw enoent(); }, "win32"), { code: "ENOENT" });
+    assert.equal(calls, 1);
+    assert.ok(performance.now() - from < 500);
+    other();
+    // A folder reached through a link is the same folder: the read waits for the replace made by its real path.
+    await fs.symlink(path.join(dir, "a"), path.join(dir, "link"), "junction");
+    const done = replaceBegins(path.join(dir, "a", "manifest.json"));
+    let read = 0;
+    const reading = readWhileReplaced(path.join(dir, "link", "manifest.json"), async () => ++read, "win32");
+    await pause(20);
+    assert.equal(read, 0, "a read by the link did not wait for the replace by the real path");
+    done();
+    assert.equal(await reading, 1);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a folder renamed onto a folder that exists fails at once, on every system", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-folder-"));
+  try {
+    await fs.mkdir(path.join(dir, "new"));
+    await fs.writeFile(path.join(dir, "new", "f"), "new");
+    await fs.mkdir(path.join(dir, "old"));
+    await fs.writeFile(path.join(dir, "old", "f"), "old");
+    const from = performance.now();
+    await assert.rejects(renameOver(path.join(dir, "new"), path.join(dir, "old")));
+    const took = performance.now() - from;
+    assert.ok(took < 1000, `the refused rename took ${took.toFixed(0)} ms`);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

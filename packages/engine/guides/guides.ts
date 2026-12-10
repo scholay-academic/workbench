@@ -191,7 +191,7 @@ export class Guides {
       const target = path.join(this.home(), skill.name);
       // A skill installed again replaces the earlier copy; what was enabled stays enabled.
       const old = `${target}.replaced-${Date.now()}`;
-      const had = fs.existsSync(target);
+      const had = fs.existsSync(target); // fs-direct: a skill's folder, put in place only by renameOver
       if (had) await renameOver(target, old);
       await renameOver(staging, target);
       if (had) await fsp.rm(old, { recursive: true, force: true });

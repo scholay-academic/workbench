@@ -86,6 +86,30 @@ test("a lock whose door refuses, its process number in use again, gives way to a
   }
 });
 
+test("two starts at once over a lock left behind make one engine: the other waits for its claim and finds it", async () => {
+  // As VS Code and Obsidian opening together after a crash: each starts an engine over the same leftover lock.
+  const f = await folder();
+  try {
+    await fs.mkdir(f.dataDir, { recursive: true });
+    const port = await new Promise<number>((resolve) => {
+      const probe = net.createServer().listen(0, "127.0.0.1", () => {
+        const p = (probe.address() as net.AddressInfo).port;
+        probe.close(() => resolve(p));
+      });
+    });
+    await fs.writeFile(path.join(f.dataDir, "engine.lock"), JSON.stringify({ pid: process.pid, port, token: "left-behind", version: "0", protocol: "0", startedAt: 0 }));
+    const both = (await Promise.all([1, 2, 3].map(() => scholay(f.dataDir, ["engine", "start", "--json", "--idle", "120"])))).map(json);
+    assert.equal(both.filter((b) => b.state === "started").length, 1, JSON.stringify(both));
+    assert.equal(new Set(both.map((b) => b.pid)).size, 1, "every start names the same engine");
+    assert.equal(readLock(f.dataDir)?.pid, both[0].pid);
+    // No engine got as far as its door: that one had opened the store and recovered its journal beside the other.
+    assert.doesNotMatch(await fs.readFile(engineLogPath(f.dataDir), "utf8"), /already runs for this data folder/);
+  } finally {
+    if (readLock(f.dataDir)?.pid === process.pid) await fs.rm(path.join(f.dataDir, "engine.lock"), { force: true });
+    await f.close();
+  }
+});
+
 test("engine start, status and stop follow the lock: one engine per data folder", async () => {
   const f = await folder();
   try {

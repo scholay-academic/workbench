@@ -7,15 +7,18 @@
  * served door (HTTP and WebSocket on 127.0.0.1, token in serve.json); the engine then stays until stopped.
  */
 import { Engine, defaultDataDir } from "./engine.ts";
-import { liveLock, startServer } from "./doors/rpc/server.ts";
+import { claimDataFolder, startServer } from "./doors/rpc/server.ts";
 import { parseEngineArgs } from "./args.ts";
 
 async function main() {
   const args = parseEngineArgs(process.argv.slice(2));
   const dataDir = args.dataDir ?? defaultDataDir();
   const serve = args.serve;
-  const running = await liveLock(dataDir);
-  if (running) {
+  // The claim on the data folder comes before the store is opened and goes only once it is closed, so no two engines
+  // open one store, whether started together or while another is stopping (doors/rpc/server.ts).
+  const claimed = await claimDataFolder(dataDir);
+  if ("running" in claimed) {
+    const running = claimed.running;
     console.log(JSON.stringify({ state: "running", port: running.port, pid: running.pid, ...(serve ? { served: "not opened" } : {}) }));
     if (serve) {
       // This process is not the engine; the served door of a running engine is opened by a client of it.
@@ -24,25 +27,44 @@ async function main() {
     }
     return;
   }
-  const engine = await Engine.open({ dataDir, libraryRoot: process.env.SCHOLAY_LIBRARY_ROOT });
+  const { claim } = claimed;
+  let engine: Engine;
+  try {
+    engine = await Engine.open({ dataDir, libraryRoot: process.env.SCHOLAY_LIBRARY_ROOT });
+  } catch (e) {
+    claim.release();
+    throw e;
+  }
   const idleMs = Number(process.env.SCHOLAY_IDLE_MS ?? 60_000);
-  const server = await startServer(engine, {
-    dataDir,
-    idleMs,
-    onIdle: () => void stop("idle"),
-    serve,
-  });
+  let server: Awaited<ReturnType<typeof startServer>>;
+  try {
+    server = await startServer(engine, {
+      dataDir,
+      idleMs,
+      onIdle: () => void stop("idle"),
+      serve,
+    });
+  } catch (e) {
+    try {
+      engine.close();
+    } finally {
+      claim.release();
+    }
+    throw e;
+  }
   let stopping = false;
   async function stop(why: string) {
     if (stopping) return;
     stopping = true;
-    // The lock stays until the store is closed, so a new engine waits for this one (liveLock) rather than opening
-    // the store beside it.
+    // The claim says this engine is stopping, so a new one waits for it however long closing the store takes; the
+    // lock and then the claim go once the store is closed.
+    claim.stopping();
     await server.close({ keepLock: true });
     try {
       engine.close();
     } finally {
       server.releaseLock();
+      claim.release();
     }
     console.error(`engine stopped: ${why}`);
     process.exit(0);

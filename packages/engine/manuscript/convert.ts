@@ -94,7 +94,7 @@ async function plan(engine: Engine, projectId: string): Promise<Planned> {
   try {
     await fs.mkdir(path.join(stage, "chapters"), { recursive: true });
     const template = await engine.outputs.templates.get("latex-skeleton@1");
-    await fs.copyFile(path.join(template.dir, "writer.lua"), path.join(stage, "writer.lua"));
+    await fs.copyFile(path.join(template.dir, "writer.lua"), path.join(stage, "writer.lua")); // fs-direct: a file of an installed template, never replaced
     await fs.writeFile(path.join(stage, "typesetting.yaml"), yaml.dump({ typesetting: Object.fromEntries(Object.entries(macros).filter(([, v]) => v !== undefined)) }));
     const log = path.join(stage, "log.txt");
     await fs.writeFile(log, "");

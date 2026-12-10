@@ -140,7 +140,7 @@ export class Outputs {
       pandoc: findProgram("pandoc"),
       soffice: findProgram("soffice", officeDirs()),
       pdffonts: findProgram("pdffonts"),
-      python: fs.existsSync(python) ? python : null,
+      python: fs.existsSync(python) ? python : null, // fs-direct: a tool environment's program
     };
   }
   private versionCache = new Map<string, string>();
@@ -242,7 +242,7 @@ export class Outputs {
       // A release taken in as a delivery may have been moved away by the person; its files are in the store by digest.
       const there = await within(project.root, path.join("releases", build.release, path.basename(rel)));
       const kept = await within(project.root, path.relative(project.root, contentFile(project.root, o.version)));
-      return { file: !fs.existsSync(there) && fs.existsSync(kept) ? kept : there, root: project.root };
+      return { file: !fs.existsSync(there) && fs.existsSync(kept) ? kept : there, root: project.root }; // fs-direct: releases/ is the person's folder; the content store is never replaced
     }
     if (build.outputRoot === "data") {
       const root = await within(path.join(this.engine.dataDir, "candidates", projectId), build.id);
@@ -525,7 +525,7 @@ export class Outputs {
     await fsp.mkdir(path.join(work, "template"), { recursive: true });
     await fsp.mkdir(path.join(work, "chapters"), { recursive: true });
     for (const f of template.files) {
-      await fsp.copyFile(path.join(template.dir, f), path.join(work, "template", f));
+      await fsp.copyFile(path.join(template.dir, f), path.join(work, "template", f)); // fs-direct: a file of an installed template, never replaced, checked by digest
       if ((await sha(path.join(work, "template", f))) !== template.digests[f]) throw new OperationError("conflict", tr("The template changed while the build was being prepared"));
       build.generated = { ...build.generated, [`template/${f}`]: template.digests[f] };
     }
@@ -627,7 +627,7 @@ export class Outputs {
           // The native thesis exporter works from the sources and the compiled PDF.
           await compileOnce();
           const tools = path.join(stage, "_tools");
-          await fsp.cp(resourceDir("writing", "../../../tools/writing"), tools, { recursive: true, filter: (s) => !s.includes("__pycache__") });
+          await fsp.cp(resourceDir("writing", "../../../tools/writing"), tools, { recursive: true, filter: (s) => !s.includes("__pycache__") }); // fs-direct: files shipped with the engine
           const docx = path.join("build", name("word"));
           await this.program(ctx, this.need("python"), [path.join(tools, "native_thesis.py"), path.posix.basename(entry), path.join("build", `${stem}.pdf`), docx], dir, {
             PYTHONDONTWRITEBYTECODE: "1",
@@ -643,7 +643,7 @@ export class Outputs {
         if (f === "word") await this.program(ctx, pandoc, [...base, "-o", target], dir);
         else if (f === "html") {
           const css = path.join(dir, "config", "report.css");
-          await this.program(ctx, pandoc, [...base, "-s", "--embed-resources", "--mathml", "--toc", ...(fs.existsSync(css) ? ["--css", "config/report.css"] : []), "-o", target], dir);
+          await this.program(ctx, pandoc, [...base, "-s", "--embed-resources", "--mathml", "--toc", ...(fs.existsSync(css) ? ["--css", "config/report.css"] : []), "-o", target], dir); // fs-direct: the build's own staging folder
         } else await this.program(ctx, pandoc, [...base, "-t", "pptx", "--slide-level", "2", "-o", target], dir);
         await this.keep(ctx, path.join(dir, target), name(f), f);
         return "Pandoc";
@@ -697,7 +697,7 @@ export class Outputs {
       await fsp.mkdir(path.join(work, "template"), { recursive: true });
       await fsp.mkdir(path.join(work, "chapters"), { recursive: true });
       for (const f of template.files) {
-        await fsp.copyFile(path.join(template.dir, f), path.join(work, "template", f));
+        await fsp.copyFile(path.join(template.dir, f), path.join(work, "template", f)); // fs-direct: a file of an installed template, never replaced, checked by digest
         if ((await sha(path.join(work, "template", f))) !== template.digests[f]) throw new OperationError("conflict", tr("The template changed while the build was being prepared"));
         build.generated = { ...build.generated, [`template/${f}`]: template.digests[f] };
       }

@@ -5,7 +5,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { hostFunctions, type Host, type HostFunction } from "../../catalogue.ts";
 import { OperationError } from "../../errors.ts";
 import { tr } from "../../../core/i18n.ts";
-import { engineVersion, type Engine, type ServedState } from "../../engine.ts";
+import { engineVersion, isLiveData, type Engine, type ServedState } from "../../engine.ts";
 import { rpcCodes, type EngineLock, type RpcId, type RpcMessage, type RpcRequest, type RpcResponse } from "../../../protocol/wire.ts";
 import { readMessages, send } from "../../../protocol/lines.ts";
 import { doorAnswers } from "../../../protocol/socket.ts";
@@ -27,22 +27,22 @@ function alive(pid: number) {
 /**
  * Read the lock of a running engine, or null when none runs for this data folder. An engine creates its lock and
  * then fills it (on Windows its access list is closed in between), so a lock that does not parse is read again for
- * up to a second before it is taken for one left half-written.
+ * up to a second before it is taken for one left half-written. Only a lock that is not there is no lock: another
+ * failure to read it (on Windows EPERM or EBUSY while it is being removed or scanned) is tried again for the same
+ * second and then thrown.
  */
 export function readLock(dataDir: string): EngineLock | null {
   for (let attempt = 0; ; attempt++) {
-    let text: string;
     try {
       // fs-direct: the lock is created with wx, never replaced
-      text = fs.readFileSync(lockPath(dataDir), "utf8");
-    } catch {
-      return null;
-    }
-    try {
-      const lock = JSON.parse(text) as EngineLock;
+      const lock = JSON.parse(fs.readFileSync(lockPath(dataDir), "utf8")) as EngineLock;
       return alive(lock.pid) ? lock : null;
-    } catch {
-      if (attempt >= 40) return null;
+    } catch (e: any) {
+      if (e?.code === "ENOENT") return null;
+      if (attempt >= 40) {
+        if (e instanceof SyntaxError) return null;
+        throw e;
+      }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
     }
   }
@@ -66,6 +66,159 @@ export async function liveLock(dataDir: string, settleMs = 5000): Promise<Engine
     await new Promise((r) => setTimeout(r, 100));
   }
   return null;
+}
+
+/*
+ * The claim on a data folder. An engine takes it, by creating engine.claim exclusively, before it opens the store,
+ * and gives it up only once the store is closed; so two engines started at once (two clients meeting one leftover
+ * lock, say) cannot both open the store and recover its journal, and an engine that is stopping is waited for however
+ * long closing its store takes. The lock (engine.lock) still says where a running engine listens; the claim only says
+ * whose the store is.
+ *
+ * A claim is taken over when the process it names is gone, when it does not parse after a second, when the process
+ * named holds a lock whose door has refused for `settleMs` and has not said it is stopping (engine.stopping, with
+ * the claim's nonce: its number is another process's now, as Windows soon gives numbers out again), or when it has
+ * been held for `waitMs` with no door answering (an engine that died starting, its number in use again). A take-over
+ * renames the claim aside and puts it back if it was not the one judged, so two engines taking over one claim
+ * cannot both win. An engine from before claims took none: a door that answers is a running engine whatever the claim
+ * says, and an engine that has its claim still looks for such a lock (liveLock) before it opens the store.
+ */
+export const claimPath = (dataDir: string) => path.join(dataDir, "engine.claim");
+const stoppingPath = (dataDir: string) => path.join(dataDir, "engine.stopping");
+type Claim = { pid: number; nonce: string; at: number };
+
+/** The claim this engine holds: `stopping` says it is closing its store, `release` gives the claim up. */
+export type DataFolderClaim = { nonce: string; stopping(): void; release(): void };
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The claim as it stands: "absent", "busy" (Windows refused the read for now), "unreadable" after a second, or the claim. */
+async function readClaim(file: string): Promise<Claim | "absent" | "busy" | "unreadable"> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      // fs-direct: the claim is created with wx and never replaced
+      return JSON.parse(fs.readFileSync(file, "utf8")) as Claim;
+    } catch (e: any) {
+      if (e?.code === "ENOENT") return "absent";
+      if (!(e instanceof SyntaxError)) return "busy";
+      if (attempt >= 40) return "unreadable";
+      await pause(25);
+    }
+  }
+}
+
+/** Takes away the claim judged left behind (`judged`: its nonce, or "unreadable"), and nothing else. */
+function takeOver(file: string, judged: string, nonce: string) {
+  const aside = `${file}.${nonce}.old`;
+  try {
+    fs.renameSync(file, aside); // fs-direct: the claim, renamed aside only here
+  } catch {
+    return;
+  }
+  let was = "unreadable";
+  try {
+    was = (JSON.parse(fs.readFileSync(aside, "utf8")) as Claim).nonce ?? "unreadable"; // fs-direct: renamed aside above
+  } catch {
+    // Stays "unreadable".
+  }
+  if (was !== judged) {
+    // Another engine's fresh claim: it goes back, unless a third has made one meanwhile.
+    try {
+      fs.linkSync(aside, file);
+    } catch {
+      // Then that third one's stands.
+    }
+  }
+  fs.rmSync(aside, { force: true });
+}
+
+/**
+ * Takes the claim on `dataDir` for this process, or finds the engine that runs for it. Waits while another engine
+ * starts or stops (see above).
+ */
+export async function claimDataFolder(
+  dataDir: string,
+  o: { settleMs?: number; waitMs?: number } = {},
+): Promise<{ claim: DataFolderClaim } | { running: EngineLock }> {
+  const settleMs = o.settleMs ?? 5000;
+  const waitMs = o.waitMs ?? 60_000;
+  if (isLiveData(path.resolve(dataDir)))
+    throw new Error("This data folder is the earlier Scholay Desktop app's, kept as the archive since cutover. Open a copy of it instead.");
+  fs.mkdirSync(dataDir, { recursive: true });
+  const file = claimPath(dataDir);
+  const nonce = randomUUID();
+  const claim: DataFolderClaim = {
+    nonce,
+    stopping() {
+      writePrivateFileSync(stoppingPath(dataDir), nonce);
+    },
+    release() {
+      try {
+        // fs-direct: the claim is created with wx and never replaced
+        if ((JSON.parse(fs.readFileSync(file, "utf8")) as Claim).nonce === nonce) fs.rmSync(file, { force: true });
+      } catch {
+        // Already gone.
+      }
+      try {
+        // fs-direct: written only by the engine that holds the claim
+        if (fs.readFileSync(stoppingPath(dataDir), "utf8") === nonce) fs.rmSync(stoppingPath(dataDir), { force: true });
+      } catch {
+        // Already gone.
+      }
+    },
+  };
+  let watched = null as { key: string; since: number; refusedSince?: number } | null;
+  let refusedSince: number | null = null;
+  for (;;) {
+    try {
+      writePrivateFileSync(file, JSON.stringify({ pid: process.pid, nonce, at: Date.now() } satisfies Claim), { exclusive: true });
+      const running = await liveLock(dataDir, settleMs);
+      if (running) {
+        claim.release();
+        return { running };
+      }
+      return { claim };
+    } catch (e: any) {
+      // On Windows a claim being removed refuses a new one for a moment; anything that lasts is thrown.
+      if (e?.code !== "EEXIST") {
+        if (!["EPERM", "EACCES", "EBUSY"].includes(e?.code)) throw e;
+        refusedSince ??= Date.now();
+        if (Date.now() - refusedSince > 5000) throw e;
+      }
+    }
+    const lock = readLock(dataDir);
+    if (lock && (await doorAnswers(lock.port))) return { running: lock };
+    const held = await readClaim(file);
+    if (held === "absent") continue;
+    if (held === "busy") {
+      await pause(25);
+      continue;
+    }
+    const key = held === "unreadable" ? held : held.nonce;
+    if (watched?.key !== key) watched = { key, since: Date.now() };
+    let gone = held === "unreadable" || !alive(held.pid);
+    if (!gone && held !== "unreadable") {
+      if (lock && lock.pid === held.pid) {
+        watched.refusedSince ??= Date.now();
+        let stopping = false;
+        try {
+          // fs-direct: written only by the engine that holds the claim
+          stopping = fs.readFileSync(stoppingPath(dataDir), "utf8") === held.nonce;
+        } catch {
+          // Not stopping.
+        }
+        if (!stopping && Date.now() - watched.refusedSince >= settleMs) gone = true;
+      } else watched.refusedSince = undefined;
+      if (Date.now() - watched.since >= waitMs) gone = true;
+    }
+    if (gone) {
+      takeOver(file, key, nonce);
+      watched = null;
+      await pause(10);
+      continue;
+    }
+    await pause(100);
+  }
 }
 
 /** How a message reaches one client: a line on door 1's socket, or a frame on the served door's WebSocket. */

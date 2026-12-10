@@ -72,7 +72,7 @@ function shimPath() {
     fileURLToPath(new URL("../doors/mcp/shim.mjs", import.meta.url)),
     fileURLToPath(new URL("./shim.mjs", import.meta.url)),
   ];
-  return candidates.find((p) => fs.existsSync(p)) ?? candidates[1];
+  return candidates.find((p) => fs.existsSync(p)) ?? candidates[1]; // fs-direct: a file shipped with the engine
 }
 
 /** An agent started from Obsidian inherits a short PATH; add the usual places for command-line tools. */

@@ -11,7 +11,7 @@ import { importedChange } from "../../core/imported-change.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
 import { zipPart } from "../kernel/zip.ts";
-import { atomicJson, digest, readJson, readReplaced, statReplaced } from "../kernel/files.ts";
+import { atomicJson, copyReplaced, digest, readJson, readReplaced, statReplaced } from "../kernel/files.ts";
 
 const maxBytes = 30_000_000;
 const kinds = /\.(docx|md|markdown|tex|txt|json)$/i;
@@ -65,7 +65,7 @@ export async function importDraft(root: string, source: string): Promise<Draft> 
   const id = randomUUID();
   const name = path.basename(source);
   await fs.mkdir(path.join(dir(root), id), { recursive: true });
-  await fs.copyFile(source, path.join(dir(root), id, name));
+  await copyReplaced(source, path.join(dir(root), id, name));
   const bytes = await readReplaced(path.join(dir(root), id, name));
   const kind = path.extname(name).slice(1).toLowerCase();
   const draft: Draft = { id, name, bytes: bytes.length, version: digest(bytes), importedAt: Date.now(), kind, change: kind === "json" && !!importedChange(bytes.toString("utf8")) };

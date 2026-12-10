@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import { tr } from "../../core/i18n.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest, readReplaced, lstatReplaced, statReplaced } from "../kernel/files.ts";
+import { atomicJson, copyReplaced, digest, readReplaced, lstatReplaced, statReplaced } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
 import { findProgram, readStaged, requireSandbox, runSandboxed } from "./sandbox.ts";
 
@@ -104,7 +104,7 @@ export class Analyses {
         if (total > maxInputBytes) throw new OperationError("refused", tr("The inputs of an analysis are at most 200 MB in all"));
         const target = path.join(stage, "inputs", rel);
         await fs.mkdir(path.dirname(target), { recursive: true });
-        await fs.copyFile(source, target);
+        await copyReplaced(source, target);
         inputs[rel] = digest(await readReplaced(target));
       }
       await fs.writeFile(path.join(stage, "analysis.py"), input.code);
@@ -212,7 +212,7 @@ export class Analyses {
         if (total > maxInputBytes) throw new OperationError("refused", tr("The inputs of an analysis are at most 200 MB in all"));
         const target = path.join(stage, rel);
         await fs.mkdir(path.dirname(target), { recursive: true });
-        await fs.copyFile(source, target);
+        await copyReplaced(source, target);
         inputs[rel] = digest(await readReplaced(target));
       }
       const log = path.join(stage, ".scholay-check.log");

@@ -40,7 +40,8 @@ export class FileFingerprints {
         stampOf(await handle.stat({ bigint: true })) !== opened ||
         stampOf(await fs.stat(file, { bigint: true })) !== stamp // fs-direct: within readWhileReplaced
       )
-        throw new Error("The file is changing; try again shortly");
+        // EBUSY, so that readWhileReplaced reads again when the engine's own replace of the file explains it.
+        throw Object.assign(new Error("The file is changing; try again shortly"), { code: "EBUSY" });
       const value = {
         stamp,
         version: hash.digest("hex"),

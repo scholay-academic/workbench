@@ -74,12 +74,12 @@ export class Tools {
   /** The Python of an environment Scholay installed, when it is ready. */
   python(id: EnvironmentId) {
     const p = venvPython(path.join(this.root(), id));
-    return fs.existsSync(p) ? p : null;
+    return fs.existsSync(p) ? p : null; // fs-direct: a tool environment, put in place only by renameOver
   }
   /** The layout model's weights, when they are there. */
   layoutModel() {
     const p = path.join(this.root(), "models", layoutModel.dir);
-    return fs.existsSync(path.join(p, "config.json")) && fs.existsSync(path.join(p, "model.safetensors")) ? p : null;
+    return fs.existsSync(path.join(p, "config.json")) && fs.existsSync(path.join(p, "model.safetensors")) ? p : null; // fs-direct: a tool environment, put in place only by renameOver
   }
   private requirements(id: EnvironmentId) {
     const given = process.env[`SCHOLAY_REQUIREMENTS_${id.toUpperCase()}`];
@@ -235,7 +235,7 @@ export class Tools {
       try {
         await this.run(python, ["-c", source.script, target, layoutModel.repo, layoutModel.folder], log, source.limit, { MINERU_TELEMETRY_DISABLED: "1" });
         for (const f of ["config.json", "model.safetensors"])
-          if (!fs.existsSync(path.join(target, f))) throw new OperationError("internal", tr("The installation did not bring {tool}"), { tool: layoutModel.dir });
+          if (!fs.existsSync(path.join(target, f))) throw new OperationError("internal", tr("The installation did not bring {tool}"), { tool: layoutModel.dir }); // fs-direct: the installation's own folder
         last = null;
         break;
       } catch (e) {
@@ -246,7 +246,7 @@ export class Tools {
     }
     if (last) throw last;
     const alias = path.join(this.root(), "models", layoutModel.dir);
-    if (fs.existsSync(alias)) await renameOver(alias, `${alias}.previous-${Date.now()}`);
+    if (fs.existsSync(alias)) await renameOver(alias, `${alias}.previous-${Date.now()}`); // fs-direct: a tool's folder, put in place only by renameOver
     await renameOver(target, alias);
   }
 

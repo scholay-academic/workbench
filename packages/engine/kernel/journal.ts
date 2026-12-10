@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { atomicJson, currentDigest, digest, readJson, renameOver } from "./files.ts";
+import { atomicJson, copyReplaced, currentDigest, digest, readJson, removeReplaced, renameOver } from "./files.ts";
 
 /** One file of a multi-file write. `expected` is the digest the file must have now, or null if it must not exist. */
 export type JournalWrite = {
@@ -61,7 +61,7 @@ export class Journal {
         let backup: string | null = null;
         if (before !== null) {
           backup = path.join(work, String(i));
-          await fs.copyFile(file, backup);
+          await copyReplaced(file, backup);
         }
         steps.push({ file, staged, backup, before, after: digest(w.content) });
       }
@@ -116,13 +116,25 @@ export class Journal {
       if (entry.state === "prepared") continue;
       const now = await currentDigest(step.file);
       if (now !== step.after) continue; // never applied, or changed since by someone else
-      if (step.backup) await fs.copyFile(step.backup, step.file);
-      else await fs.rm(step.file, { force: true });
+      // Put back as apply put it in place, through a staged copy renamed over the file, so that a reader sees the
+      // whole of one version; a file the write created is removed as a replace (kernel/files.ts).
+      if (step.backup) {
+        const restoring = `${step.file}.${entry.id}.restoring`;
+        await fs.copyFile(step.backup, restoring); // fs-direct: the journal's own backup, never replaced
+        try {
+          await renameOver(restoring, step.file);
+        } finally {
+          await fs.rm(restoring, { force: true });
+        }
+      } else await removeReplaced(step.file);
     }
   }
 
   private async cleanUp(entry: Entry) {
-    for (const step of entry.steps) await fs.rm(step.staged, { force: true });
+    for (const step of entry.steps) {
+      await fs.rm(step.staged, { force: true });
+      await fs.rm(`${step.file}.${entry.id}.restoring`, { force: true });
+    }
     await fs.rm(path.join(this.dir, entry.id), { recursive: true, force: true });
     await fs.rm(this.entryPath(entry.id), { force: true });
   }

@@ -32,7 +32,7 @@ export type Template = {
 /** A folder of the engine's own resources: beside the bundled engine, or in the source tree. */
 export function resourceDir(name: string, sourceRelative: string) {
   const candidates = [path.join(path.dirname(process.argv[1] ?? ""), name), fileURLToPath(new URL(sourceRelative, import.meta.url))];
-  return candidates.find((p) => fs.existsSync(p)) ?? candidates[1];
+  return candidates.find((p) => fs.existsSync(p)) ?? candidates[1]; // fs-direct: a folder shipped with the engine
 }
 
 export class Templates {
@@ -64,7 +64,7 @@ export class Templates {
     await renameOver(staging, target).catch(async (e) => {
       // Another engine installed it first.
       await fsp.rm(staging, { recursive: true, force: true });
-      if (!fs.existsSync(target)) throw e;
+      if (!fs.existsSync(target)) throw e; // fs-direct: a template's folder, put in place only by renameOver
     });
   }
 
@@ -73,8 +73,8 @@ export class Templates {
     const parsed = parseTemplateName(name);
     if (!parsed) throw new OperationError("invalid_input", tr("A template is named like scholay-paper@1"));
     const dir = this.home(parsed.id, parsed.version);
-    if (!fs.existsSync(path.join(dir, "template.json"))) {
-      if (!fs.existsSync(path.join(this.builtIn(), parsed.id, String(parsed.version), "template.json")))
+    if (!fs.existsSync(path.join(dir, "template.json"))) { // fs-direct: a file of an installed template, never replaced
+      if (!fs.existsSync(path.join(this.builtIn(), parsed.id, String(parsed.version), "template.json"))) // fs-direct: a file shipped with the engine
         throw new OperationError("not_found", tr("There is no template {name}"), { name });
       await this.install(parsed.id, parsed.version);
     }
