@@ -42,7 +42,7 @@ const outDir = path.resolve(process.env.INIT_CWD ?? process.cwd(), args.includes
 const skipProbes = args.includes("--skip-probes");
 const started = Date.now();
 
-/** "limit": failed for a known limit the roadmap states (a font the paper template names, missing here); not counted as a failure. */
+/** "limit": a known limit, not counted as a failure. The paper template names a font this system has not got, or the only TeX is inside the person's own folder, which the sandbox keeps closed. */
 type Status = "passed" | "failed" | "skipped" | "info" | "limit";
 type Step = { id: string; title: string; status: Status; ms: number; lines: string[]; error?: string; data?: unknown };
 const steps: Step[] = [];
@@ -420,6 +420,12 @@ async function main() {
           // The paper template names fonts macOS ships; where one is missing XeLaTeX stops, a known limit (ROADMAP).
           // outputs.log gives the end of the log; the whole one is read from this run's own temporary data folder.
           const whole = await findFile(dataDir, (p) => path.basename(p) === "log.txt" && path.basename(path.dirname(p)) === b.id).then((p) => (p ? fsp.readFile(p, "utf8") : ""));
+          // TeX under the person's own folder (MiKTeX usually is) needs the folders above it listed, and one of those is closed. The sandbox refuses before any grant. TeX Live's default, C:\texlive, is outside that folder.
+          const said = `${b.error ?? ""}\n${whole}\n${log.text}`;
+          if (purpose === "review-copy" && /must stay closed to (?:Scholay's sandbox|the sandbox)/.test(said)) {
+            notes.push("Known limit: the TeX installation lies inside the person's own folder, which the sandbox keeps closed. TeX Live's default, C:\\texlive, is outside it. The probe step skips its LaTeX build for the same reason.");
+            throw Object.assign(new Error("known limit: TeX is installed inside the person's own folder, which the sandbox keeps closed. TeX Live's default, C:\\texlive, is outside it"), { limit: true });
+          }
           // fontspec of 2024 and later breaks its message over lines that begin "(fontspec)".
           const flat = `${whole}\n${log.text}`.replace(/\(fontspec\)/g, " ").replace(/\s+/g, " ");
           const font = /fontspec Error: The font "([^"]+)" cannot be found/.exec(flat)?.[1];
