@@ -7,11 +7,16 @@ import path from "node:path";
 import { findProgram } from "../../packages/engine/kernel/platform.ts";
 import { engineFixture } from "../helpers.ts";
 import { digest } from "../../packages/engine/kernel/files.ts";
-import { sandboxState } from "../../packages/engine/outputs/sandbox.ts";
+import { sandboxState, windowsToolClosed } from "../../packages/engine/outputs/sandbox.ts";
 
 const have = (program: string) => !!findProgram(program);
 const canConvert = !!(await sandboxState()).backend && have("pandoc");
-const canBuild = canConvert && have("latexmk") && have("xelatex") && have("biber");
+/** XeLaTeX under the user folder is found, and the sandbox refuses it before any grant. TeX Live at C:\texlive still runs. */
+const latexInHome = ["latexmk", "xelatex", "biber"].some((name) => {
+  const program = findProgram(name);
+  return !!program && windowsToolClosed(program);
+});
+const canBuild = canConvert && have("latexmk") && have("xelatex") && have("biber") && !latexInHome;
 
 const one = String.raw`% Evidence: S-1
 \section{Houses}
@@ -131,7 +136,7 @@ test("a LaTeX manuscript is converted to Markdown chapters as one version, and o
   }
 });
 
-test("Markdown chapters set in the manuscript's own LaTeX build as the LaTeX they are written back to", { skip: canBuild ? false : "needs a sandbox, Pandoc, XeLaTeX and Biber" }, async () => {
+test("Markdown chapters set in the manuscript's own LaTeX build as the LaTeX they are written back to", { skip: canBuild ? false : latexInHome ? "XeLaTeX is installed inside the user folder, which the sandbox keeps closed; TeX Live's default, C:\\texlive, is outside it" : "needs a sandbox, Pandoc, XeLaTeX and Biber" }, async () => {
   const f = await engineFixture("scholay-convert-build-");
   try {
     const p = await latexProject(f);

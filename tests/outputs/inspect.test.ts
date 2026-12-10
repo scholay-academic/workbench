@@ -13,7 +13,7 @@ import { makePdf, type PdfLine } from "../pdf.ts";
 import { makeDocx } from "../docx.ts";
 import { compareFacts, numberRuns, parsePdfFonts, pdfFacts, wordFootnotes, printedNumber, romanValue, wordFacts, unmeasuredNotes } from "../../packages/core/output-facts.ts";
 import { inspectOutput } from "../../packages/engine/outputs/inspect.ts";
-import { runSandboxed, sandboxState } from "../../packages/engine/outputs/sandbox.ts";
+import { runSandboxed, sandboxState, windowsToolClosed } from "../../packages/engine/outputs/sandbox.ts";
 import { readZip } from "../../packages/engine/kernel/zip.ts";
 import { digest } from "../../packages/engine/kernel/files.ts";
 import { contentFile } from "../../packages/engine/manuscript/gate.ts";
@@ -22,7 +22,14 @@ import { agentTools } from "../../packages/engine/assistant/tools.ts";
 const have = (program: string) => !!findProgram(program);
 // A sandbox the reading programs run in: sandbox-exec on macOS, bubblewrap on Linux where it can run.
 const sandboxed = Boolean((await sandboxState()).backend);
-const poppler = sandboxed && ["pdfinfo", "pdftotext", "pdffonts", "pdfimages", "pdftoppm"].every(have);
+const popplerPrograms = ["pdfinfo", "pdftotext", "pdffonts", "pdfimages", "pdftoppm"] as const;
+/** MiKTeX ships these beside its TeX tree, inside the user folder, which the sandbox refuses to list. */
+const popplerInHome = popplerPrograms.some((name) => {
+  const program = findProgram(name);
+  return !!program && windowsToolClosed(program);
+});
+const poppler = sandboxed && popplerPrograms.every(have) && !popplerInHome;
+const popplerSkip = popplerInHome ? "Poppler is installed inside the user folder, which the sandbox keeps closed" : "needs a sandbox and Poppler";
 const office = process.platform === "darwin" && (have("soffice") || (() => {
   try {
     execFileSync("/bin/test", ["-x", "/Applications/LibreOffice.app/Contents/MacOS/soffice"]);
@@ -341,7 +348,7 @@ test("outputs.measurable lists the PDF and Word outputs whose files are kept, wh
   }
 });
 
-test("outputs.compare and outputs.formatReport read builds, deliveries and files of the project in the sandbox, and judge nothing", { skip: !poppler && "needs a sandbox and Poppler" }, async () => {
+test("outputs.compare and outputs.formatReport read builds, deliveries and files of the project in the sandbox, and judge nothing", { skip: !poppler && popplerSkip }, async () => {
   const f = await engineFixture("scholay-inspect-");
   try {
     const p = await f.call("projects.create", { name: "Invented", folder: path.join(f.root, "projects", "Invented") });
@@ -398,7 +405,7 @@ test("outputs.compare and outputs.formatReport read builds, deliveries and files
   }
 });
 
-test("two Word files are compared from their parts and as LibreOffice lays them out", { skip: !(poppler && office) && "needs the macOS sandbox, Poppler and LibreOffice" }, async () => {
+test("two Word files are compared from their parts and as LibreOffice lays them out", { skip: !(poppler && office) && (popplerInHome ? popplerSkip : "needs the macOS sandbox, Poppler and LibreOffice") }, async () => {
   const f = await engineFixture("scholay-inspect-word-");
   try {
     const p = await f.call("projects.create", { name: "Invented", folder: path.join(f.root, "projects", "Invented") });

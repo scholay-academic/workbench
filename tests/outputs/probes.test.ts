@@ -127,13 +127,16 @@ test("on Windows, a tool folder that holds the project is refused before any acc
     await fs.mkdir(project);
     const secret = path.join(project, "secret.txt");
     await fs.writeFile(secret, "the project's own text");
+    // The temporary folder may already inherit another program's capability. What this run must not do is change either list.
+    const secretList = icacls(secret);
+    const toolList = icacls(tool);
     await assert.rejects(
       runSandboxed(program, node(`require("fs").writeFileSync("ran.txt", "x")`), { cwd: p.stage, stage: p.stage, deny: [project], log: p.log, limitMs: 60_000 }),
       refusedFor("tool-overlap", /project/),
     );
     await assert.rejects(fs.stat(path.join(p.stage, "ran.txt")));
-    assert.equal(namesCapability(secret), false, icacls(secret));
-    assert.equal(namesCapability(tool), false, icacls(tool));
+    assert.equal(icacls(secret), secretList, "the project's access list changed");
+    assert.equal(icacls(tool), toolList, "the tool folder's access list changed");
   } finally {
     await p.close();
   }

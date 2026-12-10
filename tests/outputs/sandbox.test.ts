@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
-import { bubblewrapArgs, findProgram, runSandboxed, sandboxReason, sandboxState } from "../../packages/engine/outputs/sandbox.ts";
+import { bubblewrapArgs, findProgram, runSandboxed, sandboxReason, sandboxState, windowsToolClosed } from "../../packages/engine/outputs/sandbox.ts";
 import { engineFixture } from "../helpers.ts";
 
 const state = await sandboxState();
@@ -496,7 +496,19 @@ const built = async (f: Awaited<ReturnType<typeof engineFixture>>, projectId: st
   return (await f.call("outputs.builds", { projectId })).builds.find((x: any) => x.id === b.id);
 };
 
-const canBuild = isolated || (!have("latexmk") || !have("xelatex") ? "needs latexmk and XeLaTeX" : !have("pandoc") ? "needs Pandoc" : false);
+const latexInHome = ["latexmk", "xelatex"].some((name) => {
+  const program = findProgram(name);
+  return !!program && windowsToolClosed(program);
+});
+const canBuild =
+  isolated ||
+  (latexInHome
+    ? "XeLaTeX is installed inside the user folder, which the sandbox keeps closed; TeX Live's default, C:\\texlive, is outside it"
+    : !have("latexmk") || !have("xelatex")
+      ? "needs latexmk and XeLaTeX"
+      : !have("pandoc")
+        ? "needs Pandoc"
+        : false);
 
 test("a real build succeeds in the sandbox: a LaTeX paper to PDF, a Markdown paper to Word", { skip: unless(canBuild) }, async () => {
   needs(canBuild);

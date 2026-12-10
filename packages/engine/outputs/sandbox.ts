@@ -442,6 +442,21 @@ export function windowsReadRoots(program: string): { read: string[]; readListed:
 }
 
 /**
+ * Whether the sandbox will refuse this program before granting it: its trees must be listed, and that
+ * installation lies inside the person's own folder (the folders above it include that folder). TeX Live's
+ * default, C:\texlive, is outside it. A Chocolatey shim is followed, as a build follows it.
+ */
+export function windowsToolClosed(program: string): boolean {
+  if (process.platform !== "win32") return false;
+  const home = real(os.homedir());
+  const inside = (root: string) => {
+    const rel = path.relative(home, real(root));
+    return rel === "" || (!!rel && !rel.startsWith("..") && !path.isAbsolute(rel));
+  };
+  return windowsReadRoots(chocolateyTarget(program) ?? program).readListed.some(inside);
+}
+
+/**
  * The links in folders a program wrote, which the engine would follow when it reads them back: symbolic links and
  * junctions, and files with more than one name (a hard link names a file elsewhere too). Not followed themselves.
  */
