@@ -1,6 +1,6 @@
 import { syncFolder } from "./platform.ts";
 import fs from "node:fs/promises";
-import { createReadStream, renameSync } from "node:fs";
+import { createReadStream, renameSync, type BigIntStats, type Stats } from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 
@@ -69,12 +69,15 @@ export async function atomicJson(file: string, value: unknown) {
 /**
  * Replaces `to` with `from`. Windows refuses to replace a file another handle has open (a reader in another
  * process, a virus scanner, an indexer) with EPERM, EACCES or EBUSY; that lasts milliseconds, so the rename is
- * tried again for up to about three seconds, as graceful-fs does. The engine's own reads of the name wait while it
- * runs (readWhileReplaced, below). Elsewhere the first error is final.
+ * tried again for up to about three seconds, as graceful-fs does. On Windows it first waits, for up to three
+ * seconds, for the engine's own reads of the name that are already under way to end, and the engine's reads that
+ * begin while it runs wait for it (readWhileReplaced, below). Elsewhere nothing waits and the first error is final.
+ * It also renames a folder to a name that is free (a tool or template put in place), with the same retries.
  */
 export async function renameOver(from: string, to: string, platform: NodeJS.Platform = process.platform) {
   const done = replaceBegins(to);
   try {
+    if (platform === "win32") await readsEnd(to, 3000);
     for (let attempt = 0, waited = 0; ; attempt++) {
       try {
         return await fs.rename(from, to);
@@ -122,18 +125,23 @@ export function renameOverSync(from: string, to: string, platform: NodeJS.Platfo
  *
  * No replace Node offers avoids this (a POSIX-semantics rename needs FileRenameInformationEx, which Node does not
  * call; writing in place would let a reader see half a file), so the engine's own reads and replaces are
- * coordinated. Every replace goes through renameOver, which notes the name it is replacing while it runs. A read
- * through readWhileReplaced (readJson, readReplaced, statReplaced, fileDigest, currentDigest) of a name being
- * replaced first waits for that replace to end, so the engine's readers never hold off its own writer; and a read
- * that fails with ENOENT, EPERM, EACCES or EBUSY is tried again only if a replace of that name began or ended while
- * it read. Anything else is the answer at once: a file that is really absent costs nothing more than before,
- * since no read waits on a timer. Names are kept by their last part, lower-cased, because a reader and a writer may
+ * coordinated, both ways. Every replace goes through renameOver, which notes the name it is replacing while it runs
+ * and first waits (up to three seconds) for the engine's reads of that name already under way. A read through
+ * readWhileReplaced (readJson, readReplaced, statReplaced, lstatReplaced, existsReplaced, withOpenReplaced,
+ * fileDigest, currentDigest) of a name being replaced first waits for that replace to end, so a read that begins
+ * during a replace does not hold it off, and one that began before is waited for; and a read that fails with ENOENT,
+ * EPERM, EACCES or EBUSY is tried again only if a replace of that name began or ended while it read. Anything else
+ * is the answer at once: a file that is really absent costs nothing more than before, since no read waits on a
+ * timer. tests/kernel/engine-reads.test.ts keeps the engine's other modules from reading, opening or renaming a
+ * file by fs directly. Names are kept by their last part, lower-cased, because a reader and a writer may
  * reach one file by differently spelled folders (a short 8.3 name, a link resolved by realpath); two files of one
- * name in different folders can only make a read wait for the other's rename, never answer wrongly. A replace by
+ * name in different folders can only make a read or a replace wait for the other, never answer wrongly. A replace by
  * another process is not seen: the engine is the one writer of its data and its project records, and a reader in
  * another process (the MCP shim) tries again on its own. Elsewhere than Windows nothing waits.
  */
 type Replacing = { inFlight: number; touched: number; waiters: (() => void)[]; forget?: NodeJS.Timeout };
+type Reading = { count: number; waiters: (() => void)[] };
+const reading = new Map<string, Reading>();
 const replacing = new Map<string, Replacing>();
 let replaceEpoch = 0;
 const replaceKey = (file: string) => path.basename(file).toLowerCase();
@@ -161,10 +169,43 @@ export function replaceBegins(file: string): () => void {
 
 const whileReplacing = new Set(["ENOENT", "EPERM", "EACCES", "EBUSY"]);
 
+/** Notes a read of `file` under way; the function returned notes that it ended. */
+function readBegins(file: string): () => void {
+  const key = replaceKey(file);
+  let r = reading.get(key);
+  if (!r) reading.set(key, (r = { count: 0, waiters: [] }));
+  r.count++;
+  const entry = r;
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    if (--entry.count) return;
+    reading.delete(key);
+    for (const wake of entry.waiters.splice(0)) wake();
+  };
+}
+
+/** Waits until no read of `file`'s name is under way, for at most `capMs`. */
+async function readsEnd(file: string, capMs: number) {
+  const until = Date.now() + capMs;
+  for (let r = reading.get(replaceKey(file)); r?.count && Date.now() < until; r = reading.get(replaceKey(file))) {
+    let timer: NodeJS.Timeout | undefined;
+    const entry = r;
+    await new Promise<void>((wake) => {
+      entry.waiters.push(wake);
+      timer = setTimeout(wake, until - Date.now());
+    });
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Runs `read` on `file`, a file the engine may be replacing. On Windows it first waits for a replace of that name to
- * end, and a failure a replace explains is tried again once that replace has ended, for up to five seconds in all;
- * any other failure is the answer.
+ * end, is counted as a read under way (a replace that begins meanwhile waits for it), and a failure a replace
+ * explains is tried again once that replace has ended: for up to five seconds in all, or fifteen while a replace of
+ * the name is still under way. Any other failure is the answer. A read waits on no timer of its own: each wait is
+ * for one renameOver, which ends within about three seconds of retries plus its reads-under-way wait.
  */
 export async function readWhileReplaced<T>(file: string, read: () => Promise<T>, platform: NodeJS.Platform = process.platform): Promise<T> {
   if (platform !== "win32") return read();
@@ -172,13 +213,17 @@ export async function readWhileReplaced<T>(file: string, read: () => Promise<T>,
   const key = replaceKey(file);
   for (;;) {
     const now = replacing.get(key);
-    if (now?.inFlight && Date.now() - started < 5000) await new Promise<void>((wake) => now.waiters.push(wake));
+    if (now?.inFlight && Date.now() - started < 15_000) await new Promise<void>((wake) => now.waiters.push(wake));
     const epoch = replaceEpoch;
+    const done = readBegins(file);
     try {
       return await read();
     } catch (e: any) {
       const r = replacing.get(key);
-      if (!whileReplacing.has(e?.code) || !r || (!r.inFlight && r.touched <= epoch) || Date.now() - started > 5000) throw e;
+      if (!whileReplacing.has(e?.code) || !r || (!r.inFlight && r.touched <= epoch)) throw e;
+      if (Date.now() - started > (r.inFlight ? 15_000 : 5000)) throw e;
+    } finally {
+      done();
     }
   }
 }
@@ -191,8 +236,41 @@ export function readReplaced(file: string, encoding?: BufferEncoding): Promise<s
 }
 
 /** fs.stat for a file the engine may be replacing. */
-export function statReplaced(file: string) {
-  return readWhileReplaced(file, () => fs.stat(file));
+export function statReplaced(file: string): Promise<Stats>;
+export function statReplaced(file: string, options: { bigint: true }): Promise<BigIntStats>;
+export function statReplaced(file: string, options?: { bigint: true }): Promise<Stats | BigIntStats> {
+  return readWhileReplaced<Stats | BigIntStats>(file, () => (options ? fs.stat(file, options) : fs.stat(file)));
+}
+
+/** fs.lstat for a file the engine may be replacing. */
+export function lstatReplaced(file: string) {
+  return readWhileReplaced(file, () => fs.lstat(file));
+}
+
+/** Whether a file the engine may be replacing exists (of any kind); errors other than its absence are thrown. */
+export async function existsReplaced(file: string) {
+  try {
+    await statReplaced(file);
+    return true;
+  } catch (e: any) {
+    if (e?.code === "ENOENT" || e?.code === "ENOTDIR") return false;
+    throw e;
+  }
+}
+
+/**
+ * Opens a file the engine may be replacing, runs `use` on the handle and closes it, as one read: on Windows a
+ * replace of the name waits for it, and an open that a replace explains is tried again.
+ */
+export function withOpenReplaced<T>(file: string, flags: number | string, use: (handle: fs.FileHandle) => Promise<T>) {
+  return readWhileReplaced(file, async () => {
+    const handle = await fs.open(file, flags);
+    try {
+      return await use(handle);
+    } finally {
+      await handle.close();
+    }
+  });
 }
 
 /** A JSON record; with a fallback, a record that does not exist is the fallback, and one being replaced is read. */

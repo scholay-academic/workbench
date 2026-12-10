@@ -20,7 +20,7 @@ import { markdownReferences, nociteKeys } from "../../core/citation-check.ts";
 import { tr } from "../../core/i18n.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest, readReplaced } from "../kernel/files.ts";
+import { atomicJson, digest, readReplaced, statReplaced } from "../kernel/files.ts";
 import { configFile, dumpManuscriptFile, projectPath, readManuscriptFile, storedConfig, type ProjectConfig } from "../projects/config.ts";
 import { findProgram, readStaged, runSandboxed } from "../outputs/sandbox.ts";
 import { chapterOrder } from "./anchors.ts";
@@ -106,7 +106,7 @@ async function plan(engine: Engine, projectId: string): Promise<Planned> {
       while (names.has(name)) name += "-2";
       names.add(name);
       const target = path.posix.join(mdir, `${name}.md`);
-      if (await fs.stat(projectPath(project.root, target)).catch(() => null)) throw new OperationError("conflict", tr("The file already exists: {path}"), { path: target });
+      if (await statReplaced(projectPath(project.root, target)).catch(() => null)) throw new OperationError("conflict", tr("The file already exists: {path}"), { path: target });
       const staged = path.join("chapters", `${i}.md`);
       await fs.writeFile(path.join(stage, staged), markdown);
       const r = await runSandboxed(pandoc, ["--eol=lf", "--from", chapterReader, "--metadata-file", "typesetting.yaml", "--to", "writer.lua", "--output", `chapters/${i}.tex`, staged], { cwd: stage, stage, deny: [project.root], log, limitMs: 120_000 });

@@ -8,6 +8,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { agentDirsOf, dataDirOf, keptAccountsOf, sddlAccessOf, folderSyncOf, fontDirsOf, installCommandOf, officeDirsOf, pathDirsOf, programNamesOf, pythonNamesOf, systemOf, texLiveDirsOf, toolDirsOf, venvPythonOf, type ExternalTool, type Place } from "../../core/platform.ts";
+import { renameOver } from "./files.ts";
 
 export const here = (): Place => ({ system: systemOf(process.platform), home: os.homedir(), env: process.env });
 
@@ -40,6 +41,7 @@ export const fontDirs = () => fontDirsOf(here());
 /** Make a rename in a folder durable, where the system can. */
 export async function syncFolder(dir: string) {
   if (!folderSyncOf(here().system)) return;
+  // fs-direct: a folder, opened to sync it
   const handle = await fsp.open(dir, "r");
   try {
     await handle.sync();
@@ -64,6 +66,7 @@ export function programIn(dirs: string[], name: string): string | null {
       const p = path.join(dir, n);
       try {
         fs.accessSync(p, fs.constants.X_OK);
+        // fs-direct: a program on the PATH
         if (fs.statSync(p).isFile()) return p;
       } catch {
         // Not here.
@@ -94,6 +97,7 @@ export function windowsAccessOf(file: string) {
   try {
     const out = path.join(dir, "acl");
     execFileSync(windowsProgram("icacls.exe"), [file, "/save", out], { stdio: "ignore", windowsHide: true });
+    // fs-direct: icacls's own output file
     const sddl = fs.readFileSync(out, "utf16le").split(/\r?\n/).find((l) => l.includes("D:"));
     if (!sddl) throw new Error(`No access list was read for ${file}`);
     return sddlAccessOf(sddl, windowsAccountSid());
@@ -150,10 +154,11 @@ export async function pointFolder(alias: string, target: string) {
   const temp = path.join(path.dirname(alias), `.${path.basename(alias)}-link-${Date.now()}`);
   if (here().system === "win32") {
     await fsp.symlink(path.resolve(target), temp, "junction");
+    // fs-direct: a tool folder's link, only this function replaces it
     if ((await fsp.lstat(alias).catch(() => null))?.isSymbolicLink()) await fsp.unlink(alias);
-    await fsp.rename(temp, alias);
+    await renameOver(temp, alias);
     return;
   }
   await fsp.symlink(path.relative(path.dirname(alias), target), temp);
-  await fsp.rename(temp, alias);
+  await renameOver(temp, alias);
 }

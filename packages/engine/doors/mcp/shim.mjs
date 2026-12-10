@@ -50,15 +50,25 @@ const inside = (root, p) => {
  * A file of the engine's, or null. On Windows the engine replacing the file by rename can make it look absent
  * (ENOENT) or refused (EPERM) for a moment (docs/design/replacing-files.md; packages/engine/kernel/files.ts, "Reading a file while it is
  * replaced"); this process cannot see the engine's replaces, so such a failure is tried again a few times, for
- * up to about 40 ms, before the file counts as absent. Only a missing session or engine waits that long.
+ * up to about 40 ms, before the file counts as absent. Only a missing session or engine waits that long. On every
+ * system the engine creates its lock and then fills it (on Windows closing its access list in between), so a file
+ * that does not parse is read again too, for up to about a second, before it counts as absent.
  */
 const readJson = (file) => {
-  for (let attempt = 0; ; attempt++) {
+  for (let attempt = 0, unparsed = 0; ; attempt++) {
+    let text;
     try {
-      return JSON.parse(fs.readFileSync(file, "utf8"));
+      text = fs.readFileSync(file, "utf8");
     } catch (e) {
       if (process.platform !== "win32" || attempt >= 4 || !["ENOENT", "EPERM", "EACCES", "EBUSY"].includes(e?.code)) return null;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4 * (attempt + 1));
+      continue;
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      if (++unparsed > 40) return null;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
     }
   }
 };

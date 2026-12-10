@@ -8,6 +8,7 @@ import { tr } from "../../../core/i18n.ts";
 import { engineVersion, type Engine, type ServedState } from "../../engine.ts";
 import { rpcCodes, type EngineLock, type RpcId, type RpcMessage, type RpcRequest, type RpcResponse } from "../../../protocol/wire.ts";
 import { readMessages, send } from "../../../protocol/lines.ts";
+import { doorAnswers } from "../../../protocol/socket.ts";
 import { startServed, type ServedOptions } from "../served/server.ts";
 import { PROTOCOL_VERSION } from "../../../protocol/version.ts";
 import { writePrivateFileSync } from "../../kernel/platform.ts";
@@ -23,31 +24,28 @@ function alive(pid: number) {
   }
 }
 
-/** Read the lock of a running engine, or null when none runs for this data folder. */
-export function readLock(dataDir: string): EngineLock | null {
-  try {
-    const lock = JSON.parse(fs.readFileSync(lockPath(dataDir), "utf8")) as EngineLock;
-    return alive(lock.pid) ? lock : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
- * Whether a door takes a connection on the loopback. A refusal is final; anything else (a timeout, another error)
- * counts as an answer, so a slow engine is never taken for a gone one.
+ * Read the lock of a running engine, or null when none runs for this data folder. An engine creates its lock and
+ * then fills it (on Windows its access list is closed in between), so a lock that does not parse is read again for
+ * up to a second before it is taken for one left half-written.
  */
-function doorAnswers(port: number, waitMs = 2000) {
-  return new Promise<boolean>((resolve) => {
-    const socket = net.connect({ port, host: "127.0.0.1" });
-    const done = (answers: boolean) => {
-      socket.destroy();
-      resolve(answers);
-    };
-    socket.setTimeout(waitMs, () => done(true));
-    socket.once("connect", () => done(true));
-    socket.once("error", (e: NodeJS.ErrnoException) => done(e.code !== "ECONNREFUSED"));
-  });
+export function readLock(dataDir: string): EngineLock | null {
+  for (let attempt = 0; ; attempt++) {
+    let text: string;
+    try {
+      // fs-direct: the lock is created with wx, never replaced
+      text = fs.readFileSync(lockPath(dataDir), "utf8");
+    } catch {
+      return null;
+    }
+    try {
+      const lock = JSON.parse(text) as EngineLock;
+      return alive(lock.pid) ? lock : null;
+    } catch {
+      if (attempt >= 40) return null;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
 }
 
 /**
@@ -55,10 +53,19 @@ function doorAnswers(port: number, waitMs = 2000) {
  * engine writes its lock only once its door listens, so a lock whose door refuses was left by an engine that is gone
  * (one ended by the system removes nothing; on Windows any signal ends it so) and whose process number another
  * process now has: Windows gives numbers out again soon. Such a lock does not keep a new engine from starting.
+ *
+ * An engine that is stopping also refuses at its door, from when it stops listening until it has closed its store
+ * and removed its lock (main.ts). So a refusing door is watched for `settleMs`: a lock removed meanwhile was that
+ * engine's, now closed; a lock that stays was left behind.
  */
-export async function liveLock(dataDir: string): Promise<EngineLock | null> {
-  const lock = readLock(dataDir);
-  return lock && (await doorAnswers(lock.port)) ? lock : null;
+export async function liveLock(dataDir: string, settleMs = 5000): Promise<EngineLock | null> {
+  const until = Date.now() + settleMs;
+  for (let lock = readLock(dataDir); lock; lock = readLock(dataDir)) {
+    if (await doorAnswers(lock.port)) return lock;
+    if (Date.now() >= until) return null;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return null;
 }
 
 /** How a message reaches one client: a line on door 1's socket, or a frame on the served door's WebSocket. */
@@ -185,7 +192,8 @@ export type ServerOptions = {
  * for is sent back as a request to the client that made the call.
  */
 export async function startServer(engine: Engine, options: ServerOptions) {
-  if (await liveLock(options.dataDir)) throw new Error("An engine already runs for this data folder");
+  // main.ts has already waited out an engine that was stopping (liveLock); this only refuses a second door.
+  if (await liveLock(options.dataDir, 0)) throw new Error("An engine already runs for this data folder");
   const token = randomBytes(32).toString("hex");
   const connections = new Set<Connection>();
   let running = 0;
@@ -429,6 +437,17 @@ export async function startServer(engine: Engine, options: ServerOptions) {
   fs.rmSync(file, { force: true });
   writePrivateFileSync(file, JSON.stringify(lock), { exclusive: true });
 
+  /** Remove the lock, if it is still this engine's own. */
+  function releaseLock() {
+    try {
+      // fs-direct: the lock is created with wx, never replaced
+      const now = JSON.parse(fs.readFileSync(file, "utf8")) as EngineLock;
+      if (now.pid === process.pid && now.token === token) fs.rmSync(file, { force: true });
+    } catch {
+      // Already gone.
+    }
+  }
+
   const servedState = (): ServedState => (served ? { listening: true, ...served.state() } : { listening: false });
   async function serve(o: ServedOptions = {}) {
     if (served) throw new OperationError("refused", tr("The served door already listens; stop it first"));
@@ -467,7 +486,11 @@ export async function startServer(engine: Engine, options: ServerOptions) {
     lock,
     connections: () => connections.size,
     served: servedState,
-    async close() {
+    /**
+     * Stop listening and cut every connection. The lock is removed too unless `keepLock`: the engine's process then
+     * removes it with `releaseLock` once its store is closed, so no new engine opens the store before that.
+     */
+    async close(o: { keepLock?: boolean } = {}) {
       unsubscribe();
       if (idleTimer) clearTimeout(idleTimer);
       if (served) await stopServing();
@@ -475,12 +498,8 @@ export async function startServer(engine: Engine, options: ServerOptions) {
       engine.hostRequests = null;
       for (const c of connections) c.link.close();
       await new Promise<void>((r) => server.close(() => r()));
-      try {
-        const now = JSON.parse(fs.readFileSync(file, "utf8")) as EngineLock;
-        if (now.pid === process.pid && now.token === token) fs.rmSync(file, { force: true });
-      } catch {
-        // Already gone.
-      }
+      if (!o.keepLock) releaseLock();
     },
+    releaseLock,
   };
 }

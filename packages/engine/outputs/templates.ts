@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { parseTemplateName } from "../../core/outputs.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { digest, readReplaced } from "../kernel/files.ts";
+import { digest, readReplaced, renameOver } from "../kernel/files.ts";
 
 export const defaultTemplate = "scholay-paper@1";
 
@@ -61,7 +61,7 @@ export class Templates {
     }
     await fsp.writeFile(path.join(staging, "template.json"), JSON.stringify({ ...manifest, digests, installedAt: Date.now() }, null, 2));
     await fsp.mkdir(path.dirname(target), { recursive: true });
-    await fsp.rename(staging, target).catch(async (e) => {
+    await renameOver(staging, target).catch(async (e) => {
       // Another engine installed it first.
       await fsp.rm(staging, { recursive: true, force: true });
       if (!fs.existsSync(target)) throw e;

@@ -5,7 +5,7 @@ import { DeliverySchema, OccasionSchema, occasionKinds } from "../../core/delive
 import { readComments } from "../manuscript/comments.ts";
 import { FactSchema, NoteSchema, RowSchema, UnmeasuredSchema, outputKinds } from "../../core/output-facts.ts";
 import { compareOutputs, inspectOutput, inspectStage, sourceFile, type OutputSource } from "../outputs/inspect.ts";
-import { fileDigest } from "../kernel/files.ts";
+import { fileDigest, statReplaced } from "../kernel/files.ts";
 import { contentFile } from "../manuscript/gate.ts";
 import fsp from "node:fs/promises";
 import { operation } from "../catalogue.ts";
@@ -36,7 +36,7 @@ async function measuredFile(engine: Engine, projectId: string, source: OutputSou
     source,
     person,
   );
-  return { file, root: project.root, info: { label, digest: await fileDigest(file), size: (await fsp.stat(file)).size } };
+  return { file, root: project.root, info: { label, digest: await fileDigest(file), size: (await statReplaced(file)).size } };
 }
 
 /** What the independent checks can read: a PDF or a Word file, by its name. */
@@ -67,13 +67,13 @@ export const outputOperations = [
         if (b.cleared || b.status === "running") continue;
         for (const o of b.outputs.filter((o) => measurable(o.path))) {
           const file = await engine.outputs.outputFile(projectId, b.id, o.path).catch(() => null);
-          if (!file || !(await fsp.stat(file).catch(() => null))?.isFile()) continue;
+          if (!file || !(await statReplaced(file).catch(() => null))?.isFile()) continue;
           outputs.push({ source: { build: b.id, path: o.path }, at: b.endedAt ?? b.createdAt, name: b.purposeName ?? b.formats.join(", "), purpose: !!b.purposeName });
         }
       }
       for (const d of await engine.deliveries.list(projectId))
         for (const f of d.files.filter((f) => measurable(f.path)))
-          if ((await fsp.stat(contentFile(project.root, f.digest)).catch(() => null))?.isFile()) outputs.push({ source: { delivery: d.id, path: f.path }, at: d.createdAt, name: d.title, purpose: false });
+          if ((await statReplaced(contentFile(project.root, f.digest)).catch(() => null))?.isFile()) outputs.push({ source: { delivery: d.id, path: f.path }, at: d.createdAt, name: d.title, purpose: false });
       return { outputs };
     },
   }),

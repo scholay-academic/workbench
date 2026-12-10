@@ -11,7 +11,7 @@ import type { Project } from "../../core/records.ts";
 import { tr } from "../../core/i18n.ts";
 import { projectFolderName } from "../../core/project-folder.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, isWithin, readReplaced } from "../kernel/files.ts";
+import { atomicJson, isWithin, readReplaced, statReplaced } from "../kernel/files.ts";
 import bundle from "../../../packaging/bundle.json" with { type: "json" };
 import type { EventBus } from "../kernel/events.ts";
 import type { Store } from "../store/store.ts";
@@ -220,7 +220,7 @@ export class Projects {
     } catch {
       throw new OperationError("refused", tr("The path leaves the project"));
     }
-    const stat = await fs.stat(full).catch(() => null);
+    const stat = await statReplaced(full).catch(() => null);
     if (!stat?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project"));
     if (stat.size > 20_000_000) throw new OperationError("refused", tr("The file is too large to read as text"));
     const buf = await readReplaced(full);
@@ -246,7 +246,7 @@ export class Projects {
     const real = await fs.realpath(full).catch(() => null);
     if (!real) throw new OperationError("not_found", tr("There is no such file in the project"));
     if (!isWithin(await fs.realpath(project.root), real)) throw new OperationError("refused", tr("The path leaves the project"));
-    const stat = await fs.stat(real);
+    const stat = await statReplaced(real);
     if (!stat.isFile()) throw new OperationError("not_found", tr("There is no such file in the project"));
     return real;
   }

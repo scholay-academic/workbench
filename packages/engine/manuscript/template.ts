@@ -19,7 +19,7 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { digest, safePath, readReplaced } from "../kernel/files.ts";
+import { digest, safePath, readReplaced, statReplaced } from "../kernel/files.ts";
 import { readManuscriptFile, type ProjectConfig } from "../projects/config.ts";
 import { defaultTemplate, type Templates } from "../outputs/templates.ts";
 
@@ -164,7 +164,7 @@ export class TemplateInspector {
     const texts = new Map<string, string>();
     const read = async (rel: string, role: TemplateSource["role"], file?: string) => {
       const full = file ?? (await safePath(root, rel));
-      const stat = await fs.stat(full);
+      const stat = await statReplaced(full);
       if (!stat.isFile() || stat.size > MAX_FILE || total + stat.size > MAX_TOTAL) throw new Error("over the size limit of template inspection");
       total += stat.size;
       const text = await readReplaced(full, "utf8");
@@ -224,7 +224,7 @@ export class TemplateInspector {
           for (const name of x[2].split(",")) {
             const local = path.posix.join(base, name.trim() + (x[1] === "usepackage" ? ".sty" : ".cls"));
             try {
-              if ((await fs.stat(await safePath(root, local))).isFile()) queue.push({ rel: local, role: "package", preamble: true });
+              if ((await statReplaced(await safePath(root, local))).isFile()) queue.push({ rel: local, role: "package", preamble: true });
             } catch (error: any) {
               if (!missing(error)) result.issues.push(issue(tr("{path} could not be inspected: {message}"), { path: local, message: error.message }));
             }

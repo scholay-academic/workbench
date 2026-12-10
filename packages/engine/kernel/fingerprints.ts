@@ -1,14 +1,19 @@
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
+import { readWhileReplaced } from "./files.ts";
 /** Cache hashes by inode and high-resolution file metadata; never cache file bytes. */
 export class FileFingerprints {
   private cache = new Map<
     string,
     { stamp: string; version: string; size: number }
   >();
-  async read(file: string) {
-    const stat = await fs.stat(file, { bigint: true });
+  /** The file's digest and size, as one read that the engine's replace of the file waits for (kernel/files.ts). */
+  read(file: string) {
+    return readWhileReplaced(file, () => this.readNow(file));
+  }
+  private async readNow(file: string) {
+    const stat = await fs.stat(file, { bigint: true }); // fs-direct: within readWhileReplaced
     const stamp = [
       stat.dev,
       stat.ino,
@@ -18,7 +23,7 @@ export class FileFingerprints {
     ].join(":");
     const hit = this.cache.get(file);
     if (hit?.stamp === stamp) return hit;
-    const handle = await fs.open(
+    const handle = await fs.open( // fs-direct: within readWhileReplaced
       file,
       constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
     );
@@ -33,7 +38,7 @@ export class FileFingerprints {
         hash.update(chunk);
       if (
         stampOf(await handle.stat({ bigint: true })) !== opened ||
-        stampOf(await fs.stat(file, { bigint: true })) !== stamp
+        stampOf(await fs.stat(file, { bigint: true })) !== stamp // fs-direct: within readWhileReplaced
       )
         throw new Error("The file is changing; try again shortly");
       const value = {

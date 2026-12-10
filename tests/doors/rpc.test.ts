@@ -106,7 +106,7 @@ test("a lock whose door refuses was left by an engine that is gone, even when it
   });
   await fs.writeFile(lockPath(dataDir), JSON.stringify({ pid: process.pid, port, token: "left-behind", version: "0", protocol: "0", startedAt: 0 }));
   assert.equal(readLock(dataDir)?.token, "left-behind", "the process it names is alive");
-  assert.equal(await liveLock(dataDir), null, "but its door refuses");
+  assert.equal(await liveLock(dataDir, 200), null, "but its door refuses");
   const server = await startServer(engine, { dataDir });
   try {
     const lock = await liveLock(dataDir);
@@ -114,6 +114,44 @@ test("a lock whose door refuses was left by an engine that is gone, even when it
   } finally {
     await server.close();
     engine.close();
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("an engine that is stopping keeps its lock until its store is closed, and a new engine waits for that", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-rpc-closing-"));
+  const dataDir = path.join(root, "data");
+  const engine = await Engine.open({ dataDir });
+  const server = await startServer(engine, { dataDir });
+  try {
+    await server.close({ keepLock: true });
+    assert.equal(readLock(dataDir)?.token, server.token, "the lock stays while the store is open");
+    const from = Date.now();
+    const looking = liveLock(dataDir);
+    await new Promise((r) => setTimeout(r, 300));
+    engine.close();
+    server.releaseLock();
+    assert.equal(await looking, null, "once the lock is removed no engine runs");
+    const took = Date.now() - from;
+    assert.ok(took >= 300 && took < 2000, `the new engine waited ${took} ms`);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("a lock left half-written is read again before it is taken for none", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-rpc-half-"));
+  try {
+    await fs.writeFile(lockPath(root), "");
+    const lock = { pid: process.pid, port: 1, token: "filled", version: "0", protocol: "0", startedAt: 0 };
+    // Another process fills it a moment after readLock has begun (readLock waits on this thread).
+    const { spawn } = await import("node:child_process");
+    const filler = spawn(process.execPath, ["-e", `console.log("ready");setTimeout(()=>require("fs").writeFileSync(${JSON.stringify(lockPath(root))},${JSON.stringify(JSON.stringify(lock))}),150)`], { stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise((r) => filler.stdout.once("data", r));
+    const read = readLock(root);
+    await new Promise((r) => filler.on("close", r));
+    assert.equal(read?.token, "filled");
+  } finally {
     await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

@@ -23,7 +23,7 @@ import { randomUUID } from "node:crypto";
 import { buildEdition, editionVersion, garbledText, scriptOf, type EditionFigure, type EditionResult, type Region } from "../../core/edition.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { currentDigest, digest, readJson, replaceChecked } from "../kernel/files.ts";
+import { currentDigest, digest, readJson, replaceChecked, readReplaced } from "../kernel/files.ts";
 import type { EventBus } from "../kernel/events.ts";
 import type { TaskContext, Tasks } from "../kernel/tasks.ts";
 import type { Library } from "../library/library.ts";
@@ -132,7 +132,7 @@ export class Editions {
     if (!p) return null;
     const dir = path.join(this.base(asset.version), p.dir);
     const manifest = await readJson<EditionManifest>(path.join(dir, "manifest.json"));
-    const markdown = await fs.readFile(path.join(dir, "edition.md"), "utf8");
+    const markdown = await readReplaced(path.join(dir, "edition.md"), "utf8");
     return { manifest, markdown, current: p.editionVersion === editionVersion };
   }
 
@@ -143,7 +143,7 @@ export class Editions {
     if (!asset) throw new OperationError("not_found", tr("There is no such file"));
     const p = await this.pointer(asset.version);
     if (!p) throw new OperationError("not_found", tr("There is no such figure"));
-    const bytes = await fs.readFile(path.join(this.base(asset.version), p.dir, file)).catch(() => null);
+    const bytes = await readReplaced(path.join(this.base(asset.version), p.dir, file)).catch(() => null);
     if (!bytes) throw new OperationError("not_found", tr("There is no such figure"));
     return { dataUrl: `data:image/jpeg;base64,${bytes.toString("base64")}` };
   }
@@ -261,7 +261,7 @@ export class Editions {
           });
         }
         regions = new Map();
-        for (const line of (await fs.readFile(out, "utf8")).split("\n")) {
+        for (const line of (await readReplaced(out, "utf8")).split("\n")) {
           if (!line.trim()) continue;
           const pg = JSON.parse(line) as { page: number; regions: Region[] };
           regions.set(pg.page, pg.regions);

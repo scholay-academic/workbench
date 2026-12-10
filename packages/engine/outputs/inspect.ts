@@ -14,7 +14,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { digest, isWithin, readReplaced } from "../kernel/files.ts";
+import { digest, isWithin, readReplaced, statReplaced, withOpenReplaced } from "../kernel/files.ts";
 import { fontDirs, officeDirs } from "../kernel/platform.ts";
 import { zipItems, type ZipItem } from "../kernel/zip.ts";
 import { tr } from "../../core/i18n.ts";
@@ -72,7 +72,7 @@ const officeLimit = 10 * 60_000;
 const wordLimits = { file: 1024 ** 3, part: 256 * 1024 ** 2, total: 1024 ** 3 };
 
 async function wordBytes(file: string) {
-  if ((await fsp.stat(file)).size > wordLimits.file) throw new OperationError("invalid_input", tr("The Word file is too large to read here"));
+  if ((await statReplaced(file)).size > wordLimits.file) throw new OperationError("invalid_input", tr("The Word file is too large to read here"));
   return readReplaced(file);
 }
 
@@ -99,11 +99,13 @@ function wordParts(items: ZipItem[]) {
 
 /** A PDF or a Word file, told by its bytes rather than its name. */
 export async function outputKind(file: string): Promise<OutputKind> {
-  const handle = await fsp.open(file, "r").catch(() => null);
-  if (!handle) throw new OperationError("not_found", tr("There is no such file: {path}"), { path: path.basename(file) });
-  try {
-    const head = Buffer.alloc(5);
-    await handle.read(head, 0, 5, 0);
+  const head = await withOpenReplaced(file, "r", async (handle) => {
+    const bytes = Buffer.alloc(5);
+    await handle.read(bytes, 0, 5, 0);
+    return bytes;
+  }).catch(() => null);
+  if (!head) throw new OperationError("not_found", tr("There is no such file: {path}"), { path: path.basename(file) });
+  {
     if (head.toString("latin1") === "%PDF-") return "pdf";
     if (head.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) {
       // The archive's directory only: nothing is inflated to tell what it is.
@@ -117,8 +119,6 @@ export async function outputKind(file: string): Promise<OutputKind> {
       })();
       if (names.includes("word/document.xml")) return "word";
     }
-  } finally {
-    await handle.close();
   }
   throw new OperationError("invalid_input", tr("Only a PDF or a Word file can be measured"));
 }
@@ -344,7 +344,7 @@ export async function sourceFile(owner: Owner, source: OutputSource, person: boo
     if (path.isAbsolute(rel) || rel.split(/[\\/]/).includes("..")) throw refused();
     full = await owner.projectFile(rel).catch(asRefused);
   }
-  const stat = await fsp.stat(full).catch(() => null);
+  const stat = await statReplaced(full).catch(() => null);
   if (!stat?.isFile()) throw new OperationError("not_found", tr("There is no such file: {path}"), { path: given });
   return { file: full, label: path.basename(full) };
 }

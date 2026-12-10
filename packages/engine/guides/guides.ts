@@ -12,7 +12,7 @@ import path from "node:path";
 import { formatPolicy, inheritedNote, parseSkill, skillProblem, taskTemplate, taskTemplates } from "../../core/guides.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { digest, safePath, readReplaced } from "../kernel/files.ts";
+import { digest, safePath, readReplaced, lstatReplaced, renameOver } from "../kernel/files.ts";
 import type { EventBus } from "../kernel/events.ts";
 import type { Store } from "../store/store.ts";
 import type { Projects } from "../projects/projects.ts";
@@ -178,7 +178,7 @@ export class Guides {
     try {
       for (const f of files) {
         const source = path.join(from, f);
-        if ((await fsp.lstat(source)).isSymbolicLink()) continue;
+        if ((await lstatReplaced(source)).isSymbolicLink()) continue;
         const bytes = await readReplaced(source);
         total += bytes.length;
         if (total > MAX_BYTES) throw new OperationError("refused", tr("A skill holds at most 20 MB"));
@@ -192,8 +192,8 @@ export class Guides {
       // A skill installed again replaces the earlier copy; what was enabled stays enabled.
       const old = `${target}.replaced-${Date.now()}`;
       const had = fs.existsSync(target);
-      if (had) await fsp.rename(target, old);
-      await fsp.rename(staging, target);
+      if (had) await renameOver(target, old);
+      await renameOver(staging, target);
       if (had) await fsp.rm(old, { recursive: true, force: true });
     } catch (e) {
       await fsp.rm(staging, { recursive: true, force: true });

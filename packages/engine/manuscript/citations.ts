@@ -37,7 +37,7 @@ import type { Asset, Item } from "../../core/records.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
 import { projectPath, readManuscriptFile } from "../projects/config.ts";
-import { atomicJson, readJson, readReplaced } from "../kernel/files.ts";
+import { atomicJson, readJson, readReplaced, statReplaced } from "../kernel/files.ts";
 import type { EventBus } from "../kernel/events.ts";
 import type { Store } from "../store/store.ts";
 import type { Sources } from "../sources/sources.ts";
@@ -137,7 +137,7 @@ export class Citations {
     return async (relative: string) => {
       try {
         const file = projectPath(root, relative);
-        if ((await fs.stat(file)).size > MAX_FILE) return null;
+        if ((await statReplaced(file)).size > MAX_FILE) return null;
         return await readReplaced(file, "utf8");
       } catch {
         return null;

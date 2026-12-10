@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { atomicJson, readJson, safePath, digest, renameOver, readReplaced } from "../kernel/files.ts";
+import { atomicJson, readJson, safePath, digest, renameOver, readReplaced, statReplaced } from "../kernel/files.ts";
 import { readConfig, isProtected } from "../projects/config.ts";
 import {
   ChangeInputSchema,
@@ -158,7 +158,7 @@ export class ChangeService {
       throw new IneligiblePath("This path is protected; create a new working version", "protected");
     if (!/\.(tex|bib|sty|cls|css|md|txt|csv|json|py|yaml|yml)$/.test(actual))
       throw new IneligiblePath("A proposed change can only edit text files", "not_text");
-    const stat = await fs.stat(full).catch((e) => {
+    const stat = await statReplaced(full).catch((e) => {
       if (missing && e.code === "ENOENT") return null;
       throw e;
     });
@@ -273,7 +273,7 @@ export class ChangeService {
             `A new file takes one edit with its whole text: ${rel}`,
           );
         const full = await this.eligible(root, rel, true);
-        if (await fs.stat(full).catch(() => null))
+        if (await statReplaced(full).catch(() => null))
           throw new Error(
             `The file already exists: ${rel}. Read it and propose an edit instead.`,
           );
@@ -590,7 +590,7 @@ export class ChangeService {
       throw new Error("An outside change was found before writing; stopped");
     const temp = full + ".scholay-" + randomUUID();
     try {
-      const mode = (await fs.stat(full)).mode;
+      const mode = (await statReplaced(full)).mode;
       const handle = await fs.open(temp, "wx", mode);
       try {
         await handle.writeFile(text);

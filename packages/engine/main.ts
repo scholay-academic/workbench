@@ -36,8 +36,14 @@ async function main() {
   async function stop(why: string) {
     if (stopping) return;
     stopping = true;
-    await server.close();
-    engine.close();
+    // The lock stays until the store is closed, so a new engine waits for this one (liveLock) rather than opening
+    // the store beside it.
+    await server.close({ keepLock: true });
+    try {
+      engine.close();
+    } finally {
+      server.releaseLock();
+    }
     console.error(`engine stopped: ${why}`);
     process.exit(0);
   }

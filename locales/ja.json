@@ -1700,5 +1700,6 @@
   "Builds need Scholay's sandbox, which needs Windows 10, version 1607, or later": "ビルドには Scholay のサンドボックスが必要で、それには Windows 10 バージョン 1607 以降が必要です",
   "TeX Live from CTAN, kept in the folder its installer proposes under C:\\texlive. MiKTeX, or a TeX inside your own folder, cannot run in Scholay's sandbox": "CTAN から TeX Live を、インストーラーが C:\\texlive の下に提案するフォルダーのままインストールしてください。MiKTeX や自分のフォルダー内の TeX は Scholay のサンドボックスでは動きません",
   "{path}, left in staging by a program in the sandbox, is a link or lies outside staging, and is not read": "{path} はサンドボックス内のプログラムがステージングに残したものですが、リンクであるかステージングの外にあるため、読み込みません",
-  "{tool} is a drive's root, and Scholay's sandbox would open the whole drive to read it; nothing was changed or run. Install the program in a folder of its own": "{tool} はドライブのルートであり、Scholay のサンドボックスがこれを読むにはドライブ全体を開く必要があります。何も変更も実行もしていません。プログラムは専用のフォルダーにインストールしてください"
+  "{tool} is a drive's root, and Scholay's sandbox would open the whole drive to read it; nothing was changed or run. Install the program in a folder of its own": "{tool} はドライブのルートであり、Scholay のサンドボックスがこれを読むにはドライブ全体を開く必要があります。何も変更も実行もしていません。プログラムは専用のフォルダーにインストールしてください",
+  "The file is changing; try again shortly": "ファイルが変更中です。少し待ってからもう一度お試しください"
 }

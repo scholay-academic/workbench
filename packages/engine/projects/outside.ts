@@ -12,14 +12,13 @@
  * one is registered again as a newer version, and the earlier listing stays.
  */
 import fs from "node:fs/promises";
-import { createReadStream } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { z } from "zod/v4";
 import { tr } from "../../core/i18n.ts";
 import { compareListings, isLeftOut, listingLines, needsReading, type OutsideEntry } from "../../core/outside-files.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest, isWithin, readJson, readReplaced } from "../kernel/files.ts";
+import { atomicJson, digest, isWithin, readJson, readReplaced, lstatReplaced, fileDigest } from "../kernel/files.ts";
 
 export const OutsideCheckSchema = z.object({
   at: z.number(),
@@ -91,11 +90,7 @@ export async function currentOutside(root: string) {
   return all.filter((r) => !r.forgottenAt && !followed.has(r.id));
 }
 
-async function sha256(file: string) {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(file)) hash.update(chunk);
-  return hash.digest("hex");
-}
+const sha256 = fileDigest;
 
 /** Run `work` over `items`, a few at a time. */
 async function pool<T>(items: T[], work: (item: T) => Promise<void>) {
@@ -111,7 +106,7 @@ type Found = { rel: string; full: string; size: number; mtimeMs: number };
 
 /** Walk a file or folder without following links. */
 async function walk(target: string): Promise<{ kind: "file" | "folder"; files: Found[]; skipped: string[] }> {
-  const top = await fs.lstat(target);
+  const top = await lstatReplaced(target);
   if (top.isFile()) return { kind: "file", files: [{ rel: "", full: target, size: top.size, mtimeMs: top.mtimeMs }], skipped: [] };
   if (!top.isDirectory()) throw new OperationError("invalid_input", tr("Choose a file or a folder"));
   const files: Found[] = [];
@@ -124,7 +119,7 @@ async function walk(target: string): Promise<{ kind: "file" | "folder"; files: F
       const full = path.join(dir, e.name);
       if (e.isDirectory()) await visit(full, rel);
       else if (e.isFile()) {
-        const s = await fs.lstat(full);
+        const s = await lstatReplaced(full);
         files.push({ rel, full, size: s.size, mtimeMs: s.mtimeMs });
         if (files.length > maxFiles) throw new OperationError("refused", tr("The folder holds more than {count} files; register a smaller folder"), { count: String(maxFiles) });
       } else skipped.push(rel);
@@ -226,7 +221,7 @@ export function registerOutside(root: string, input: { path: string; title?: str
 /** Read a file or folder now and compare it with a registration's listing. */
 async function compareNow(target: string, registered: OutsideEntry[], full: boolean): Promise<Omit<OutsideCheck, "at" | "full">> {
   const none = { changed: 0, added: 0, removed: 0, examples: { changed: [], added: [], removed: [] } };
-  const stat = await fs.lstat(target).catch((e) => e as NodeJS.ErrnoException);
+  const stat = await lstatReplaced(target).catch((e) => e as NodeJS.ErrnoException);
   if (stat instanceof Error) return { state: stat.code === "ENOENT" || stat.code === "ENOTDIR" ? "missing" : "unreadable", ...none };
   let walked;
   try {

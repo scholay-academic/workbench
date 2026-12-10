@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { EngineClient, type HostHandlers } from "../../packages/protocol/client.ts";
+import { doorAnswers } from "../../packages/protocol/socket.ts";
 import type { EngineLock } from "../../packages/protocol/wire.ts";
 import { nodeCandidatesOf, systemOf } from "../../packages/core/platform.ts";
 import { unmetNeeds, type EngineVersion, type Needs } from "../../packages/protocol/version.ts";
@@ -71,8 +72,17 @@ export class EngineLink {
     return () => this.connected.delete(fn);
   }
 
-  private async start(): Promise<EngineLock> {
+  /**
+   * Start an engine and wait for its lock. `past` is a lock left behind by an engine that is gone (its door refuses
+   * though its process number is in use again, as Windows soon gives numbers out again): the lock to wait for is a
+   * new one. The engine itself starts over such a lock (doors/rpc/server.ts, liveLock).
+   */
+  private async start(past: EngineLock | null = null): Promise<EngineLock> {
     const { nodePath, dataDir } = this.settings();
+    const fresh = () => {
+      const lock = readLock(dataDir);
+      return lock && lock.token !== past?.token ? lock : null;
+    };
     if (!fs.existsSync(this.enginePath))
       throw new Error(t("Scholay's engine is not beside the plugin. Run the command “Download Scholay's engine”, or install the release {version} with its engine from {page}.", { version: pluginVersion, page: releasesPage }));
     fs.mkdirSync(dataDir, { recursive: true });
@@ -90,7 +100,7 @@ export class EngineLink {
         out += String(d);
         if (!out.includes("\n")) return;
         clearTimeout(timer);
-        const lock = readLock(dataDir);
+        const lock = fresh();
         if (lock) {
           child.unref();
           resolve(lock);
@@ -98,7 +108,7 @@ export class EngineLink {
       });
       child.on("exit", (code) => {
         clearTimeout(timer);
-        const lock = readLock(dataDir);
+        const lock = fresh();
         if (lock) resolve(lock);
         else reject(new Error(errors.trim() || `The engine exited with code ${code}`));
       });
@@ -111,7 +121,8 @@ export class EngineLink {
 
   private async connect(): Promise<EngineClient> {
     const { dataDir } = this.settings();
-    const lock = readLock(dataDir) ?? (await this.start());
+    const found = readLock(dataDir);
+    const lock = found && (await doorAnswers(found.port)) ? found : await this.start(found);
     const { client, engine, protocol } = await EngineClient.connect(lock.port, lock.token, this.host, "obsidian");
     // The engine's version and protocol, checked against what this plugin needs before anything else is asked of it.
     let running: EngineVersion;

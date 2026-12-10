@@ -15,7 +15,7 @@ import { DeliverySchema, OccasionSchema, exportName, inputsDisagree, occasionKin
 import type { Build } from "../../core/outputs.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, fileDigest, readJson } from "../kernel/files.ts";
+import { atomicJson, fileDigest, readJson, statReplaced, renameOver } from "../kernel/files.ts";
 import { unzipTo } from "../kernel/zip.ts";
 import { contentFile } from "../manuscript/gate.ts";
 import { projectPath } from "../projects/config.ts";
@@ -39,8 +39,8 @@ export class Deliveries {
     const d = await fileDigest(source);
     if (expected && d !== expected) throw new OperationError("conflict", tr("A file changed while it was being kept: {path}"), { path: path.basename(source) });
     const target = contentFile(root, d);
-    const size = (await fsp.stat(source)).size;
-    if (fs.existsSync(target) && (await fsp.stat(target)).size === size) return { digest: d, size, added: 0 };
+    const size = (await statReplaced(source)).size;
+    if (fs.existsSync(target) && (await statReplaced(target)).size === size) return { digest: d, size, added: 0 };
     await fsp.mkdir(path.dirname(target), { recursive: true });
     const temp = `${target}.${randomUUID().slice(0, 8)}.part`;
     await fsp.copyFile(source, temp);
@@ -48,7 +48,7 @@ export class Deliveries {
       await fsp.rm(temp, { force: true });
       throw new OperationError("conflict", tr("A copy did not match while keeping a delivery: {path}"), { path: path.basename(source) });
     }
-    await fsp.rename(temp, target);
+    await renameOver(temp, target);
     return { digest: d, size, added: size };
   }
 
@@ -148,7 +148,7 @@ export class Deliveries {
       } catch {
         throw new OperationError("refused", tr("The path leaves the project"));
       }
-      if (!(await fsp.stat(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project: {path}"), { path: rel });
+      if (!(await statReplaced(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project: {path}"), { path: rel });
     }
 
     const files: DeliveryFile[] = [];
@@ -326,7 +326,7 @@ export class Deliveries {
         const full = path.join(dir, r);
         const k = await this.keep(project.root, full);
         added += k.added;
-        newest = Math.max(newest, (await fsp.stat(full)).mtimeMs);
+        newest = Math.max(newest, (await statReplaced(full)).mtimeMs);
         const role: DeliveryFile["role"] = sealed ? (r.startsWith("inputs/") ? "input" : r.startsWith("generated/") ? "generated" : outputs.has(r) ? "output" : "file") : "file";
         files.push({ path: r, digest: k.digest, size: k.size, role });
       }
@@ -350,7 +350,7 @@ export class Deliveries {
         continue;
       }
       const full = path.join(releases, e.name);
-      const stat = await fsp.stat(full);
+      const stat = await statReplaced(full);
       const zipDigest = await fileDigest(full);
       if (/\.zip$/i.test(e.name)) {
         // Unpacked in the engine's staging folder, never in the project; matched by the files' digests, not their names.

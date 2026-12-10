@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import { atomicJson, currentDigest, readJson, readReplaced, readWhileReplaced, renameOverSync, replaceBegins, statReplaced } from "../../packages/engine/kernel/files.ts";
+import { atomicJson, currentDigest, readJson, readReplaced, readWhileReplaced, renameOver, renameOverSync, replaceBegins, statReplaced } from "../../packages/engine/kernel/files.ts";
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -151,6 +151,38 @@ test("renameOverSync replaces a file whole", async () => {
     await fs.writeFile(file + ".tmp", "new");
     renameOverSync(file + ".tmp", file);
     assert.equal(await fs.readFile(file, "utf8"), "new");
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("on Windows a replace waits for the engine's reads of the name already under way, and no longer than three seconds", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-read-first-"));
+  try {
+    const file = path.join(dir, "r.json");
+    await fs.writeFile(file, "old");
+    let open = () => {};
+    const gate = new Promise<void>((r) => (open = r));
+    const read = readWhileReplaced(file, async () => { await gate; return fs.readFile(file, "utf8"); }, "win32");
+    await fs.writeFile(file + ".tmp", "new");
+    let renamed = false;
+    const replace = renameOver(file + ".tmp", file, "win32").then(() => (renamed = true));
+    await pause(50);
+    assert.equal(renamed, false, "the replace went ahead of a read under way");
+    open();
+    assert.equal(await read, "old");
+    await replace;
+    assert.equal(await fs.readFile(file, "utf8"), "new");
+    // A read that does not end holds a replace off for three seconds at most.
+    let never = () => {};
+    const stuck = readWhileReplaced(file, () => new Promise<void>((r) => (never = r)), "win32");
+    await fs.writeFile(file + ".tmp", "newer");
+    const from = performance.now();
+    await renameOver(file + ".tmp", file, "win32");
+    const took = performance.now() - from;
+    assert.ok(took >= 2900 && took < 6000, `the replace waited ${took.toFixed(0)} ms`);
+    never();
+    await stuck;
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

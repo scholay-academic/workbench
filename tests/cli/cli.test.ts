@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -61,6 +62,29 @@ async function folder() {
     },
   };
 }
+
+test("a lock whose door refuses, its process number in use again, gives way to a new engine", async () => {
+  // An engine ended by the system leaves its lock; Windows soon gives its number to another process (here this one).
+  const f = await folder();
+  try {
+    await fs.mkdir(f.dataDir, { recursive: true });
+    const port = await new Promise<number>((resolve) => {
+      const probe = net.createServer().listen(0, "127.0.0.1", () => {
+        const p = (probe.address() as net.AddressInfo).port;
+        probe.close(() => resolve(p));
+      });
+    });
+    await fs.writeFile(path.join(f.dataDir, "engine.lock"), JSON.stringify({ pid: process.pid, port, token: "left-behind", version: "0", protocol: "0", startedAt: 0 }));
+    const started = json(await scholay(f.dataDir, ["engine", "start", "--json", "--idle", "120"]));
+    assert.equal(started.state, "started");
+    assert.notEqual(started.pid, process.pid);
+    assert.notEqual(readLock(f.dataDir)?.token, "left-behind");
+  } finally {
+    // The planted lock names this process: it must never be signalled by the folder's cleanup.
+    if (readLock(f.dataDir)?.pid === process.pid) await fs.rm(path.join(f.dataDir, "engine.lock"), { force: true });
+    await f.close();
+  }
+});
 
 test("engine start, status and stop follow the lock: one engine per data folder", async () => {
   const f = await folder();
@@ -284,7 +308,7 @@ test("build a purpose and wait for it, then deliver it and export the delivery; 
   }
 });
 
-test("a lock whose process does not answer as the engine: nothing is signalled, started or stopped", async () => {
+test("a lock whose process does not answer as the engine: nothing is signalled or stopped, and a command that needs an engine starts its own", async () => {
   const f = await folder();
   // A program of the person's that now has the number a cut-off engine had.
   const bystander = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)"], { stdio: "ignore" });
@@ -301,17 +325,22 @@ test("a lock whose process does not answer as the engine: nothing is signalled, 
     await fs.mkdir(f.dataDir, { recursive: true });
     await fs.writeFile(path.join(f.dataDir, "engine.lock"), JSON.stringify({ pid: bystander.pid, port, token: "0".repeat(64), version: "0", startedAt: Date.now() }));
 
-    for (const args of [["engine", "stop", "--yes"], ["engine", "status"], ["projects"]]) {
+    for (const args of [["engine", "stop", "--yes"], ["engine", "status"]]) {
       const r = await scholay(f.dataDir, args);
       assert.equal(r.code, 1, `${args.join(" ")}: ${r.out}`);
       assert.match(r.err, new RegExp(`names process ${bystander.pid}, which does not answer as its engine`), args.join(" "));
       assert.doesNotMatch(r.out, /Engine stopped/);
     }
+    // The lock's door refuses, so it was left behind: a command that needs an engine starts one, as the engine
+    // itself would start over such a lock.
+    const r = await scholay(f.dataDir, ["projects"]);
+    assert.equal(r.code, 0, r.err || r.out);
+    assert.notEqual(readLock(f.dataDir)?.pid, bystander.pid);
     assert.equal(bystander.exitCode, null);
     assert.doesNotThrow(() => process.kill(bystander.pid!, 0), "the other program is still running");
   } finally {
     bystander.kill();
-    await fs.rm(path.join(f.dataDir, "engine.lock"), { force: true });
+    if (readLock(f.dataDir)?.pid === bystander.pid) await fs.rm(path.join(f.dataDir, "engine.lock"), { force: true });
     await f.close();
   }
 });

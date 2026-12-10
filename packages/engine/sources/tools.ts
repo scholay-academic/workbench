@@ -323,6 +323,7 @@ export async function renderToBytes(file: string, page: number, dpi: number, box
       args.push("-x", String(Math.floor(box.x * W)), "-y", String(Math.floor(box.y * H)), "-W", String(Math.max(1, Math.ceil(box.w * W))), "-H", String(Math.max(1, Math.ceil(box.h * H))));
     }
     await run("pdftoppm", [...args, file, path.join(dir, "out")], signal);
+    // fs-direct: a staging folder of this call
     return await fs.readFile(path.join(dir, "out.png"));
   } finally {
     await fs.rm(dir, { recursive: true, force: true });

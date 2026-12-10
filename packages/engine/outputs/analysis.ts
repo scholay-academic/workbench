@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import { tr } from "../../core/i18n.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest, readReplaced } from "../kernel/files.ts";
+import { atomicJson, digest, readReplaced, lstatReplaced, statReplaced } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
 import { findProgram, readStaged, requireSandbox, runSandboxed } from "./sandbox.ts";
 
@@ -98,7 +98,7 @@ export class Analyses {
         } catch {
           throw new OperationError("refused", tr("The path leaves the project"));
         }
-        const stat = await fs.stat(source).catch(() => null);
+        const stat = await statReplaced(source).catch(() => null);
         if (!stat?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project"));
         total += stat.size;
         if (total > maxInputBytes) throw new OperationError("refused", tr("The inputs of an analysis are at most 200 MB in all"));
@@ -118,7 +118,7 @@ export class Analyses {
       await fs.mkdir(folder, { recursive: true });
       const copyOut = async (rel: string, kept?: (b: Buffer, rel: string) => void) => {
         const from = path.join(stage, rel);
-        const st = await fs.lstat(from).catch(() => null);
+        const st = await lstatReplaced(from).catch(() => null);
         if (st?.isDirectory()) {
           await fs.mkdir(path.join(folder, rel), { recursive: true });
           for (const name of (await fs.readdir(from)).sort()) await copyOut(path.join(rel, name), kept);
@@ -206,7 +206,7 @@ export class Analyses {
         } catch {
           throw new OperationError("refused", tr("The path leaves the project"));
         }
-        const stat = await fs.stat(source).catch(() => null);
+        const stat = await statReplaced(source).catch(() => null);
         if (!stat?.isFile()) throw new OperationError("not_found", tr("The check names a file the project does not have: {path}"), { path: rel });
         total += stat.size;
         if (total > maxInputBytes) throw new OperationError("refused", tr("The inputs of an analysis are at most 200 MB in all"));
@@ -274,7 +274,7 @@ export class Analyses {
     const dir = await this.folder(projectId, name);
     const full = path.resolve(dir, rel);
     if (!full.startsWith(dir + path.sep)) throw new OperationError("invalid_input", tr("There is no such file in this candidate"));
-    if (!(await fs.stat(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in this candidate"));
+    if (!(await statReplaced(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in this candidate"));
     return full;
   }
 
@@ -283,7 +283,7 @@ export class Analyses {
     await this.engine.projects.open(projectId);
     if (!/^(analysis|artifact|deck)-[0-9a-f-]{36}$/.test(name)) throw new OperationError("invalid_input", tr("There is no such candidate folder"));
     const dir = this.dir(projectId, name);
-    if (!(await fs.stat(dir).catch(() => null))?.isDirectory()) throw new OperationError("not_found", tr("There is no such candidate folder"));
+    if (!(await statReplaced(dir).catch(() => null))?.isDirectory()) throw new OperationError("not_found", tr("There is no such candidate folder"));
     return dir;
   }
 }

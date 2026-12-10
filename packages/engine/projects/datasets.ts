@@ -15,7 +15,7 @@ import path from "node:path";
 import { z } from "zod/v4";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest, parseCsv, readJson, readReplaced } from "../kernel/files.ts";
+import { atomicJson, digest, parseCsv, readJson, readReplaced, statReplaced } from "../kernel/files.ts";
 import { projectPath } from "./config.ts";
 import { LinkRuleError, checkPin, normalizeUrl, pinnedUrl, titleFromUrl, type Pin } from "../../core/web-links.ts";
 
@@ -75,7 +75,7 @@ async function table(root: string, rel: string) {
   } catch {
     throw new OperationError("refused", tr("The path leaves the project"));
   }
-  const stat = await fs.stat(full).catch(() => null);
+  const stat = await statReplaced(full).catch(() => null);
   if (!stat?.isFile() || stat.size > maxBytes) throw new OperationError("invalid_input", tr("Choose a CSV file of at most 40 MB"));
   const bytes = await readReplaced(full);
   let text: string;

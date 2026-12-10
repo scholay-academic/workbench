@@ -1700,5 +1700,6 @@
   "Builds need Scholay's sandbox, which needs Windows 10, version 1607, or later": "构建需要 Scholay 的沙盒，而它需要 Windows 10 1607 版或更高版本",
   "TeX Live from CTAN, kept in the folder its installer proposes under C:\\texlive. MiKTeX, or a TeX inside your own folder, cannot run in Scholay's sandbox": "从 CTAN 安装 TeX Live，保留安装程序在 C:\\texlive 下建议的文件夹。MiKTeX 或安装在你自己文件夹内的 TeX 无法在 Scholay 的沙盒中运行",
   "{path}, left in staging by a program in the sandbox, is a link or lies outside staging, and is not read": "{path} 是沙盒中的程序留在暂存区的文件，但它是一个链接或位于暂存区之外，因此不会被读取",
-  "{tool} is a drive's root, and Scholay's sandbox would open the whole drive to read it; nothing was changed or run. Install the program in a folder of its own": "{tool} 是一个驱动器的根目录，Scholay 的沙盒若要读取它就得向沙盒开放整个驱动器；没有做任何更改，也没有运行任何程序。请把该程序安装在它自己的文件夹中"
+  "{tool} is a drive's root, and Scholay's sandbox would open the whole drive to read it; nothing was changed or run. Install the program in a folder of its own": "{tool} 是一个驱动器的根目录，Scholay 的沙盒若要读取它就得向沙盒开放整个驱动器；没有做任何更改，也没有运行任何程序。请把该程序安装在它自己的文件夹中",
+  "The file is changing; try again shortly": "文件正在变动，请稍后再试"
 }

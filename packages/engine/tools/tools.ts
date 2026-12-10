@@ -23,6 +23,7 @@ import { findProgram, here, installCommand, officeDirs, pointFolder, pythonNames
 import { sandboxInstallOf, sandboxOf, type ExternalTool } from "../../core/platform.ts";
 import { sandboxState } from "../outputs/sandbox.ts";
 import { resourceDir } from "../outputs/templates.ts";
+import { lstatReplaced, renameOver } from "../kernel/files.ts";
 
 const exec = promisify(execFile);
 
@@ -84,6 +85,7 @@ export class Tools {
     const given = process.env[`SCHOLAY_REQUIREMENTS_${id.toUpperCase()}`];
     if (given) return given.split(/\s+/).filter(Boolean);
     return fs
+      // fs-direct: a file shipped with the engine
       .readFileSync(path.join(resourceDir("requirements", "../../../tools/requirements"), environments[id]), "utf8")
       .split("\n")
       .map((l) => l.trim())
@@ -124,6 +126,7 @@ export class Tools {
       const ready = id === "sources" && !this.layoutModel() ? null : this.python(id);
       let record: { python?: string; packages?: string[] } | null = null;
       try {
+        // fs-direct: written once in a new environment folder, never replaced
         if (ready) record = JSON.parse(fs.readFileSync(path.join(this.root(), id, "ready.json"), "utf8"));
       } catch {
         // An environment put there by hand has no record of its own.
@@ -243,8 +246,8 @@ export class Tools {
     }
     if (last) throw last;
     const alias = path.join(this.root(), "models", layoutModel.dir);
-    if (fs.existsSync(alias)) await fsp.rename(alias, `${alias}.previous-${Date.now()}`);
-    await fsp.rename(target, alias);
+    if (fs.existsSync(alias)) await renameOver(alias, `${alias}.previous-${Date.now()}`);
+    await renameOver(target, alias);
   }
 
   /**
@@ -280,8 +283,8 @@ export class Tools {
     }
     // The name the engine looks for points at the new environment; what was there before is set aside, not deleted.
     const alias = path.join(this.root(), id);
-    const old = await fsp.lstat(alias).catch(() => null);
-    if (old && !old.isSymbolicLink()) await fsp.rename(alias, path.join(this.root(), `${id}.previous-${Date.now()}`));
+    const old = await lstatReplaced(alias).catch(() => null);
+    if (old && !old.isSymbolicLink()) await renameOver(alias, path.join(this.root(), `${id}.previous-${Date.now()}`));
     await pointFolder(alias, target);
   }
 }

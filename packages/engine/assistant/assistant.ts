@@ -20,7 +20,7 @@ import { AcpConnection, AcpError, currentOf, optionOf, valuesOf, type ConfigOpti
 import type { Host, Operation, Said } from "../catalogue.ts";
 import { OperationError } from "../errors.ts";
 import { engineVersion, type Engine } from "../engine.ts";
-import { digest, readReplaced, renameOver, renameOverSync } from "../kernel/files.ts";
+import { digest, readReplaced, renameOver, renameOverSync, statReplaced } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
 import { datasetVersions } from "../projects/datasets.ts";
 import { agentTools, type AgentTool } from "./tools.ts";
@@ -554,7 +554,7 @@ export class Assistant {
     const { project } = await this.engine.projects.open(c.projectId);
     for (const rel of attached) {
       const full = this.relative(project.root, path.join(project.root, rel)) === rel ? path.join(project.root, rel) : null;
-      if (!full || !(await fsp.stat(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project"));
+      if (!full || !(await statReplaced(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project"));
     }
     const now = Date.now();
     // A task holds for the turn it is chosen for; a general turn names none.
@@ -690,7 +690,7 @@ export class Assistant {
     for (const rel of files) {
       const full = path.join(root, rel);
       const mimeType = types[path.extname(rel).slice(1).toLowerCase()] ?? "application/octet-stream";
-      const stat = await fsp.stat(full).catch(() => null);
+      const stat = await statReplaced(full).catch(() => null);
       if (!stat?.isFile()) continue;
       blocks.push({ type: "resource_link", uri: `file://${full.split(path.sep).map(encodeURIComponent).join("/")}`, name: rel, mimeType, size: stat.size });
       if (images && mimeType.startsWith("image/") && stat.size <= 5_000_000) blocks.push({ type: "image", mimeType, data: (await readReplaced(full)).toString("base64") });

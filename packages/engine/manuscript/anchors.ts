@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { atomicJson, readJson, digest, safePath, readReplaced } from "../kernel/files.ts";
+import { atomicJson, readJson, digest, safePath, readReplaced, statReplaced } from "../kernel/files.ts";
 import { chapterTitle, sourceBlocks, type ManuscriptAnchor } from "../../core/manuscript.ts";
 
 export type ManuscriptChapter = {
@@ -25,7 +25,7 @@ export async function readChapter(
   const file = await safePath(root, relative);
   if (!/\.(md|markdown|tex|bib|sty|cls|css|yaml|yml|json)$/.test(file))
     throw new Error("Choose a manuscript source file");
-  const stat = await fs.stat(file);
+  const stat = await statReplaced(file);
   if (stat.size > 5_000_000)
     throw new Error("The manuscript is too large; split it into chapters");
   const text = await readReplaced(file, "utf8"),

@@ -9,14 +9,14 @@ import path from "node:path";
 import { latexCandidates, latexMacroValues, latexReferences, markdownImages, soleMacro, type LatexReference } from "../../core/outputs.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { digest, readReplaced } from "../kernel/files.ts";
+import { digest, readReplaced, statReplaced } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
 
 const maxFiles = 2000;
 const textExtensions = /\.(tex|sty|cls|ltx|def|cfg|clo)$/i;
 
 const exists = (file: string) =>
-  fs.stat(file).then(
+  statReplaced(file).then(
     (s) => s.isFile(),
     () => false,
   );

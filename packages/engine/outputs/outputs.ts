@@ -43,7 +43,7 @@ import {
 import type { Project } from "../../core/records.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest, isWithin, readReplaced } from "../kernel/files.ts";
+import { atomicJson, digest, isWithin, readReplaced, statReplaced } from "../kernel/files.ts";
 import { contentFile } from "../manuscript/gate.ts";
 import { manuscriptEntry, projectPath, readManuscriptFile, type ManuscriptFile, type ProjectConfig } from "../projects/config.ts";
 import { manuscriptParts, partsForPurpose, type Purpose } from "../../core/genres.ts";
@@ -148,7 +148,7 @@ export class Outputs {
   async toolVersions(tools: Record<string, string>) {
     const out: Record<string, string> = {};
     for (const [name, file] of Object.entries(tools)) {
-      const stat = await fsp.stat(file).catch(() => null);
+      const stat = await statReplaced(file).catch(() => null);
       const key = `${file}:${stat?.mtimeMs ?? 0}`;
       let v: string | undefined = this.versionCache.get(key);
       if (v === undefined) {

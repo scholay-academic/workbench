@@ -45,6 +45,7 @@ export const engineVersion: string = packageVersion;
  */
 export const engineBuild = (() => {
   try {
+    // fs-direct: the engine's own program file
     return createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex").slice(0, 12);
   } catch {
     return "";
