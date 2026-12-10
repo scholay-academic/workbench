@@ -62,7 +62,11 @@ You do not need to install everything. The self-test reports what is missing, wi
    9. The sandbox's guarantees and the probes of attacks on it. These are about 30 tests, and on Windows nearly all of them run.
 3. When it ends, it writes **`selftest-report.md`** and **`selftest-report.json`** in the folder you ran it from. They hold no user name and no home folder: the temporary folder is written as `<temp>`, your home folder as `~`, and your account name as `<user>`. Please read them before you send them.
 4. "Result: passed with known limits" is expected for the PDF of step 6. The paper template names fonts that macOS ships (Songti SC), so XeLaTeX stops on Windows. The probe step builds a PDF of a LaTeX paper without those fonts, and that build must pass.
-5. A build may stop with a message that ends "An administrator can grant it once with: `…\scholay-sandbox.exe grant C:\texlive\…`" or "`… allow C:\`". That is expected with an account that is not an administrator.
+5. With an account that is not an administrator, a build may stop with one of these messages. Both are expected:
+   - "Scholay's sandbox cannot read `<folder>`, and this account may not grant it (error …). An administrator can grant it once with: `…\scholay-sandbox.exe grant <folder>`"
+   - "Scholay's sandbox needs `<folder>` to be listable for the programs under it, and this account may not allow it (error …). An administrator can allow it once, for that folder alone, with: `…\scholay-sandbox.exe allow <folder>`" (the folder is often `C:\` or `C:\texlive`)
+
+   Then:
    1. Copy that message into your report.
    2. Open a Command Prompt **as administrator**, run exactly the command the message gives, and close it.
    3. Run `npm run selftest` again, as your normal user, in the normal Command Prompt.
@@ -96,27 +100,52 @@ You do not need to install everything. The self-test reports what is missing, wi
 
 ### 4.2 The desktop application
 
-The application is built in [workbench-desktop](https://github.com/scholay-workbench/workbench-desktop). Its packages will be the artifacts of its CI runs, at <https://github.com/scholay-workbench/workbench-desktop/actions>.
+The application is built in [workbench-desktop](https://github.com/scholay-workbench/workbench-desktop). Its Windows package is an artifact of a CI run on its `windows` branch:
 
-At the time of writing (2026-12-10) there is no Windows package, and no workflow that makes one. Skip this part until you are sent a link to a run. When you have the link:
+- **Run:** <https://github.com/scholay-workbench/workbench-desktop/actions/runs/48446737340> (the engine it carries was built from the main repository's `windows` branch at `eb00637`).
+- **Artifact:** `scholay-workbench-windows-unsigned`, about 276 MB. It holds the installer `Scholay Workbench-Setup-0.1.0-x64.exe` and the zip `Scholay Workbench-0.1.0-win.zip`.
 
-1. Download the Windows artifact from the run, unpack it, and start the application.
-2. On first start, it looks for the engine and starts one. Its window shows the library and projects. **Screenshot 8.**
-3. Open the paper made in 4.1 and build its Word file. The file opens in Word or LibreOffice.
-4. Close the application. In Task Manager, no `node.exe` started by it stays running for more than about a minute.
+The artifact is downloaded from the run's page, under "Artifacts", by a person signed in to GitHub (no special access is needed, but GitHub gives artifacts only to a signed-in account). Artifacts are removed when the repository's retention period ends (90 days for this run, so in March 2027). If the link no longer offers it, ask for a new run.
+
+The package is **not signed**. Windows SmartScreen will warn ("Windows protected your PC"): choose "More info", then "Run anyway". Your antivirus may warn as well; say so in your report.
+
+The application carries its own engine and runs it on its own copy of Node (the application's program run as Node), so you do not set an engine or a Node for it. It finds the engine for its data folder by the lock the engine writes there (`engine.lock`), attaches to one that runs, and starts its own when none does. With no data folder named, it uses the engine's default, `%APPDATA%\Scholay Workbench`. For this test, always name the test's data folder.
+
+1. Install it with the installer, or unpack the zip into a folder of its own, for example `C:\ScholayTest\desktop`. The installer installs for your account only, by default in `%LOCALAPPDATA%\Programs\Scholay Workbench`, and lets you choose another folder. If its last page offers to start the application, untick that: started that way, it would use the default data folder.
+2. Close Obsidian (from 4.1) and wait a minute, so that its engine stops and the application starts the engine it carries. If an Obsidian window still uses `C:\ScholayTest\data`, the application attaches to Obsidian's engine instead. Then, in Command Prompt:
+
+   ```bat
+   "%LOCALAPPDATA%\Programs\Scholay Workbench\Scholay Workbench.exe" --data-dir C:\ScholayTest\data --profile-dir C:\ScholayTest\desktop-profile
+   ```
+
+   (For the zip: `"C:\ScholayTest\desktop\Scholay Workbench.exe"` with the same two options.) `--profile-dir` keeps the application's own settings and its log apart from the data folder; the two must not be inside each other.
+3. The window shows the project files on the left and Scholay's pages on the right. The Projects page lists the paper made in 4.1. **Screenshot 8.**
+4. Open the library and use "Import files…". The system's file dialog should open; pick a PDF. This dialog has never been seen in a test, so say whether it appeared and whether the record was made.
+5. Open the paper made in 4.1 and build its "Editable copy" (Word). Open the file: Word or LibreOffice opens the `.docx`. A PDF ("Review copy") is expected to stop on the paper template's macOS fonts, as in step 6 of the self-test.
+6. Close the application. Its engine shows in Task Manager as a second `Scholay Workbench.exe`, not as `node.exe`. It stops by itself about a minute after the last program using it has gone. Say whether one is still running after two minutes.
+7. If something fails, copy the message, and send the end of `C:\ScholayTest\desktop-profile\logs\engine.log`, the log of the engine the application started.
 
 ### 4.3 VS Code
 
-The extension is built in [workbench-vscode](https://github.com/scholay-workbench/workbench-vscode). Its `.vsix` file will be an artifact of its CI runs, at <https://github.com/scholay-workbench/workbench-vscode/actions>.
+The extension is built in [workbench-vscode](https://github.com/scholay-workbench/workbench-vscode). Its `.vsix` file is an artifact of a CI run on its `windows` branch:
 
-At the time of writing there is no such workflow. Skip this part until you are sent a link. When you have one:
+- **Run:** <https://github.com/scholay-workbench/workbench-vscode/actions/runs/48443778345> (its tests ran on Windows, macOS and Linux against the engine at `eb00637`).
+- **Artifact:** `scholay-workbench-vsix`, about 0.5 MB, holding `scholay-workbench.vsix`. It is downloaded and expires in the same way as the desktop package (here, March 2027).
 
-1. Install the `.vsix` with Extensions, then "…", then "Install from VSIX…".
-2. In VS Code's settings, set `scholay.enginePath` to `C:\ScholayTest\workbench\dist\plugin\engine.mjs` (made by `npm run build` in 4.1). Set the data folder to `C:\ScholayTest\data`.
-3. Open the folder `C:\ScholayTest\projects\<your paper>` and trust it. Scholay's side bar shows the parts, versions and purposes. **Screenshot 9.**
-4. Edit a chapter and save it (Ctrl+S). A version is recorded.
-5. Run "Build…" and choose Editable copy. The `.docx` opens.
-6. Run "Open the panel". The library page shows inside VS Code. **Screenshot 10.**
+The extension does not carry an engine. It attaches to the engine that runs for its data folder, and when none runs, it starts the one its settings name, and no other. It needs VS Code 1.100 or later, and it does not run in a folder you have not trusted.
+
+1. Download the artifact and unpack it. In VS Code, open Extensions, then "…", then "Install from VSIX…", and choose `scholay-workbench.vsix`.
+2. Open the **user** settings (File, Preferences, Settings, the "User" tab; not "Workspace": the engine and Node settings are per machine, and a folder's own settings cannot set them). Search for "Scholay" and set:
+   - `scholay.enginePath`: `C:\ScholayTest\workbench\dist\plugin\engine.mjs` (made by `npm run build` in 4.1);
+   - `scholay.dataFolder`: `C:\ScholayTest\data`. Left empty, it would be the engine's default, `%APPDATA%\Scholay Workbench`;
+   - `scholay.nodePath`: leave it empty. The extension then starts the engine with `C:\Program Files\nodejs\node.exe`, else `%LOCALAPPDATA%\Programs\nodejs\node.exe`, else the `node` found on `PATH`. It must be Node 23.3 or later. Set it only if your Node is elsewhere;
+   - `scholay.recordOnSave`: leave it on.
+3. If Obsidian still has `C:\ScholayTest\data` open, the extension attaches to Obsidian's engine and starts nothing. Either way is fine; say which it was.
+4. Open the folder `C:\ScholayTest\projects\<your paper>` (the folder that holds `scholay.project.json`) and trust it. The Scholay icon in the activity bar opens the "Project" view: Parts, Versions, Citations and Builds. **Screenshot 9.**
+5. Edit a chapter and save it yourself (Ctrl+S). A version is recorded and shows under Versions. A save made by auto save is not one.
+6. Run "Scholay: Build…" from the command palette (Ctrl+Shift+P) and choose "Editable copy". When it ends, open the output from the Builds section: the `.docx` opens in Word or LibreOffice.
+7. Run "Scholay: Open the panel", then "Scholay: Open the library". The library page shows inside VS Code. **Screenshot 10.**
+8. If something fails, copy the message. The log of an engine the extension started is `engine.log` in the extension's log folder: run "Developer: Open Extension Logs Folder" to find it.
 
 ## 5. Further checks, if you can
 

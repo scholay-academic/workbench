@@ -62,7 +62,11 @@ English: [testing-on-windows.md](testing-on-windows.md)
    9. 沙箱的各项保证和针对沙箱的攻击探测。共约 30 个测试，在 Windows 上几乎全部都会运行。
 3. 结束后，它在你运行它的文件夹里写出 **`selftest-report.md`** 和 **`selftest-report.json`**。两个文件里没有用户名，也没有个人文件夹的路径：临时文件夹写作 `<temp>`，个人文件夹写作 `~`，账户名写作 `<user>`。寄出前请先看一遍。
 4. 第 6 步的 PDF 预计会得到"Result: passed with known limits"（通过，但有已知限制）。论文模板指定的是 macOS 自带的字体（Songti SC），所以 XeLaTeX 在 Windows 上会停下来。探测那一步会不用这些字体生成一篇 LaTeX 论文的 PDF，那一次必须通过。
-5. 如果某次生成停下来，提示的结尾是"An administrator can grant it once with: `…\scholay-sandbox.exe grant C:\texlive\…`"或"`… allow C:\`"：在非管理员账户下，这是预期的。
+5. 在非管理员账户下，某次生成可能停下来，给出下面两种提示之一。两种都是预期的：
+   - "Scholay's sandbox cannot read `<folder>`, and this account may not grant it (error …). An administrator can grant it once with: `…\scholay-sandbox.exe grant <folder>`"（沙盒无法读取某个文件夹，这个账户无权授予；管理员可以运行一次这条命令授予）
+   - "Scholay's sandbox needs `<folder>` to be listable for the programs under it, and this account may not allow it (error …). An administrator can allow it once, for that folder alone, with: `…\scholay-sandbox.exe allow <folder>`"（沙盒需要能列出某个文件夹，这个账户无权允许；管理员可以运行一次这条命令，只为这一个文件夹允许。这个文件夹常常是 `C:\` 或 `C:\texlive`）
+
+   这时：
    1. 把这条提示抄进报告。
    2. **以管理员身份**打开一个命令提示符，原样运行提示里给的那条命令，然后关掉它。
    3. 回到普通的命令提示符，以你平常的用户身份再运行一次 `npm run selftest`。
@@ -96,27 +100,52 @@ English: [testing-on-windows.md](testing-on-windows.md)
 
 ### 4.2 桌面应用
 
-桌面应用在 [workbench-desktop](https://github.com/scholay-workbench/workbench-desktop) 里开发。它的安装包会是它的 CI 运行产出的构件（artifact），在 <https://github.com/scholay-workbench/workbench-desktop/actions>。
+桌面应用在 [workbench-desktop](https://github.com/scholay-workbench/workbench-desktop) 里开发。它的 Windows 安装包是它 `windows` 分支上某次 CI 运行产出的构件（artifact）：
 
-截至本文写作时（2026-12-10），还没有 Windows 安装包，也没有生成安装包的工作流。在收到某次运行的链接之前，请跳过这一部分。收到链接后：
+- **运行：** <https://github.com/scholay-workbench/workbench-desktop/actions/runs/48446737340>（它带的引擎是从主仓库 `windows` 分支的 `eb00637` 生成的）。
+- **构件：** `scholay-workbench-windows-unsigned`，约 276 MB，里面有安装程序 `Scholay Workbench-Setup-0.1.0-x64.exe` 和压缩包 `Scholay Workbench-0.1.0-win.zip`。
 
-1. 从那次运行下载 Windows 的构件，解压，启动应用。
-2. 第一次启动时，它会找引擎并启动一个。窗口里显示文献库和项目。**截图 8。**
-3. 打开 4.1 里建的论文，生成它的 Word 文件。文件在 Word 或 LibreOffice 里打开。
-4. 关闭应用。在任务管理器里，它启动的 `node.exe` 不应在大约一分钟后还在运行。
+构件要在那次运行的页面上、"Artifacts"下面下载，下载的人必须登录 GitHub（不需要特别的权限，但 GitHub 只把构件给已登录的账户）。构件在仓库的保留期结束后会被删除（这次运行是 90 天，即 2027 年 3 月）。如果链接里已经没有构件，请要一次新的运行。
+
+安装包**没有签名**。Windows SmartScreen 会警告（"Windows 已保护你的电脑"）：选"更多信息"（More info），再选"仍要运行"（Run anyway）。你的杀毒软件也可能警告；请在报告里说明。
+
+桌面应用自带引擎，用它自己的 Node 运行引擎（把应用的程序当作 Node 运行），所以不用为它设置引擎或 Node。它按引擎写在数据文件夹里的锁文件（`engine.lock`）找这个文件夹的引擎：已有引擎在运行就连上它，没有就启动自带的那个。不指定数据文件夹时，它用引擎的默认位置 `%APPDATA%\Scholay Workbench`。这次测试请始终指定测试用的数据文件夹。
+
+1. 用安装程序安装，或把压缩包解压到一个单独的文件夹，例如 `C:\ScholayTest\desktop`。安装程序只为你的账户安装，默认装在 `%LOCALAPPDATA%\Programs\Scholay Workbench`，也可以选别的文件夹。如果最后一页提供"运行"应用的选项，请取消勾选：那样启动会用默认的数据文件夹。
+2. 关掉 Obsidian（4.1 里的），等一分钟，让它的引擎停止，好让应用启动它自带的引擎。如果还有 Obsidian 窗口在用 `C:\ScholayTest\data`，应用会连上 Obsidian 的引擎。然后在命令提示符里运行：
+
+   ```bat
+   "%LOCALAPPDATA%\Programs\Scholay Workbench\Scholay Workbench.exe" --data-dir C:\ScholayTest\data --profile-dir C:\ScholayTest\desktop-profile
+   ```
+
+   （用压缩包的话：`"C:\ScholayTest\desktop\Scholay Workbench.exe"`，加上同样两个选项。）`--profile-dir` 让应用自己的设置和日志与数据文件夹分开；两者不能互相包含。
+3. 窗口左边是项目的文件，右边是学术工作台的页面。项目页列出 4.1 里建的论文。**截图 8。**
+4. 打开文献库，用"Import files…"（导入文件）。应当弹出系统的文件对话框；选一个 PDF。这个对话框还从没在测试里出现过，所以请说明它有没有出现、记录有没有建成。
+5. 打开 4.1 里建的论文，生成它的"Editable copy"（可编辑稿，Word）。打开文件，Word 或 LibreOffice 会打开这个 `.docx`。PDF（"Review copy"，审阅稿）预计会因为论文模板的 macOS 字体而停下，和自检第 6 步一样。
+6. 关闭应用。它的引擎在任务管理器里显示为第二个 `Scholay Workbench.exe`，而不是 `node.exe`。最后一个使用它的程序退出约一分钟后，引擎会自己停止。请说明两分钟后它是否还在运行。
+7. 如果有失败，抄下提示，并寄回 `C:\ScholayTest\desktop-profile\logs\engine.log`（应用启动的引擎的日志）的末尾。
 
 ### 4.3 VS Code
 
-扩展在 [workbench-vscode](https://github.com/scholay-workbench/workbench-vscode) 里开发。它的 `.vsix` 文件会是它的 CI 运行产出的构件，在 <https://github.com/scholay-workbench/workbench-vscode/actions>。
+扩展在 [workbench-vscode](https://github.com/scholay-workbench/workbench-vscode) 里开发。它的 `.vsix` 文件是它 `windows` 分支上某次 CI 运行产出的构件：
 
-截至本文写作时，还没有这样的工作流。在收到链接之前，请跳过这一部分。收到链接后：
+- **运行：** <https://github.com/scholay-workbench/workbench-vscode/actions/runs/48443778345>（它的测试在 Windows、macOS 和 Linux 上，对 `eb00637` 的引擎运行）。
+- **构件：** `scholay-workbench-vsix`，约 0.5 MB，里面是 `scholay-workbench.vsix`。下载方式和过期规则与桌面安装包相同（这里也是 2027 年 3 月）。
 
-1. 用 扩展 → "…" → "从 VSIX 安装…"（Install from VSIX…）安装 `.vsix`。
-2. 在 VS Code 的设置里，把 `scholay.enginePath` 设为 `C:\ScholayTest\workbench\dist\plugin\engine.mjs`（它是 4.1 里的 `npm run build` 生成的），把数据文件夹设为 `C:\ScholayTest\data`。
-3. 打开文件夹 `C:\ScholayTest\projects\<你的论文>`，并信任它。学术工作台的侧栏显示各部分、各版本和各用途。**截图 9。**
-4. 编辑一章并保存（Ctrl+S），会记下一个版本。
-5. 运行"Build…"，选 Editable copy。`.docx` 会打开。
-6. 运行"Open the panel"。文献库页面显示在 VS Code 里。**截图 10。**
+扩展不带引擎。它连上为它的数据文件夹运行的引擎；没有引擎在运行时，只启动设置里指定的那个，不启动别的。它需要 VS Code 1.100 或更新的版本，并且不在你没有信任的文件夹里运行。
+
+1. 下载构件并解压。在 VS Code 里打开 扩展 → "…" → "从 VSIX 安装…"（Install from VSIX…），选 `scholay-workbench.vsix`。
+2. 打开**用户**设置（文件 → 首选项 → 设置，"用户"标签页；不是"工作区"：引擎和 Node 的设置按机器设置，文件夹自己的设置不能设它们）。搜索"Scholay"，设置：
+   - `scholay.enginePath`：`C:\ScholayTest\workbench\dist\plugin\engine.mjs`（它是 4.1 里的 `npm run build` 生成的）；
+   - `scholay.dataFolder`：`C:\ScholayTest\data`。留空的话，会用引擎的默认位置 `%APPDATA%\Scholay Workbench`；
+   - `scholay.nodePath`：留空。这时扩展用 `C:\Program Files\nodejs\node.exe` 启动引擎，没有的话用 `%LOCALAPPDATA%\Programs\nodejs\node.exe`，再没有就用 `PATH` 上找到的 `node`。它必须是 Node 23.3 或更新。只有你的 Node 在别处时才设置它；
+   - `scholay.recordOnSave`：保持开启。
+3. 如果 Obsidian 还开着 `C:\ScholayTest\data`，扩展会连上 Obsidian 的引擎，什么也不启动。两种情况都可以；请说明是哪一种。
+4. 打开文件夹 `C:\ScholayTest\projects\<你的论文>`（含有 `scholay.project.json` 的那个文件夹），并信任它。活动栏里的 Scholay 图标打开"项目"（Project）视图：各部分（Parts）、版本（Versions）、引用（Citations）和构建（Builds）。**截图 9。**
+5. 编辑一章，自己保存（Ctrl+S）。会记下一个版本，显示在版本下面。自动保存不算。
+6. 在命令面板（Ctrl+Shift+P）里运行"Scholay: Build…"（构建…），选"Editable copy"。结束后，从构建一栏打开输出：Word 或 LibreOffice 会打开这个 `.docx`。
+7. 运行"Scholay: Open the panel"（打开面板），再运行"Scholay: Open the library"（打开资源库）。文献库页面显示在 VS Code 里。**截图 10。**
+8. 如果有失败，抄下提示。扩展启动的引擎的日志是扩展日志文件夹里的 `engine.log`：运行"Developer: Open Extension Logs Folder"可以找到它。
 
 ## 5. 能做的话，再做这些检查
 
