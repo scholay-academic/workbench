@@ -40,10 +40,25 @@ export function toolDirsOf(place: Place): string[] {
     join(system, programs, "Pandoc"),
     join(system, local, "Pandoc"),
     join(system, programs, "Tesseract-OCR"),
+    join(system, folder(system, env.SystemDrive ? `${env.SystemDrive}\\` : undefined) ?? "C:\\", "texlive", "bin", "windows"),
     join(system, programs, "MiKTeX", "miktex", "bin", "x64"),
     join(system, local, "Programs", "MiKTeX", "miktex", "bin", "x64"),
     join(system, programs, "nodejs"),
   ];
+}
+
+/**
+ * TeX Live's program folders on Windows, from the names of the folders in `C:\texlive` (CTAN's installer puts each
+ * year's TeX Live in a folder of its own): newest first.
+ */
+export function texLiveDirsOf(place: Place, names: string[]): string[] {
+  if (place.system !== "win32") return [];
+  const root = join(place.system, folder(place.system, place.env.SystemDrive ? `${place.env.SystemDrive}\\` : undefined) ?? "C:\\", "texlive");
+  return names
+    .filter((n) => /^\d{4}$/.test(n))
+    .sort()
+    .reverse()
+    .map((n) => join(place.system, root, n, "bin", "windows"));
 }
 
 /** Where LibreOffice keeps `soffice` when it is installed as an application and not on `PATH`. */
@@ -117,7 +132,9 @@ const installs: Record<System, Record<ExternalTool, string>> = {
     tesseract: "winget install UB-Mannheim.TesseractOCR",
     libreoffice: "winget install TheDocumentFoundation.LibreOffice",
     imagemagick: "winget install ImageMagick.ImageMagick",
-    tex: "winget install MiKTeX.MiKTeX",
+    // TeX Live from CTAN's own installer, which installs into C:\texlive\<year>: MiKTeX keeps its formats and
+    // packages in the person's AppData and fetches packages over the network, neither of which the sandbox allows.
+    tex: "Invoke-WebRequest https://mirror.ctan.org/systems/texlive/tlnet/install-tl-windows.exe -OutFile install-tl-windows.exe; .\\install-tl-windows.exe",
     python: "winget install Python.Python.3.12",
   },
 };
@@ -135,18 +152,77 @@ export const pythonNamesOf = (system: System) => ["python3.12", "python3.13", "p
 export const folderSyncOf = (system: System) => system !== "win32";
 
 /**
- * The sandbox builds and analyses run in on each system: macOS's `sandbox-exec`, Linux's bubblewrap.
- * Windows has none yet, so there nothing is built (a restricted token in a job object, an AppContainer
- * or a container would be needed; `docs/design/sandbox-backends.md`). On Linux the backend named here
- * may still be unusable on a given machine (bubblewrap missing, user namespaces blocked): the engine
- * tries it before the first build and says why it cannot.
+ * The sandbox builds and analyses run in on each system: macOS's `sandbox-exec`, Linux's bubblewrap, and on
+ * Windows an AppContainer with no network capability, started in a job object by Scholay's own helper,
+ * `scholay-sandbox.exe` (`packaging/windows-sandbox`; `docs/design/sandbox-backends.md`). The backend named
+ * here may still be unusable on a given machine (bubblewrap missing, user namespaces blocked, a Windows
+ * older than 1607, the helper altered): the engine tries it before the first build and says why it cannot.
  */
-export type SandboxBackend = "sandbox-exec" | "bubblewrap";
-export const sandboxOf = (system: System): SandboxBackend | null => (system === "darwin" ? "sandbox-exec" : system === "linux" ? "bubblewrap" : null);
+export type SandboxBackend = "sandbox-exec" | "bubblewrap" | "appcontainer";
+export const sandboxOf = (system: System): SandboxBackend | null => (system === "darwin" ? "sandbox-exec" : system === "linux" ? "bubblewrap" : system === "win32" ? "appcontainer" : null);
 
 /** The program a sandbox backend runs, by name, and how a person installs it where it may be missing. */
-export const sandboxProgramOf = (backend: SandboxBackend) => (backend === "sandbox-exec" ? "/usr/bin/sandbox-exec" : "bwrap");
+export const sandboxProgramOf = (backend: SandboxBackend) => (backend === "sandbox-exec" ? "/usr/bin/sandbox-exec" : backend === "bubblewrap" ? "bwrap" : "scholay-sandbox.exe");
 export const sandboxInstallOf = (backend: SandboxBackend) => (backend === "bubblewrap" ? "sudo apt install bubblewrap" : null);
+
+/**
+ * The SHA-256 of the Windows helper as `packaging/windows-sandbox/build.sh` makes it. The engine checks the
+ * file against it before each use and builds nothing with a helper that differs; CI builds the helper again
+ * from its source and compares.
+ */
+export const windowsSandboxSha256 = "dd59e8d83eaa62421aa845364bd7090a7c8c9fc41c24eed4a449d96e14d9cbba";
+
+/**
+ * The Windows helper's arguments for one program: the folders the program may write (granted to this run's
+ * container and taken back after), the tools' folders it must read (granted once to Scholay's capability
+ * where they are not readable already), the folders checked to be closed to it, each file of them (the
+ * project) or the folder alone (the person's own folder), and the job's limits. The engine closes the
+ * helper's standard input to stop the program.
+ */
+export function appContainerArgs(o: { write: string[]; read: string[]; readListed?: string[]; deny: string[]; denyTop: string[]; refusal?: string; memoryMb?: number; processes?: number }) {
+  const each = (flag: string, list: string[]) => [...new Set(list)].flatMap((p) => [flag, p]);
+  return [
+    "run",
+    ...(o.refusal ? ["--refusal", o.refusal] : []),
+    ...each("--write", o.write),
+    ...each("--read", o.read),
+    ...each("--read-listed", o.readListed ?? []),
+    ...each("--deny", o.deny),
+    ...each("--deny-top", o.denyTop),
+    "--memory",
+    String(o.memoryMb ?? 4096),
+    "--processes",
+    String(o.processes ?? 64),
+    "--stop-on-input",
+    "--",
+  ];
+}
+
+/**
+ * The reason the Windows helper gave for running nothing, from its refusal file: one "key<TAB>value" per line, the
+ * kind first and the English text last. Only that file, which the program cannot write, and the exit code 125 are
+ * trusted: standard error is the program's too, and a program could print the helper's line there.
+ */
+export function appContainerRefusalOf(file: string): { kind: string; text: string; values: Record<string, string> } | null {
+  const values: Record<string, string> = {};
+  for (const line of file.split(/\r?\n/)) {
+    const tab = line.indexOf("\t");
+    if (tab > 0) values[line.slice(0, tab)] = line.slice(tab + 1);
+  }
+  if (!values.kind || values.text === undefined) return null;
+  const { kind, text, ...rest } = values;
+  return { kind, text, values: rest };
+}
+
+/** What the helper's self-test printed, one try per line: "<what> <target> allowed" or "<what> <target> refused <error>". */
+export function appContainerChecksOf(printed: string) {
+  const out: Array<{ what: string; target: string; allowed: boolean; error?: string }> = [];
+  for (const line of printed.split(/\r?\n/)) {
+    const m = /^(connect|resolve|read|list|write|stat|long) (.+?) (allowed|refused(?: (\S+))?)$/.exec(line.trim());
+    if (m) out.push({ what: m[1], target: m[2], allowed: m[3] === "allowed", ...(m[4] ? { error: m[4] } : {}) });
+  }
+  return out;
+}
 
 /**
  * Why unprivileged user namespaces, which bubblewrap needs when it is not set-uid, are refused on a
@@ -273,4 +349,60 @@ export function imageResizeArgsOf(program: string, input: string, output: string
   if (!format) return null;
   // The first frame only, turned as the camera recorded it, never enlarged.
   return [`${format}:${input}[0]`, "-auto-orient", "-thumbnail", `${size}x${size}>`, "-quality", "85", `jpeg:${output}`];
+}
+
+/** The well-known accounts an SDDL names by two letters, as their security identifiers. */
+const sddlAliases: Record<string, string> = {
+  SY: "S-1-5-18", // the system itself
+  BA: "S-1-5-32-544", // Administrators
+  BU: "S-1-5-32-545", // Users
+  AU: "S-1-5-11", // Authenticated Users
+  WD: "S-1-1-0", // Everyone
+  IU: "S-1-5-4", // interactive logons
+  AN: "S-1-5-7", // anonymous
+  OW: "S-1-3-4", // the owner's rights
+  CO: "S-1-3-0", // the creator-owner
+  CG: "S-1-3-1",
+  NU: "S-1-5-2",
+  SU: "S-1-5-6",
+  NS: "S-1-5-20",
+  LS: "S-1-5-19",
+  PU: "S-1-5-32-547",
+  RD: "S-1-5-32-555",
+  AC: "S-1-15-2-1", // every application package
+};
+
+/**
+ * What a Windows access list, as SDDL (the form `icacls /save` writes), lets in: whether it inherits from its
+ * folder (no P after D:), and the accounts its allowing entries name, as security identifiers. An account the
+ * SDDL names by a two-letter alias this table does not know is returned as the alias, so it is never taken
+ * for one of the kept accounts. The machine's own Administrator account (the one whose identifier ends in 500)
+ * is written LA; given the person's account and it is that one, LA is read as it.
+ */
+export function sddlAccessOf(sddl: string, account?: string): { inherits: boolean; allowed: string[] } {
+  const dacl = sddl.slice(sddl.indexOf("D:") + 2).split(/[SO]:\(?/)[0];
+  const flags = dacl.match(/^[A-Z]*/)?.[0] ?? "";
+  const allowed = [...dacl.matchAll(/\(([A-Z]+);[^;]*;[^;]*;[^;]*;[^;]*;([^)]+)\)/g)]
+    .filter((m) => m[1] === "A")
+    .map((m) => (m[2] === "LA" && account && /-500$/.test(account) ? account : (sddlAliases[m[2]] ?? m[2])));
+  return { inherits: !flags.includes("P"), allowed: [...new Set(allowed)] };
+}
+
+/**
+ * The accounts a private file is left to on Windows: the person's own, and the two that read every file there
+ * whatever its list says, as root does on macOS and Linux (the system itself and Administrators).
+ */
+export const keptAccountsOf = (account: string) => [account, "S-1-5-18", "S-1-5-32-544"];
+
+/**
+ * The line a program's `--version` (or `-v`) output names its version in: the first line that says something, past
+ * the notes TeX Live's wrapper on Windows prints first about the console's code pages ("Initial Win CP for …").
+ */
+export function versionLineOf(printed: string): string {
+  return (
+    printed
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l && !/^(Initial Win CP for|I changed them all to CP|Reverting Windows console CPs)/.test(l)) ?? ""
+  );
 }

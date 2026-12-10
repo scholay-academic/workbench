@@ -15,6 +15,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { officeDirs, venvPython } from "../kernel/platform.ts";
+import { versionLineOf } from "../../core/platform.ts";
 import yaml from "js-yaml";
 import { latexCitations, latexFootnoteNotes, markdownCitations } from "../../core/citations.ts";
 import { bibEntries } from "../../core/citation-check.ts";
@@ -42,13 +43,13 @@ import {
 import type { Project } from "../../core/records.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest, isWithin } from "../kernel/files.ts";
+import { atomicJson, digest, isWithin, readReplaced, statReplaced } from "../kernel/files.ts";
 import { contentFile } from "../manuscript/gate.ts";
 import { manuscriptEntry, projectPath, readManuscriptFile, type ManuscriptFile, type ProjectConfig } from "../projects/config.ts";
 import { manuscriptParts, partsForPurpose, type Purpose } from "../../core/genres.ts";
 import { purposesFile } from "../projects/genres.ts";
 import { latexInputs, listFiles, markdownInputs, stageInputs } from "./inputs.ts";
-import { findProgram, runSandboxed } from "./sandbox.ts";
+import { copyStaged, findProgram, readStaged, runSandboxed } from "./sandbox.ts";
 import { Templates, defaultTemplate, resourceDir } from "./templates.ts";
 import { Analyses } from "./analysis.ts";
 import { readZip, writeZip, zipPart } from "../kernel/zip.ts";
@@ -63,7 +64,7 @@ const fill = (message: string, values?: Record<string, string | number>) => mess
 
 const exec = promisify(execFile);
 const stepNames: Record<BuildFormat, string> = { pdf: "PDF", word: "Word", html: "HTML", ppt: "Slides", filing: "Filing package" };
-const sha = async (file: string) => digest(await fsp.readFile(file));
+const sha = async (file: string) => digest(await readReplaced(file));
 const fileSlug = (s: string) =>
   s
     .normalize("NFKC")
@@ -139,7 +140,7 @@ export class Outputs {
       pandoc: findProgram("pandoc"),
       soffice: findProgram("soffice", officeDirs()),
       pdffonts: findProgram("pdffonts"),
-      python: fs.existsSync(python) ? python : null,
+      python: fs.existsSync(python) ? python : null, // fs-direct: a tool environment's program
     };
   }
   private versionCache = new Map<string, string>();
@@ -147,7 +148,7 @@ export class Outputs {
   async toolVersions(tools: Record<string, string>) {
     const out: Record<string, string> = {};
     for (const [name, file] of Object.entries(tools)) {
-      const stat = await fsp.stat(file).catch(() => null);
+      const stat = await statReplaced(file).catch(() => null);
       const key = `${file}:${stat?.mtimeMs ?? 0}`;
       let v: string | undefined = this.versionCache.get(key);
       if (v === undefined) {
@@ -155,7 +156,7 @@ export class Outputs {
         v = await exec(file, [flag], { timeout: 30_000, maxBuffer: 4_000_000 }).then(
           (r) => `${r.stdout}\n${r.stderr}`,
           (e: any) => `${e.stdout ?? ""}\n${e.stderr ?? ""}`,
-        ).then((t) => t.split("\n").map((l) => l.trim()).find(Boolean) ?? "");
+        ).then(versionLineOf);
         this.versionCache.set(key, v ?? "");
       }
       if (v) out[name] = v;
@@ -194,7 +195,7 @@ export class Outputs {
     const out: Build[] = [];
     for (const f of await fsp.readdir(dir).catch(() => [])) {
       if (!f.endsWith(".json")) continue;
-      const raw = await fsp.readFile(path.join(dir, f), "utf8").then(JSON.parse, () => null);
+      const raw = await readReplaced(path.join(dir, f), "utf8").then(JSON.parse, () => null);
       // A record's id names its folder of candidates and its own record file: one that is not a plain name is not a build.
       if (!raw?.id || !plainName(raw.id)) continue;
       const parsed = BuildSchema.safeParse({ inputs: {}, ...raw });
@@ -241,7 +242,7 @@ export class Outputs {
       // A release taken in as a delivery may have been moved away by the person; its files are in the store by digest.
       const there = await within(project.root, path.join("releases", build.release, path.basename(rel)));
       const kept = await within(project.root, path.relative(project.root, contentFile(project.root, o.version)));
-      return { file: !fs.existsSync(there) && fs.existsSync(kept) ? kept : there, root: project.root };
+      return { file: !fs.existsSync(there) && fs.existsSync(kept) ? kept : there, root: project.root }; // fs-direct: releases/ is the person's folder; the content store is never replaced
     }
     if (build.outputRoot === "data") {
       const root = await within(path.join(this.engine.dataDir, "candidates", projectId), build.id);
@@ -252,7 +253,7 @@ export class Outputs {
 
   async log(projectId: string, id: string, tail = 16000) {
     await this.get(projectId, id);
-    const text = await fsp.readFile(path.join(this.candidateDir(projectId, id), "log.txt"), "utf8").catch(() => "");
+    const text = await readReplaced(path.join(this.candidateDir(projectId, id), "log.txt"), "utf8").catch(() => "");
     return { text: text.length > tail ? `…\n${text.slice(-tail)}` : text, cut: text.length > tail };
   }
 
@@ -263,7 +264,7 @@ export class Outputs {
       const dir = path.join(p.root, ".scholay", "builds");
       for (const f of await fsp.readdir(dir).catch(() => [])) {
         const file = path.join(dir, f);
-        const raw = await fsp.readFile(file, "utf8").then(JSON.parse, () => null);
+        const raw = await readReplaced(file, "utf8").then(JSON.parse, () => null);
         if (raw?.status !== "running") continue;
         await atomicJson(file, { ...raw, status: "interrupted", endedAt: Date.now(), error: "The engine stopped while this build ran" });
         await fsp.rm(this.stageDir(raw.id), { recursive: true, force: true });
@@ -341,7 +342,7 @@ export class Outputs {
     await fsp.mkdir(path.dirname(this.buildFile(project.root, build.id)), { recursive: true });
     await this.save(project, build);
     // A purpose of the project's own purposes.yaml is part of what the build read.
-    const listed = purpose ? await fsp.readFile(path.join(project.root, purposesFile)).catch(() => null) : null;
+    const listed = purpose ? await readReplaced(path.join(project.root, purposesFile)).catch(() => null) : null;
     const abort = new AbortController();
     const done = this.run(project, config, m, build, abort.signal, listed ? digest(listed) : undefined, purpose ?? undefined, allParts).finally(() => this.running.delete(projectId));
     this.running.set(projectId, { id: build.id, abort, done });
@@ -430,7 +431,7 @@ export class Outputs {
       if (!these.length) continue;
       let older = false;
       for (const [rel, d] of Object.entries(b.inputs)) {
-        const now = await fsp.readFile(projectPath(project.root, rel)).then(digest, () => "");
+        const now = await readReplaced(projectPath(project.root, rel)).then(digest, () => "");
         if (now !== d) {
           older = true;
           break;
@@ -467,7 +468,7 @@ export class Outputs {
     if (r.stopped) throw new OperationError("cancelled", "Build cancelled");
     if (r.timedOut) throw new OperationError("internal", `${path.basename(program)} took longer than 20 minutes and was stopped`);
     if (r.code !== 0) {
-      const tail = (await fsp.readFile(ctx.log, "utf8").catch(() => "")).trim().split("\n").slice(-12).join("\n");
+      const tail = (await readReplaced(ctx.log, "utf8").catch(() => "")).trim().split("\n").slice(-12).join("\n");
       throw new OperationError("internal", `${path.basename(program)} failed (${r.code})\n${tail}`);
     }
   }
@@ -475,8 +476,7 @@ export class Outputs {
   /** Keep an output in the candidate folder and on the record. */
   private async keep(ctx: Ctx, from: string, name: string, format: BuildFormat) {
     const target = path.join(ctx.out, name);
-    await fsp.copyFile(from, target);
-    const bytes = await fsp.readFile(target);
+    const bytes = await copyStaged(ctx.stage, from, target);
     ctx.build.outputs.push({ path: name, version: digest(bytes), size: bytes.length, format });
   }
 
@@ -484,8 +484,7 @@ export class Outputs {
   private async generated(ctx: Ctx, staged: string, name: string) {
     const target = path.join(ctx.out, "generated", name);
     await fsp.mkdir(path.dirname(target), { recursive: true });
-    await fsp.copyFile(staged, target);
-    ctx.build.generated = { ...ctx.build.generated, [name]: await sha(target) };
+    ctx.build.generated = { ...ctx.build.generated, [name]: digest(await copyStaged(ctx.stage, staged, target)) };
   }
 
   private async preflight(ctx: Ctx) {
@@ -515,7 +514,7 @@ export class Outputs {
     if (!m.chapters.length) throw new OperationError("refused", tr("The manuscript has no chapter"));
     const inputs = new Map<string, string>();
     for (const rel of [config.manuscript.file, ...m.chapters.map((c) => path.posix.join(mdir, c))]) {
-      const bytes = await fsp.readFile(projectPath(project.root, rel)).catch(() => null);
+      const bytes = await readReplaced(projectPath(project.root, rel)).catch(() => null);
       if (!bytes) throw new OperationError("refused", `${rel} cannot be read`);
       inputs.set(rel, digest(bytes));
     }
@@ -526,7 +525,7 @@ export class Outputs {
     await fsp.mkdir(path.join(work, "template"), { recursive: true });
     await fsp.mkdir(path.join(work, "chapters"), { recursive: true });
     for (const f of template.files) {
-      await fsp.copyFile(path.join(template.dir, f), path.join(work, "template", f));
+      await fsp.copyFile(path.join(template.dir, f), path.join(work, "template", f)); // fs-direct: a file of an installed template, never replaced, checked by digest
       if ((await sha(path.join(work, "template", f))) !== template.digests[f]) throw new OperationError("conflict", tr("The template changed while the build was being prepared"));
       build.generated = { ...build.generated, [`template/${f}`]: template.digests[f] };
     }
@@ -535,7 +534,7 @@ export class Outputs {
     await this.generated(ctx, path.join(work, "typesetting.yaml"), "typesetting.yaml");
     const overlay = new Map<string, string>();
     const pandoc = this.need("pandoc");
-    const texts = await Promise.all(m.chapters.map(async (chapter) => ({ path: chapter, text: await fsp.readFile(path.join(stage, mdir, chapter), "utf8") })));
+    const texts = await Promise.all(m.chapters.map(async (chapter) => ({ path: chapter, text: await readStaged(ctx.stage, path.join(stage, mdir, chapter), "utf8") })));
     const tables = numberTables(texts);
     if (tables.problems.length) throw new OperationError("refused", `${tr("Some tables cannot be built")}\n${tables.problems.slice(0, 12).join("\n")}`);
     for (const [i, chapter] of m.chapters.entries()) {
@@ -548,8 +547,9 @@ export class Outputs {
         read = path.posix.join("_build", "chapters", `${String(i + 1).padStart(2, "0")}.md`);
         await fsp.writeFile(path.join(stage, read), tablesForPandoc(texts[i].text, tables.numbers, m.language ?? "en"));
       }
-      await this.program(ctx, pandoc, ["--from", chapterReader, "--metadata-file", "_build/typesetting.yaml", "--to", "_build/template/writer.lua", "--output", made, read], stage);
-      overlay.set(target, await fsp.readFile(path.join(stage, made), "utf8"));
+      // LF line ends on every system: Pandoc writes CRLF on Windows otherwise, and a chapter must come out the same everywhere.
+      await this.program(ctx, pandoc, ["--eol=lf", "--from", chapterReader, "--metadata-file", "_build/typesetting.yaml", "--to", "_build/template/writer.lua", "--output", made, read], stage);
+      overlay.set(target, await readStaged(ctx.stage, path.join(stage, made), "utf8"));
       await this.generated(ctx, path.join(stage, made), target);
     }
     return { overlay, inputs };
@@ -579,7 +579,7 @@ export class Outputs {
       }
       build.inputs = Object.fromEntries([...chapters.inputs, ...fixed.files]);
       if (m.outputs?.templateVersion) build.templateVersion = m.outputs.templateVersion;
-      for (const rel of [...fixed.files.keys(), ...chapters.overlay.keys()]) if (/\.tex$/i.test(rel)) texts.set(rel, await fsp.readFile(path.join(stage, rel), "utf8"));
+      for (const rel of [...fixed.files.keys(), ...chapters.overlay.keys()]) if (/\.tex$/i.test(rel)) texts.set(rel, await readStaged(ctx.stage, path.join(stage, rel), "utf8"));
       bibs = [...fixed.files.keys()].filter((f) => /\.bib$/i.test(f));
       return typeset ? `${build.inputs ? Object.keys(build.inputs).length : 0} files; ${chapters.overlay.size} chapters written as LaTeX` : `${fixed.files.size} files`;
     });
@@ -589,7 +589,7 @@ export class Outputs {
     let plainNotes = 0;
     await this.step(ctx, "Citation check", async () => {
       const known = new Set<string>();
-      for (const b of bibs) for (const key of bibEntries(await fsp.readFile(path.join(stage, b), "utf8")).keys()) known.add(key);
+      for (const b of bibs) for (const key of bibEntries(await readStaged(ctx.stage, path.join(stage, b), "utf8")).keys()) known.add(key);
       const real = (cs: ReturnType<typeof latexCitations>) => cs.filter((c) => !/[#\\]/.test(c.key));
       const cited = [...texts.values()].flatMap((t) => real(latexCitations(t)));
       citations = cited.length;
@@ -611,7 +611,7 @@ export class Outputs {
       if (compiled) return;
       await this.compile(ctx, dir, path.posix.basename(entry), "build");
       compiled = true;
-      await fsp.copyFile(path.join(dir, "build", `${stem}.log`), path.join(ctx.out, `${stem}.tex.log`)).catch(() => undefined);
+      await copyStaged(ctx.stage, path.join(dir, "build", `${stem}.log`), path.join(ctx.out, `${stem}.tex.log`)).catch(() => undefined);
     };
     const native = m.outputs?.word === "native-thesis";
     const bibArgs = bibs.flatMap((b) => ["--bibliography", path.relative(dir, path.join(stage, b))]);
@@ -627,7 +627,7 @@ export class Outputs {
           // The native thesis exporter works from the sources and the compiled PDF.
           await compileOnce();
           const tools = path.join(stage, "_tools");
-          await fsp.cp(resourceDir("writing", "../../../tools/writing"), tools, { recursive: true, filter: (s) => !s.includes("__pycache__") });
+          await fsp.cp(resourceDir("writing", "../../../tools/writing"), tools, { recursive: true, filter: (s) => !s.includes("__pycache__") }); // fs-direct: files shipped with the engine
           const docx = path.join("build", name("word"));
           await this.program(ctx, this.need("python"), [path.join(tools, "native_thesis.py"), path.posix.basename(entry), path.join("build", `${stem}.pdf`), docx], dir, {
             PYTHONDONTWRITEBYTECODE: "1",
@@ -643,7 +643,7 @@ export class Outputs {
         if (f === "word") await this.program(ctx, pandoc, [...base, "-o", target], dir);
         else if (f === "html") {
           const css = path.join(dir, "config", "report.css");
-          await this.program(ctx, pandoc, [...base, "-s", "--embed-resources", "--mathml", "--toc", ...(fs.existsSync(css) ? ["--css", "config/report.css"] : []), "-o", target], dir);
+          await this.program(ctx, pandoc, [...base, "-s", "--embed-resources", "--mathml", "--toc", ...(fs.existsSync(css) ? ["--css", "config/report.css"] : []), "-o", target], dir); // fs-direct: the build's own staging folder
         } else await this.program(ctx, pandoc, [...base, "-t", "pptx", "--slide-level", "2", "-o", target], dir);
         await this.keep(ctx, path.join(dir, target), name(f), f);
         return "Pandoc";
@@ -653,7 +653,7 @@ export class Outputs {
     await this.step(ctx, "Format check", async () => {
       const entryText = texts.get(entry) ?? "";
       if (compiled) {
-        const log = await fsp.readFile(path.join(dir, "build", `${stem}.log`), "latin1").catch(() => "");
+        const log = await readStaged(ctx.stage, path.join(dir, "build", `${stem}.log`), "latin1").catch(() => "");
         const p = texLogProblems(log);
         ctx.checks.push({ id: "tex-references", ok: !p.undefined.length && !p.general, detail: p.undefined.length ? `Undefined: ${p.undefined.slice(0, 10).join(", ")}` : p.general ? "The TeX log reports undefined references" : "No undefined reference or citation in the TeX log" });
       }
@@ -697,12 +697,12 @@ export class Outputs {
       await fsp.mkdir(path.join(work, "template"), { recursive: true });
       await fsp.mkdir(path.join(work, "chapters"), { recursive: true });
       for (const f of template.files) {
-        await fsp.copyFile(path.join(template.dir, f), path.join(work, "template", f));
+        await fsp.copyFile(path.join(template.dir, f), path.join(work, "template", f)); // fs-direct: a file of an installed template, never replaced, checked by digest
         if ((await sha(path.join(work, "template", f))) !== template.digests[f]) throw new OperationError("conflict", tr("The template changed while the build was being prepared"));
         build.generated = { ...build.generated, [`template/${f}`]: template.digests[f] };
       }
       // Tables are numbered across the manuscript before any chapter is written for Pandoc.
-      const texts = await Promise.all(chapters.map(async (chapter) => ({ path: chapter, text: await fsp.readFile(path.join(stage, chapter), "utf8") })));
+      const texts = await Promise.all(chapters.map(async (chapter) => ({ path: chapter, text: await readStaged(ctx.stage, path.join(stage, chapter), "utf8") })));
       const tables = numberTables(texts);
       if (tables.problems.length) throw new OperationError("refused", `${tr("Some tables cannot be built")}\n${tables.problems.slice(0, 12).join("\n")}`);
       const lang = m.language ?? "en";
@@ -755,10 +755,10 @@ export class Outputs {
       await this.step(ctx, stepNames[f], async () => {
         const target = path.join("_build", `paper.${formatExtension[f]}`);
         if (f === "pdf") {
-          await this.program(ctx, pandoc, [...common, "--template", "_build/template/template.tex", "-t", "latex", "-s", "-o", "_build/paper.tex"], stage);
+          await this.program(ctx, pandoc, [...common, "--template", "_build/template/template.tex", "-t", "latex", "-s", "--eol=lf", "-o", "_build/paper.tex"], stage);
           await this.generated(ctx, path.join(work, "paper.tex"), "paper.tex");
           await this.compile(ctx, stage, "_build/paper.tex", "_build/out");
-          await fsp.copyFile(path.join(work, "out", "paper.log"), path.join(ctx.out, `${stem}.tex.log`)).catch(() => undefined);
+          await copyStaged(ctx.stage, path.join(work, "out", "paper.log"), path.join(ctx.out, `${stem}.tex.log`)).catch(() => undefined);
           await this.keep(ctx, path.join(work, "out", "paper.pdf"), name("pdf"), "pdf");
           return "Pandoc, then XeLaTeX";
         }
@@ -774,13 +774,13 @@ export class Outputs {
       const spans = markdownLanguageSpans(source);
       const languages = [...new Set(spans.map((s) => s.lang))];
       if (build.formats.includes("pdf")) {
-        const log = await fsp.readFile(path.join(work, "out", "paper.log"), "latin1").catch(() => "");
+        const log = await readStaged(ctx.stage, path.join(work, "out", "paper.log"), "latin1").catch(() => "");
         const p = texLogProblems(log);
         ctx.checks.push({ id: "tex-references", format: "pdf", ok: !p.undefined.length && !p.general, detail: p.undefined.length ? `Undefined: ${p.undefined.slice(0, 10).join(", ")}` : "No undefined reference or citation in the TeX log" });
         const missing = [...log.matchAll(/Missing character: There is no (\S+)/g)].length;
         ctx.checks.push({ id: "pdf-glyphs", format: "pdf", ok: !missing, detail: missing ? `${missing} characters have no glyph in their font; mark their language, as in [ข้อความ]{lang=th}` : "Every character has a glyph" });
         ctx.checks.push(await this.fontsEmbedded(path.join(ctx.out, name("pdf"))));
-        const tex = await fsp.readFile(path.join(work, "paper.tex"), "utf8");
+        const tex = await readStaged(ctx.stage, path.join(work, "paper.tex"), "utf8");
         const kept = [...tex.matchAll(/\\foreignlanguage\{|\\begin\{otherlanguage\}/g)].length;
         if (spans.length) ctx.checks.push({ id: "pdf-languages", format: "pdf", ok: kept >= spans.length, detail: `The ${spans.length} language spans of the source are kept in LaTeX (${kept} marked runs in all)` });
       }
@@ -829,7 +829,7 @@ export class Outputs {
       if (fixed.problems.length) throw new OperationError("refused", fixed.problems.slice(0, 12).join("\n"));
       await stageInputs(project.root, stage, fixed.files);
       build.inputs = Object.fromEntries(fixed.files);
-      for (const p of parts) texts.set(p.path, await fsp.readFile(path.join(stage, p.path), "utf8"));
+      for (const p of parts) texts.set(p.path, await readStaged(ctx.stage, path.join(stage, p.path), "utf8"));
       if (against) build.against = { delivery: against.id, title: against.title, ...(against.version ? { version: against.version } : {}) };
       return `${fixed.files.size} files${against ? `, against ${against.title}` : ""}`;
     });
@@ -863,7 +863,7 @@ export class Outputs {
           const rel = pictureCandidates(viewsPart.path, v.file).find((c) => build.inputs[c]);
           if (!rel) throw new OperationError("refused", tr("The picture of {name} is not in the project: {file}").replace("{name}", v.name).replace("{file}", v.file));
           const file = viewFileName(request?.case, v.index);
-          entries.push({ name: `130001/${file}`, bytes: await fsp.readFile(path.join(stage, rel)) });
+          entries.push({ name: `130001/${file}`, bytes: await readStaged(ctx.stage, path.join(stage, rel)) });
           // Replacement pages number their views from 1 and keep each file's name from its place as filed.
           listed.push({ index: against ? n + 1 : v.index, name: v.name, file });
         }
@@ -896,7 +896,7 @@ export class Outputs {
           for (const [i, f] of figures.entries()) {
             const rel = pictureCandidates(drawingsPart.path, f.file).find((c) => build.inputs[c]);
             if (!rel) throw new OperationError("refused", tr("The picture of {name} is not in the project: {file}").replace("{name}", f.name || f.file).replace("{file}", f.file));
-            const bytes = await fsp.readFile(path.join(stage, rel));
+            const bytes = await readStaged(ctx.stage, path.join(stage, rel));
             const size = jpegSize(bytes);
             if (!size) throw new OperationError("refused", tr("{name} is not a JPEG picture: the office takes drawings as JPEG").replace("{name}", f.name || f.file));
             if (!size.dpiX || !size.dpiY) throw new OperationError("refused", tr("{name} gives no resolution: the office's file gives each figure's size in millimetres").replace("{name}", f.name || f.file));
@@ -915,8 +915,8 @@ export class Outputs {
       if (against) {
         const table = amendmentsTable(ctx.m.title, amendments!, build.inputs);
         entries.push({ name: "amendments.json", bytes: Buffer.from(JSON.stringify(amendments, null, 1)) });
-        await fsp.writeFile(path.join(ctx.out, "Amendments.html"), await table(async (rel) => fsp.readFile(path.join(stage, rel)), async (d) => fsp.readFile(contentFile(project.root, d))));
-        const bytes = await fsp.readFile(path.join(ctx.out, "Amendments.html"));
+        await fsp.writeFile(path.join(ctx.out, "Amendments.html"), await table(async (rel) => readStaged(ctx.stage, path.join(stage, rel)), async (d) => readReplaced(contentFile(project.root, d))));
+        const bytes = await readReplaced(path.join(ctx.out, "Amendments.html"));
         build.outputs.push({ path: "Amendments.html", version: digest(bytes), size: bytes.length, format: "filing" });
       }
       const zip = writeZip(entries.filter((e) => e.name !== "amendments.json"), new Date(new Date().toDateString()));
@@ -931,7 +931,7 @@ export class Outputs {
     });
 
     await this.step(ctx, "Format check", async () => {
-      const back = readZip(await fsp.readFile(path.join(ctx.out, zipName)));
+      const back = readZip(await readReplaced(path.join(ctx.out, zipName)));
       const same = back.length === entries.filter((e) => e.name !== "amendments.json").length && back.every((e) => digest(e.bytes) === digest(entries.find((x) => x.name === e.name)?.bytes ?? Buffer.alloc(0)));
       ctx.checks.push({ id: "filing-zip", format: "filing", ok: same, detail: same ? `The ZIP reads back as written: ${back.length} files` : "The ZIP does not read back as written" });
       const xml = back.filter((e) => e.name.endsWith(".xml"));

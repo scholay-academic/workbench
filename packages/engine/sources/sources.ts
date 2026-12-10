@@ -29,7 +29,7 @@ import {
   type TextLayer,
 } from "../../core/sources.ts";
 import { OperationError } from "../errors.ts";
-import { digest, replaceChecked } from "../kernel/files.ts";
+import { digest, replaceChecked, readReplaced } from "../kernel/files.ts";
 import type { EventBus } from "../kernel/events.ts";
 import type { Tasks } from "../kernel/tasks.ts";
 import type { Library } from "../library/library.ts";
@@ -120,7 +120,7 @@ export class Sources {
   }
 
   private async readLayer(rec: LayerRecord): Promise<Map<number, PageText>> {
-    const raw = await fs.readFile(path.join(this.library.root, rec.file), "utf8");
+    const raw = await readReplaced(path.join(this.library.root, rec.file), "utf8");
     const out = new Map<number, PageText>();
     for (const line of raw.split("\n").slice(1)) {
       if (!line.trim()) continue;

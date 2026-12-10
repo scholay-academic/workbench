@@ -47,7 +47,7 @@ async function withFiles(fn: (dir: string) => Promise<void>) {
   try {
     await fn(dir);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     (globalThis as any).__scholayLanguage = undefined;
   }
 }
@@ -91,7 +91,7 @@ test("the host refuses a program, an executable and a missing path with an error
   });
 });
 
-test("a document swapped for a link to a script after the engine's check is refused at the host", { skip: process.platform === "win32" }, async () => {
+test("a document swapped for a link to a script after the engine's check is refused at the host", async () => {
   await withFiles(async (dir) => {
     const doc = path.join(dir, "report.pdf");
     const script = path.join(dir, "Start.exe");

@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { EngineClient, type HostHandlers } from "../../packages/protocol/client.ts";
+import { doorAnswers } from "../../packages/protocol/socket.ts";
 import type { EngineLock } from "../../packages/protocol/wire.ts";
 import { dataDirOf, systemOf } from "../../packages/core/platform.ts";
 import { t } from "./i18n.ts";
@@ -79,10 +80,24 @@ function openLog(log: string) {
 
 export type StartOptions = { idleSeconds?: number };
 
+/**
+ * A lock whose process is alive but whose door refuses: the engine that wrote it is gone (ended by the system, which
+ * removes nothing) and another process has its number, as Windows soon gives numbers out again. The engine itself
+ * starts over such a lock (doors/rpc/server.ts, liveLock); so does the command.
+ */
+async function leftBehind(lock: EngineLock | null) {
+  return !!lock && !(await doorAnswers(lock.port));
+}
+
 /** Start an engine for a data folder and wait for its lock. When another one wins the race, its lock is the answer. */
 export async function startEngine(dataDir: string, options: StartOptions = {}): Promise<{ lock: EngineLock; started: boolean }> {
   const running = readLock(dataDir);
-  if (running) return { lock: running, started: false };
+  const past = (await leftBehind(running)) ? running : null;
+  if (running && !past) return { lock: running, started: false };
+  const fresh = () => {
+    const lock = readLock(dataDir);
+    return lock && lock.token !== past?.token ? lock : null;
+  };
   fs.mkdirSync(dataDir, { recursive: true });
   const { args, cwd } = engineCommand();
   const log = engineLogPath(dataDir);
@@ -108,7 +123,7 @@ export async function startEngine(dataDir: string, options: StartOptions = {}): 
       fn();
     };
     const poll = setInterval(() => {
-      const lock = readLock(dataDir);
+      const lock = fresh();
       if (lock)
         finish(() => {
           child.unref();
@@ -117,7 +132,7 @@ export async function startEngine(dataDir: string, options: StartOptions = {}): 
     }, 50);
     const timer = setTimeout(() => finish(() => reject(new Error(said() || t("The engine did not start within {seconds} seconds", { seconds: 30 })))), 30_000);
     child.on("exit", (code) => {
-      const lock = readLock(dataDir);
+      const lock = fresh();
       finish(() => (lock ? resolve({ lock, started: false }) : reject(new Error(said() || t("The engine exited with code {code}", { code: String(code) })))));
     });
     child.on("error", (e) => finish(() => reject(e)));
@@ -155,7 +170,8 @@ async function attach(lock: EngineLock, host: HostHandlers, waitMs = 5000) {
 
 /** Connect to the engine of a data folder, starting it when none runs (as the plugin does) unless told not to. */
 export async function connect(dataDir: string, host: HostHandlers, options: { start: boolean }) {
-  const lock = readLock(dataDir) ?? (options.start ? (await startEngine(dataDir)).lock : null);
+  let lock = readLock(dataDir);
+  if ((!lock || (await leftBehind(lock))) && options.start) lock = (await startEngine(dataDir)).lock;
   if (!lock) return null;
   return await attach(lock, host);
 }

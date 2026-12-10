@@ -28,6 +28,7 @@ import {
 } from "../../../protocol/wire.ts";
 import type { Link } from "../rpc/server.ts";
 import { OperationError } from "../../errors.ts";
+import { writePrivateFileSync } from "../../kernel/platform.ts";
 
 export const servePath = (dataDir: string) => path.join(dataDir, "serve.json");
 
@@ -99,7 +100,7 @@ export async function startServed(o: ServedOptions & {
   let staticRoot: string | null = null;
   if (o.staticDir) {
     try {
-      staticRoot = fs.realpathSync(path.resolve(o.staticDir));
+      staticRoot = fs.realpathSync.native(path.resolve(o.staticDir));
     } catch {
       staticRoot = null;
     }
@@ -235,7 +236,7 @@ ${wrong ? `<p role="alert">${say(tr("That is not the session token."))}</p>` : "
     let file = path.join(staticRoot, ...segments);
     try {
       if (fs.statSync(file).isDirectory()) file = path.join(file, "index.html");
-      const real = fs.realpathSync(file);
+      const real = fs.realpathSync.native(file);
       if (real !== staticRoot && !real.startsWith(staticRoot + path.sep)) return plain(req, res, 404, tr("Not found"));
       const stat = fs.statSync(real);
       if (!stat.isFile()) return plain(req, res, 404, tr("Not found"));
@@ -394,7 +395,7 @@ ${wrong ? `<p role="alert">${say(tr("That is not the session token."))}</p>` : "
   const file = servePath(o.dataDir);
   let closing: Promise<void> | null = null;
   fs.rmSync(file, { force: true });
-  fs.writeFileSync(file, JSON.stringify(lock), { flag: "wx", mode: 0o600 });
+  writePrivateFileSync(file, JSON.stringify(lock), { exclusive: true });
 
   return {
     port,

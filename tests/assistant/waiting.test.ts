@@ -208,6 +208,6 @@ test("a session the engine's stop cut off is named as such on the next start, st
   } finally {
     await door.close();
     again.close();
-    await fs.rm(s.root, { recursive: true, force: true });
+    await fs.rm(s.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

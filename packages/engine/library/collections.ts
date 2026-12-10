@@ -6,7 +6,7 @@
  * figure that points at a moved record's file still opens. Moving back is
  * exact, from the record itself.
  */
-import fs from "node:fs";
+import { existsReplaced } from "../kernel/files.ts";
 import path from "node:path";
 import { placeRecord, type Placement, type ProjectHoldings } from "../../core/collections.ts";
 import type { Item, Link } from "../../core/records.ts";
@@ -31,13 +31,15 @@ export class Collections {
       const h: ProjectHoldings = { id: p.id, name: p.name, manuscripts: [], datasets: [], deliveries: [], present: [] };
       try {
         const { project, config } = await this.engine.projects.open(p.id);
-        h.present = (asked.get(p.id) ?? []).filter((rel) => {
+        // existsReplaced, not existsSync: on Windows a file the engine is replacing can briefly look absent.
+        const present = await Promise.all((asked.get(p.id) ?? []).map(async (rel) => {
           try {
-            return fs.existsSync(projectPath(project.root, rel));
+            return await existsReplaced(projectPath(project.root, rel));
           } catch {
             return false;
           }
-        });
+        }));
+        h.present = (asked.get(p.id) ?? []).filter((_, i) => present[i]);
         if (config.importedFrom) h.earlier = config.importedFrom.root;
         for (const m of config.manuscripts) {
           const files = [m.file];

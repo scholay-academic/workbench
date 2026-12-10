@@ -48,3 +48,21 @@ export class EngineClient extends EngineConnection {
     }
   }
 }
+
+/**
+ * Whether a door takes a connection on the loopback. A refusal is final; anything else (a timeout, another error)
+ * counts as an answer, so a slow engine is never taken for a gone one. The wait is long enough for a Windows that
+ * tries a refused loopback connection again before it reports the refusal (a second or two on some versions).
+ */
+export function doorAnswers(port: number, waitMs = 5000) {
+  return new Promise<boolean>((resolve) => {
+    const socket = net.connect({ port, host: "127.0.0.1" });
+    const done = (answers: boolean) => {
+      socket.destroy();
+      resolve(answers);
+    };
+    socket.setTimeout(waitMs, () => done(true));
+    socket.once("connect", () => done(true));
+    socket.once("error", (e: NodeJS.ErrnoException) => done(e.code !== "ECONNREFUSED"));
+  });
+}

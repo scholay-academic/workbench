@@ -35,7 +35,7 @@ function dataDirOf(system, home, env) {
 const dataDir = dataDirOf(process.platform === "darwin" || process.platform === "win32" ? process.platform : "linux", os.homedir(), process.env);
 const real = (p) => {
   try {
-    return fs.realpathSync(p);
+    return fs.realpathSync.native(p);
   } catch {
     return path.resolve(p);
   }
@@ -46,11 +46,30 @@ const inside = (root, p) => {
   const rel = path.relative(real(root), p);
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 };
+/**
+ * A file of the engine's, or null. On Windows the engine replacing the file by rename can make it look absent
+ * (ENOENT) or refused (EPERM) for a moment (docs/design/replacing-files.md; packages/engine/kernel/files.ts, "Reading a file while it is
+ * replaced"); this process cannot see the engine's replaces, so such a failure is tried again a few times, for
+ * up to about 40 ms, before the file counts as absent. Only a missing session or engine waits that long. On every
+ * system the engine creates its lock and then fills it (on Windows closing its access list in between), so a file
+ * that does not parse is read again too, for up to about a second, before it counts as absent.
+ */
 const readJson = (file) => {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
+  for (let attempt = 0, unparsed = 0; ; attempt++) {
+    let text;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch (e) {
+      if (process.platform !== "win32" || attempt >= 4 || !["ENOENT", "EPERM", "EACCES", "EBUSY"].includes(e?.code)) return null;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4 * (attempt + 1));
+      continue;
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      if (++unparsed > 40) return null;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
   }
 };
 
@@ -73,7 +92,6 @@ const noEngine = "Scholay's engine is not running. Ask the person to open Obsidi
 
 let engine = null; // { key, call, socket }
 let nextId = 1;
-const waiting = new Map();
 let idle = null;
 
 function connect(t) {
@@ -81,6 +99,9 @@ function connect(t) {
   if (engine && engine.key === key) return engine.ready;
   engine?.socket.destroy();
   const socket = net.connect({ port: t.port, host: "127.0.0.1" });
+  // Each connection answers its own calls: a connection let go of when the session changed may close after the
+  // next one has sent its first call (on Windows it often does), and must not take that call with it.
+  const waiting = new Map();
   const mine = { key, socket, ready: null };
   engine = mine;
   mine.ready = new Promise((resolve, reject) => {

@@ -15,7 +15,7 @@ import path from "node:path";
 import { z } from "zod/v4";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest, parseCsv, readJson } from "../kernel/files.ts";
+import { atomicJson, digest, parseCsv, readJson, readReplaced, statReplaced } from "../kernel/files.ts";
 import { projectPath } from "./config.ts";
 import { LinkRuleError, checkPin, normalizeUrl, pinnedUrl, titleFromUrl, type Pin } from "../../core/web-links.ts";
 
@@ -75,9 +75,9 @@ async function table(root: string, rel: string) {
   } catch {
     throw new OperationError("refused", tr("The path leaves the project"));
   }
-  const stat = await fs.stat(full).catch(() => null);
+  const stat = await statReplaced(full).catch(() => null);
   if (!stat?.isFile() || stat.size > maxBytes) throw new OperationError("invalid_input", tr("Choose a CSV file of at most 40 MB"));
-  const bytes = await fs.readFile(full);
+  const bytes = await readReplaced(full);
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -133,7 +133,7 @@ export function registerDataset(root: string, rel: string): Promise<DatasetVersi
     } catch (e: any) {
       if (e.code !== "EEXIST") throw e;
     }
-    if (digest(await fs.readFile(frozen)) !== version) throw new OperationError("conflict", tr("The registered dataset snapshot changed; restore it before writing"));
+    if (digest(await readReplaced(frozen)) !== version) throw new OperationError("conflict", tr("The registered dataset snapshot changed; restore it before writing"));
     if (!found) {
       // Every dataset is for writing; a newer version of the same file takes over from the one before it.
       const earlier = versions.filter((v) => v.sourcePath === rel).sort((a, b) => b.registeredAt - a.registeredAt)[0];

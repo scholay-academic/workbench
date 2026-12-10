@@ -415,7 +415,7 @@ test("on restart, queued jobs were not run and running jobs are uncertain", asyn
     assert.equal(again.assistant.job(waiting.id).state, "interrupted");
   } finally {
     again.close();
-    await fs.rm(s.root, { recursive: true, force: true });
+    await fs.rm(s.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -447,7 +447,7 @@ test("an outside session the engine's stop cut off holds the project's turns unt
   } finally {
     await door.close();
     again.close();
-    await fs.rm(s.root, { recursive: true, force: true });
+    await fs.rm(s.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

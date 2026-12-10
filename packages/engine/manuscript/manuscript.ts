@@ -10,7 +10,7 @@ import { chapterTitle, sourceBlocks, wordCount, type BuildRun, type ChangeInput,
 import { manuscriptHistory, recordedDigests, recordedPaths, rowBefore, textSources, type HeadFile } from "../../core/history.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest, isWithin, readJson, safePath } from "../kernel/files.ts";
+import { atomicJson, digest, isWithin, readJson, safePath, readReplaced, statReplaced } from "../kernel/files.ts";
 import type { EventBus } from "../kernel/events.ts";
 import { configFile, dumpManuscriptFile, isProtected, manuscriptEntry, projectPath, readManuscriptFile, storedConfig, alwaysProtected, type ProjectConfig } from "../projects/config.ts";
 import { manuscriptParts } from "../../core/genres.ts";
@@ -93,10 +93,10 @@ export class Manuscripts {
     if (staged !== null) return { path: rel, text: staged, staged: true };
     const { project } = await this.open(id);
     const full = projectPath(project.root, rel);
-    const stat = await fs.stat(full).catch(() => null);
+    const stat = await statReplaced(full).catch(() => null);
     if (!stat?.isFile()) throw new OperationError("not_found", tr("There is no file {path}"), { path: rel });
     if (stat.size > 5_000_000) throw new OperationError("refused", tr("The file is too large to read whole: {path}"), { path: rel });
-    return { path: rel, text: await fs.readFile(full, "utf8"), staged: false };
+    return { path: rel, text: await readReplaced(full, "utf8"), staged: false };
   }
 
   /** The change set a turn gathered, if it has one open. */
@@ -153,7 +153,7 @@ export class Manuscripts {
       if (entry.format === "file") out.add(entry.file);
       else for (const f of await this.manuscriptSources(project.root, { format: entry.format, file: entry.file }, await this.pictureRoles(config.genre)).catch(() => [entry.file])) out.add(f);
     }
-    if (await fs.stat(path.join(project.root, purposesFile)).catch(() => null)) out.add(purposesFile);
+    if (await statReplaced(path.join(project.root, purposesFile)).catch(() => null)) out.add(purposesFile);
     return [...out];
   }
 
@@ -179,7 +179,7 @@ export class Manuscripts {
       out.add(entry);
       const generated = new Set(Object.values(m.typesetting?.inputs ?? {}));
       for (const c of await chapterOrder(project.root, entry).catch(() => [])) if (!generated.has(c.path)) out.add(c.path);
-      const main = await fs.readFile(projectPath(project.root, entry), "utf8").catch(() => "");
+      const main = await readReplaced(projectPath(project.root, entry), "utf8").catch(() => "");
       for (const b of main.matchAll(/\\(?:bibliography|addbibresource)\{([^}]+)\}/g))
         for (const name of b[1].split(","))
           out.add(path.posix.join(path.posix.dirname(entry), name.trim().endsWith(".bib") ? name.trim() : `${name.trim()}.bib`));
@@ -207,7 +207,7 @@ export class Manuscripts {
           : [];
     const out = [];
     for (const { path: p, role } of parts) {
-      const text = await fs.readFile(projectPath(project.root, p), "utf8").catch(() => null);
+      const text = await readReplaced(projectPath(project.root, p), "utf8").catch(() => null);
       // A form (a patent's request, YAML data) is titled by its own title field and has no words of text.
       const form = /\.ya?ml$/i.test(p);
       out.push({
@@ -284,7 +284,7 @@ export class Manuscripts {
       } catch {
         continue;
       }
-      if (!(await fs.stat(full).catch(() => null))) {
+      if (!(await statReplaced(full).catch(() => null))) {
         watched.sources.push(p);
         known[p] = v;
       }
@@ -337,13 +337,13 @@ export class Manuscripts {
       if (!/\.(png|jpe?g|svg|pdf)$/i.test(rel)) throw new OperationError("refused", tr("A proposal can bring a figure: PNG, JPEG, SVG or PDF"));
       if (targets.has(rel.toLowerCase())) throw new OperationError("invalid_input", tr("Two files of the proposal have the same place"));
       targets.add(rel.toLowerCase());
-      if (await fs.stat(target).catch(() => null)) throw new OperationError("conflict", tr("The file already exists: {path}"), { path: rel });
+      if (await statReplaced(target).catch(() => null)) throw new OperationError("conflict", tr("The file already exists: {path}"), { path: rel });
       const dir = await this.candidateFolder(id, f.candidate);
       const source = path.resolve(dir, f.file);
       const real = await fs.realpath(source).catch(() => null);
-      if (!real || !isWithin(await fs.realpath(dir), real) || !(await fs.stat(real)).isFile())
+      if (!real || !isWithin(await fs.realpath(dir), real) || !(await statReplaced(real)).isFile())
         throw new OperationError("not_found", tr("The candidate has no such file: {path}"), { path: f.file });
-      const bytes = await fs.readFile(real);
+      const bytes = await readReplaced(real);
       if (bytes.length > 20_000_000) throw new OperationError("refused", tr("A figure a proposal brings is at most 20 MB"));
       out.push({ file: { path: rel, candidate: f.candidate, file: f.file, version: digest(bytes), size: bytes.length }, bytes });
     }
@@ -386,7 +386,7 @@ export class Manuscripts {
     const after = await this.changes.preview(root, change).catch(() => null);
     if (!after) return;
     const files = await Promise.all(
-      after.map(async (f) => ({ path: f.path, before: await fs.readFile(projectPath(root, f.path), "utf8").catch(() => null), after: f.after })),
+      after.map(async (f) => ({ path: f.path, before: await readReplaced(projectPath(root, f.path), "utf8").catch(() => null), after: f.after })),
     );
     await this.citationGuard(id, files);
   }
@@ -424,9 +424,9 @@ export class Manuscripts {
       try {
         for (const [i, f] of files.entries()) {
           const target = projectPath(project.root, f.path);
-          const bytes = await fs.readFile(path.join(stash, String(i))).catch(() => null);
+          const bytes = await readReplaced(path.join(stash, String(i))).catch(() => null);
           if (!bytes || digest(bytes) !== f.version) throw new OperationError("conflict", tr("The file kept with this proposal is gone or changed: {path}"), { path: f.path });
-          const there = await fs.readFile(target).catch(() => null);
+          const there = await readReplaced(target).catch(() => null);
           // The same file already in place (an acceptance that was interrupted) is not written again.
           if (there && digest(there) === f.version) continue;
           if (there) throw new OperationError("conflict", tr("The file already exists: {path}"), { path: f.path });
@@ -523,7 +523,7 @@ export class Manuscripts {
   private async sameFile(root: string, rel: string) {
     const identity = async (p: string) => {
       const full = await safePath(root, p, true).catch(() => null);
-      const stat = full ? await fs.stat(full).catch(() => null) : null;
+      const stat = full ? await statReplaced(full).catch(() => null) : null;
       return full ? { full, dev: stat?.dev ?? null, ino: stat?.ino ?? null } : null;
     };
     const target = await identity(rel);
@@ -554,7 +554,7 @@ export class Manuscripts {
     for (const p of recordedPaths(changes, builds)) {
       try {
         const file = projectPath(project.root, p);
-        const [bytes, stat] = await Promise.all([fs.readFile(file), fs.stat(file)]);
+        const [bytes, stat] = await Promise.all([readReplaced(file), statReplaced(file)]);
         head[p] = { version: digest(bytes), modifiedAt: stat.mtimeMs };
       } catch {
         head[p] = { version: "", modifiedAt: Date.now() };
@@ -614,8 +614,8 @@ export class Manuscripts {
     // A request is a form, YAML data; every other part is Markdown.
     const ext = role === "request" ? "yaml" : "md";
     let rel = path.posix.join(partDir, `${next}-${slug}.${ext}`);
-    for (let n = 2; files.includes(rel) || (await fs.stat(projectPath(project.root, path.posix.join(dir, rel))).catch(() => null)); n++) rel = path.posix.join(partDir, `${next}-${slug}-${n}.${ext}`);
-    const yamlText = await fs.readFile(projectPath(project.root, yamlRel), "utf8");
+    for (let n = 2; files.includes(rel) || (await statReplaced(projectPath(project.root, path.posix.join(dir, rel))).catch(() => null)); n++) rel = path.posix.join(partDir, `${next}-${slug}-${n}.${ext}`);
+    const yamlText = await readReplaced(projectPath(project.root, yamlRel), "utf8");
     const after = named ? { ...m, parts: [...m.parts!, { file: rel, role: role! }] } : { ...m, chapters: [...m.chapters, rel] };
     const change = await this.propose(
       id,
@@ -659,7 +659,7 @@ export class Manuscripts {
         title = title ?? m?.title ?? null;
         parts = e.format === "markdown" ? manuscriptParts(m ?? { chapters: [] }).length : (await this.chapters(id, e.id).catch(() => [])).length;
       }
-      const missing = !(await fs.stat(projectPath(project.root, e.file)).catch(() => null));
+      const missing = !(await statReplaced(projectPath(project.root, e.file)).catch(() => null));
       out.push({ ...e, title: title ?? path.posix.basename(e.file), parts, missing, outdated: e.role === "companion" && e.anchor ? behind(e.anchor) : null });
     }
     return out;
@@ -674,7 +674,7 @@ export class Manuscripts {
   /** The configuration written by Scholay itself, and told to the gate so that it is not held as an outside edit. */
   private async writeConfig(root: string, config: ProjectConfig) {
     await atomicJson(path.join(root, configFile), storedConfig(config));
-    await this.gate.record(root, [{ path: configFile, digest: digest(await fs.readFile(path.join(root, configFile))) }]);
+    await this.gate.record(root, [{ path: configFile, digest: digest(await readReplaced(path.join(root, configFile))) }]);
   }
 
   /**
@@ -701,13 +701,13 @@ export class Manuscripts {
         throw new OperationError("refused", tr("The path leaves the project"));
       }
       if (!rel || rel.startsWith(".") || isProtected(config, rel)) throw new OperationError("refused", tr("A file manuscript is a file of the project outside its protected folders"));
-      if (!(await fs.stat(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project"));
+      if (!(await statReplaced(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project"));
       if (config.manuscripts.some((m) => m.file === rel)) throw new OperationError("conflict", tr("That file is already a manuscript of the project"));
       file = rel;
     } else {
       const dir = `manuscript/companions/${mid}`;
       file = `${dir}/manuscript.yaml`;
-      if (await fs.stat(projectPath(project.root, dir)).catch(() => null)) throw new OperationError("conflict", tr("The file already exists: {path}"), { path: dir });
+      if (await statReplaced(projectPath(project.root, dir)).catch(() => null)) throw new OperationError("conflict", tr("The file already exists: {path}"), { path: dir });
       const part = `01-${mid}.md`;
       const change = await this.propose(
         id,
@@ -762,7 +762,7 @@ export class Manuscripts {
     const rows = manuscriptHistory(changes, builds);
     for (const source of textSources(rows, changes, rowId, rel)) {
       if (source.from === "disk") {
-        const text = await fs.readFile(projectPath(project.root, rel), "utf8").catch(() => null);
+        const text = await readReplaced(projectPath(project.root, rel), "utf8").catch(() => null);
         if (text !== null) return { path: rel, text, origin: "disk" as const, blocks: sourceBlocks(text, rel).map((b) => ({ kind: b.kind, text: b.text })) };
         continue;
       }
@@ -818,7 +818,7 @@ export class Manuscripts {
 
 /** The files a part shows that lie in the project: by their path from the part, from the manuscript, or from the project. */
 async function partPictures(root: string, part: string) {
-  const text = await fs.readFile(projectPath(root, part), "utf8").catch(() => null);
+  const text = await readReplaced(projectPath(root, part), "utf8").catch(() => null);
   if (text === null) return [];
   const out: string[] = [];
   for (const name of markdownImages(text)) {
@@ -829,7 +829,7 @@ async function partPictures(root: string, part: string) {
       } catch {
         continue;
       }
-      if ((await fs.stat(full).catch(() => null))?.isFile()) {
+      if ((await statReplaced(full).catch(() => null))?.isFile()) {
         out.push(rel);
         break;
       }

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { atomicJson, readJson, safePath, digest } from "../kernel/files.ts";
+import { atomicJson, readJson, safePath, digest, renameOver, readReplaced, statReplaced } from "../kernel/files.ts";
 import { readConfig, isProtected } from "../projects/config.ts";
 import {
   ChangeInputSchema,
@@ -158,7 +158,7 @@ export class ChangeService {
       throw new IneligiblePath("This path is protected; create a new working version", "protected");
     if (!/\.(tex|bib|sty|cls|css|md|txt|csv|json|py|yaml|yml)$/.test(actual))
       throw new IneligiblePath("A proposed change can only edit text files", "not_text");
-    const stat = await fs.stat(full).catch((e) => {
+    const stat = await statReplaced(full).catch((e) => {
       if (missing && e.code === "ENOENT") return null;
       throw e;
     });
@@ -273,7 +273,7 @@ export class ChangeService {
             `A new file takes one edit with its whole text: ${rel}`,
           );
         const full = await this.eligible(root, rel, true);
-        if (await fs.stat(full).catch(() => null))
+        if (await statReplaced(full).catch(() => null))
           throw new Error(
             `The file already exists: ${rel}. Read it and propose an edit instead.`,
           );
@@ -287,7 +287,7 @@ export class ChangeService {
         continue;
       }
       const full = await this.eligible(root, rel),
-        text = await fs.readFile(full, "utf8"),
+        text = await readReplaced(full, "utf8"),
         version = digest(text);
       if (edits.some((e) => e.version !== version))
         throw new Error(
@@ -403,7 +403,7 @@ export class ChangeService {
         await this.hooks.beforeAccept?.(root);
         await guard();
         const full = await this.eligible(root, input.path);
-        const current = await fs.readFile(full, "utf8");
+        const current = await readReplaced(full, "utf8");
         const version = digest(current);
         if (version !== input.version)
           throw new HandWriteConflict(input.path, version);
@@ -523,7 +523,7 @@ export class ChangeService {
       if (!w.anchors?.length) continue;
       // A later human edit must be resolved by the normal conservative locator.
       if (
-        digest(await fs.readFile(await this.eligible(root, w.path))) !==
+        digest(await readReplaced(await this.eligible(root, w.path))) !==
         w.result
       )
         continue;
@@ -585,12 +585,12 @@ export class ChangeService {
       return;
     }
     const full = await this.eligible(root, rel),
-      current = await fs.readFile(full);
+      current = await readReplaced(full);
     if (digest(current) !== expected)
       throw new Error("An outside change was found before writing; stopped");
     const temp = full + ".scholay-" + randomUUID();
     try {
-      const mode = (await fs.stat(full)).mode;
+      const mode = (await statReplaced(full)).mode;
       const handle = await fs.open(temp, "wx", mode);
       try {
         await handle.writeFile(text);
@@ -598,9 +598,9 @@ export class ChangeService {
       } finally {
         await handle.close();
       }
-      if (digest(await fs.readFile(full)) !== expected)
+      if (digest(await readReplaced(full)) !== expected)
         throw new Error("An outside change was found during writing; stopped");
-      await fs.rename(temp, full);
+      await renameOver(temp, full);
     } finally {
       await fs.rm(temp, { force: true });
     }
@@ -611,13 +611,13 @@ export class ChangeService {
       if (w.version === NEW_FILE) {
         // Undoing a file this change created removes it, unless it was edited since.
         const full = await this.eligible(root, w.path, true),
-          made = await fs.readFile(full).catch(() => null);
+          made = await readReplaced(full).catch(() => null);
         if (made && digest(made) === w.result) await fs.rm(full);
         else if (made) conflict = true;
         continue;
       }
       const current = digest(
-        await fs.readFile(await this.eligible(root, w.path)),
+        await readReplaced(await this.eligible(root, w.path)),
       );
       if (current === w.result)
         await this.write(root, w.path, w.before, current);

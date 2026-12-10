@@ -1,8 +1,12 @@
+import assert from "node:assert/strict";
+import { statSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Engine } from "../packages/engine/engine.ts";
 import type { Host, HostFunction } from "../packages/engine/catalogue.ts";
+import { keptAccountsOf } from "../packages/core/platform.ts";
+import { windowsAccessOf, windowsAccountSid } from "../packages/engine/kernel/platform.ts";
 
 /** A host that answers each function from a script, and records what it was asked. */
 export function scriptedHost(answers: Partial<Record<HostFunction, (p: any) => unknown>> = {}) {
@@ -60,3 +64,20 @@ export const blankItem = (title: string, more: Record<string, unknown> = {}) => 
   metadata: {},
   ...more,
 });
+
+/**
+ * A file only the person's own account can read: mode 0600 on macOS and Linux; on Windows, where a mode means
+ * nothing, an access list that inherits nothing and lets in the account, the system and Administrators (who read
+ * every file there, as root does elsewhere) and no one else.
+ */
+export function assertOwnerOnly(file: string) {
+  if (process.platform !== "win32") {
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    return;
+  }
+  const kept = keptAccountsOf(windowsAccountSid());
+  const access = windowsAccessOf(file);
+  assert.equal(access.inherits, false, `${file} inherits its folder's access list`);
+  assert.ok(access.allowed.includes(kept[0]), `${file} lets in: ${access.allowed.join(", ")}`);
+  assert.deepEqual(access.allowed.filter((sid) => !kept.includes(sid)), [], `${file} lets in other accounts`);
+}

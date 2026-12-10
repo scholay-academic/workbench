@@ -10,7 +10,7 @@ import { Tasks } from "../../packages/engine/kernel/tasks.ts";
 async function fixture() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-tasks-"));
   const store = new Store(path.join(root, "s.sqlite"));
-  return { root, store, close: async () => { store.close(); await fs.rm(root, { recursive: true, force: true }); } };
+  return { root, store, close: async () => { store.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 
 test("the same key is never run twice; a failed one can be run again", async () => {

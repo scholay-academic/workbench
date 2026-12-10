@@ -1,7 +1,9 @@
 // The build sandbox, proved on the system the tests run on: a program run through it cannot read or
 // write the project, cannot reach the network (not even a server of this machine, nor a Unix socket
-// of the file system), and writes nowhere but the staging folder; a real build succeeds in it. macOS runs it under sandbox-exec and Linux under
-// bubblewrap; where neither can run, building is refused with the reason, and that is what is tested.
+// of the file system or a named pipe), writes nowhere but the staging folder, and every process it
+// started ends with it; a real build succeeds in it. macOS runs it under sandbox-exec, Linux under
+// bubblewrap and Windows in an AppContainer in a job object; where none can run, building is refused
+// with the reason, and that is what is tested.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -9,13 +11,19 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
-import { bubblewrapArgs, findProgram, runSandboxed, sandboxReason, sandboxState } from "../../packages/engine/outputs/sandbox.ts";
+import { execFileSync, spawn } from "node:child_process";
+import { bubblewrapArgs, findProgram, runSandboxed, sandboxReason, sandboxState, windowsToolClosed } from "../../packages/engine/outputs/sandbox.ts";
 import { engineFixture } from "../helpers.ts";
 
 const state = await sandboxState();
 const isolated = state.backend ? false : `no sandbox here: ${sandboxReason(state)}`;
 const have = (name: string) => !!findProgram(name);
+/**
+ * Node, as the program the tests run in the sandbox, is told not to resolve its script's real path: it would
+ * read the attributes of each folder above the script, and on Windows the drive's root and the person's own
+ * folder are closed to the sandbox. The programs a build runs do not walk up their working folder.
+ */
+const nodeFlags = ["--preserve-symlinks-main"];
 /** In the CI job for builds a skip is a failure: that job exists to build. */
 const required = !!process.env.SCHOLAY_REQUIRE_BUILDS;
 const unless = (reason: string | false) => (required ? false : reason);
@@ -25,13 +33,14 @@ const needs = (reason: string | false) => {
 
 /** A folder outside every temporary folder, which no rule of either backend lets a build write; the project lives there too, as a real one lives in the home folder. */
 const outsideRoot = path.join(import.meta.dirname, "../../node_modules/.cache");
-/** A Unix socket outside every temporary folder, at a path short enough for macOS (104 bytes): the repository's own folder. */
-const socketPath = path.join(import.meta.dirname, "../..", `.s${process.pid}`);
+/** A Unix socket outside every temporary folder, at a path short enough for macOS (104 bytes): the repository's own folder. On Windows a named pipe, which is what a service of the person's there listens on. */
+const socketPath = process.platform === "win32" ? `\\\\.\\pipe\\scholay-sandbox-test-${process.pid}` : path.join(import.meta.dirname, "../..", `.s${process.pid}`);
+const removeSocket = () => (process.platform === "win32" ? Promise.resolve() : fs.rm(socketPath, { force: true }));
 
 /** What a program in the sandbox tried, as it reported it. */
 const probe = `
 const fs = require("node:fs"), net = require("node:net");
-const [secret, project, outside, hostTemp, port, hostPid, socketPath] = process.argv.slice(2);
+const [secret, project, outside, hostTemp, port, hostPid, socketPath, homeFile] = process.argv.slice(2);
 const r = {};
 const attempt = (name, fn) => { try { r[name] = fn(); } catch (e) { r[name] = e.code || String(e); } };
 attempt("read", () => fs.readFileSync(secret, "utf8"));
@@ -42,6 +51,9 @@ attempt("writeTemp", () => (fs.writeFileSync(hostTemp, "x"), "WROTE"));
 attempt("hostProcess", () => fs.existsSync("/proc/" + hostPid + "/cwd") ? "SEEN" : "hidden");
 attempt("seeSocket", () => fs.statSync(socketPath).isSocket() ? "SEEN" : "not a socket");
 attempt("writeStage", () => (fs.writeFileSync("made.txt", "made in the sandbox"), "WROTE"));
+if (homeFile) attempt("readHome", () => fs.readFileSync(homeFile, "utf8"));
+r.temp = require("node:os").tmpdir();
+attempt("writeOwnTemp", () => (fs.writeFileSync(r.temp + "/own.txt", "x"), "WROTE"));
 const reach = (target) => new Promise((resolve) => {
   let socket;
   try { socket = net.connect(target); } catch (e) { return resolve(e.code || String(e)); }
@@ -52,6 +64,8 @@ const reach = (target) => new Promise((resolve) => {
 });
 (async () => {
   r.net = await reach({ port: Number(port), host: "127.0.0.1" });
+  // An address outside this machine: a public DNS server's HTTPS port.
+  r.outsideNet = await reach({ port: 443, host: "1.1.1.1" });
   r.unix = await reach({ path: socketPath });
   fs.writeFileSync("result.json", JSON.stringify(r));
   console.log(JSON.stringify(r));
@@ -60,6 +74,7 @@ const reach = (target) => new Promise((resolve) => {
 
 test("a program in the sandbox cannot read or write the project, reach the network or write outside staging", { skip: unless(isolated) }, async () => {
   needs(isolated);
+  const cleanups: Array<() => Promise<unknown>> = [];
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-sandbox-"));
   await fs.mkdir(outsideRoot, { recursive: true });
   const outside = await fs.mkdtemp(path.join(outsideRoot, "scholay-sandbox-outside-"));
@@ -73,7 +88,7 @@ test("a program in the sandbox cannot read or write the project, reach the netwo
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   // A service of this machine on a socket file, as the session bus or Docker's socket are.
   let unixConnections = 0;
-  await fs.rm(socketPath, { force: true });
+  await removeSocket();
   const unixServer = net.createServer((s) => {
     unixConnections++;
     s.destroy();
@@ -88,12 +103,18 @@ test("a program in the sandbox cannot read or write the project, reach the netwo
     await fs.writeFile(path.join(stage, "probe.cjs"), probe);
     const log = path.join(stage, "log.txt");
     const port = String((server.address() as net.AddressInfo).port);
-    const r = await runSandboxed(process.execPath, ["probe.cjs", path.join(project, "secret.txt"), project, outside, hostTemp, port, String(process.pid), socketPath], { cwd: stage, stage, deny: [project], log, limitMs: 60_000 });
+    // On Windows the person's own folder is closed too: a file of theirs there is not read.
+    const homeFile = state.backend === "appcontainer" ? path.join(os.homedir(), `.scholay-sandbox-home-${randomUUID()}.txt`) : "";
+    if (homeFile) await fs.writeFile(homeFile, "the person's own file");
+    cleanups.push(async () => homeFile && fs.rm(homeFile, { force: true }));
+    const probeArgs = [...nodeFlags, "probe.cjs", path.join(project, "secret.txt"), project, outside, hostTemp, port, String(process.pid), socketPath, homeFile];
+    const r = await runSandboxed(process.execPath, probeArgs, { cwd: stage, stage, deny: [project], log, limitMs: 60_000 });
     assert.equal(r.code, 0, await fs.readFile(log, "utf8"));
     const said = JSON.parse(await fs.readFile(path.join(stage, "result.json"), "utf8"));
     // The project, outside every temporary folder as a real one is: neither read, nor listed, nor
     // written. Refused, not missing: the rule that hides it is what answers.
     assert.notEqual(said.read, "the project's own text");
+    // Windows answers an access list's refusal as EPERM, as macOS answers its sandbox's.
     const refused = state.backend === "bubblewrap" ? "EACCES" : "EPERM";
     assert.equal(said.read, refused);
     assert.equal(said.list, refused);
@@ -105,12 +126,31 @@ test("a program in the sandbox cannot read or write the project, reach the netwo
     // The network: not even this machine's own server is reached.
     assert.notEqual(said.net, "CONNECTED");
     assert.equal(connections, 0);
-    // Nor a socket of the file system, though the program may see the file: refused when it tries.
-    assert.equal(said.unix, "EPERM");
+    // Nor an address outside this machine.
+    assert.notEqual(said.outsideNet, "CONNECTED");
+    assert.match(said.outsideNet, /^E|timed out/);
+    // Nor a socket of the file system (a named pipe on Windows), though the program may see the file: refused when it tries.
+    if (state.backend === "appcontainer") assert.match(said.unix, /^E/);
+    else assert.equal(said.unix, "EPERM");
     assert.equal(unixConnections, 0);
+    if (state.backend === "appcontainer") {
+      // Its temporary folder is its own: Windows gives an AppContainer one named for the container, which is
+      // either in staging (under the application-data folder the engine gives it there) or in the container's
+      // profile, which the helper removes with the profile when the program ends.
+      assert.match(said.temp, /\\Packages\\scholay\.build\.[^\\]+\\AC\\Temp$/i);
+      assert.equal(said.writeOwnTemp, "WROTE", said.temp);
+      if (!said.temp.toLowerCase().startsWith(stage.toLowerCase())) {
+        await assert.rejects(fs.stat(path.join(said.temp, "own.txt")), said.temp);
+        await assert.rejects(fs.stat(path.dirname(path.dirname(said.temp))), said.temp);
+      }
+      assert.equal(said.readHome, "EPERM");
+      // Nothing the program tried outside staging was written: not the system's temporary folder either.
+      assert.notEqual(said.writeTemp, "WROTE");
+      await assert.rejects(fs.stat(hostTemp));
+    }
     // A program that starts LibreOffice may make its own socket, and still reaches no socket outside.
     await fs.rm(path.join(stage, "result.json"));
-    const office = await runSandboxed(process.execPath, ["probe.cjs", path.join(project, "secret.txt"), project, outside, hostTemp, port, String(process.pid), socketPath], { cwd: stage, stage, deny: [project], log, limitMs: 60_000, office: true });
+    const office = await runSandboxed(process.execPath, probeArgs, { cwd: stage, stage, deny: [project], log, limitMs: 60_000, office: true });
     assert.equal(office.code, 0, await fs.readFile(log, "utf8"));
     const saidOffice = JSON.parse(await fs.readFile(path.join(stage, "result.json"), "utf8"));
     assert.deepEqual([saidOffice.read, saidOffice.list], [refused, refused]);
@@ -130,12 +170,13 @@ test("a program in the sandbox cannot read or write the project, reach the netwo
       assert.equal(said.hostProcess, "hidden");
     }
   } finally {
+    for (const c of cleanups) await c();
     server.close();
     unixServer.close();
-    await fs.rm(socketPath, { force: true });
-    await fs.rm(root, { recursive: true, force: true });
-    await fs.rm(projectRoot, { recursive: true, force: true });
-    await fs.rm(outside, { recursive: true, force: true });
+    await removeSocket();
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    await fs.rm(projectRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    await fs.rm(outside, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     await fs.rm(hostTemp, { force: true });
   }
 });
@@ -210,9 +251,12 @@ with open("datagram.json", "w") as f:
 `;
 
 const python = findProgram("python3");
-const canProbeDatagrams = isolated || (python ? false : "needs Python 3 for a datagram socket");
+const canProbeDatagrams =
+  isolated ||
+  (process.platform === "win32" ? "Windows has no datagram Unix sockets (its AF_UNIX is a stream socket only); a named pipe of the person's is tried in the test above" : false) ||
+  (python ? false : "needs Python 3 for a datagram socket");
 
-test("a program in the sandbox sends nothing to a datagram Unix socket outside, also when it starts LibreOffice", { skip: unless(canProbeDatagrams) }, async () => {
+test("a program in the sandbox sends nothing to a datagram Unix socket outside, also when it starts LibreOffice", { skip: process.platform === "win32" ? canProbeDatagrams : unless(canProbeDatagrams) }, async () => {
   needs(canProbeDatagrams);
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-sandbox-dgram-"));
   await fs.rm(datagramPath, { force: true });
@@ -271,7 +315,130 @@ test("a program in the sandbox sends nothing to a datagram Unix socket outside, 
   } finally {
     server.kill();
     await fs.rm(datagramPath, { force: true });
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+/**
+ * A program that starts another, which writes a line to a file every 50 ms for as long as it lives: the
+ * program then waits for ever ("wait") or ends at once, leaving it running in its process group ("stay") or
+ * outside it ("leave": started detached, so that only the sandbox, not the process group, can end it). The child is given the
+ * program's own standard streams: Node's spawn with streams of its own failed in an AppContainer on GitHub's
+ * Windows runner (spawn EPERM), which is about the test's program, not about the sandbox's guarantee.
+ */
+const spawner = `
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const [mode] = process.argv.slice(2);
+const beat = "setInterval(() => require('node:fs').appendFileSync('beat.txt', 'x'), 50)";
+const child = spawn(process.execPath, ["-e", beat], { stdio: "inherit", detached: mode === "leave" });
+if (mode === "leave" || mode === "stay") { child.unref(); setTimeout(() => process.exit(0), 600); }
+else setInterval(() => {}, 1000);
+`;
+
+/** Whether something still writes to the file: its size, then again after a while. */
+const stillBeating = async (file: string) => {
+  const size = async () => (await fs.stat(file).catch(() => ({ size: 0 }))).size;
+  const before = await size();
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  return (await size()) !== before;
+};
+
+test("a program stopped in the sandbox ends with every process it started", { skip: unless(isolated) }, async () => {
+  needs(isolated);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-sandbox-stop-"));
+  try {
+    const stage = path.join(root, "staging", "b1");
+    await fs.mkdir(stage, { recursive: true });
+    await fs.writeFile(path.join(stage, "spawner.cjs"), spawner);
+    const log = path.join(stage, "log.txt");
+    const stop = new AbortController();
+    const running = runSandboxed(process.execPath, [...nodeFlags, "spawner.cjs", "wait"], { cwd: stage, stage, deny: [], log, limitMs: 60_000, signal: stop.signal });
+    // Stopped once the child is beating.
+    for (let i = 0; i < 100 && !(await fs.stat(path.join(stage, "beat.txt")).catch(() => null)); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.ok(await fs.stat(path.join(stage, "beat.txt")).catch(() => null), await fs.readFile(log, "utf8"));
+    stop.abort();
+    const r = await running;
+    assert.equal(r.stopped, true);
+    assert.equal(await stillBeating(path.join(stage, "beat.txt")), false, "the program's child outlived the stop");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("a process a program leaves running in its process group ends with it in the sandbox", { skip: unless(isolated) }, async () => {
+  needs(isolated);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-sandbox-stay-"));
+  try {
+    const stage = path.join(root, "staging", "b1");
+    await fs.mkdir(stage, { recursive: true });
+    await fs.writeFile(path.join(stage, "spawner.cjs"), spawner);
+    const log = path.join(stage, "log.txt");
+    const r = await runSandboxed(process.execPath, [...nodeFlags, "spawner.cjs", "stay"], { cwd: stage, stage, deny: [], log, limitMs: 60_000 });
+    assert.equal(r.code, 0, await fs.readFile(log, "utf8"));
+    // The child holds the program's output; the run ends when the program does, not at its time limit.
+    assert.equal(r.timedOut, false, "the run waited for the child the program left");
+    assert.ok(await fs.stat(path.join(stage, "beat.txt")), "the child ran");
+    assert.equal(await stillBeating(path.join(stage, "beat.txt")), false, "a child the program left running in its group outlived it");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+const leaves =
+  isolated ||
+  (state.backend === "sandbox-exec"
+    ? "macOS's sandbox-exec holds what a program may touch, not its processes: a child that leaves the process group outlives the program (one in the group ends with it, tested above). It stays in the sandbox, may make no symbolic link, and the engine reads staging without following one (tests/outputs/probes.test.ts)"
+    : false);
+
+test("a program's processes end with it in the sandbox, also one it left running", { skip: state.backend === "sandbox-exec" ? leaves : unless(leaves) }, async () => {
+  needs(leaves);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-sandbox-leave-"));
+  try {
+    const stage = path.join(root, "staging", "b1");
+    await fs.mkdir(stage, { recursive: true });
+    await fs.writeFile(path.join(stage, "spawner.cjs"), spawner);
+    const log = path.join(stage, "log.txt");
+    const r = await runSandboxed(process.execPath, [...nodeFlags, "spawner.cjs", "leave"], { cwd: stage, stage, deny: [], log, limitMs: 60_000 });
+    assert.equal(r.code, 0, await fs.readFile(log, "utf8"));
+    assert.ok(await fs.stat(path.join(stage, "beat.txt")), "the child ran");
+    assert.equal(await stillBeating(path.join(stage, "beat.txt")), false, "a child the program left running outlived it");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+const windowsOnly =
+  isolated ||
+  (state.backend !== "appcontainer"
+    ? "the project's access list is checked by the Windows helper; macOS and Linux close the project by their own rules whatever its access list says"
+    : false);
+
+test("on Windows, a project whose access list would open it to the sandbox is refused, and nothing runs", { skip: state.backend === "appcontainer" ? unless(windowsOnly) : windowsOnly }, async () => {
+  needs(windowsOnly);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-sandbox-open-"));
+  await fs.mkdir(outsideRoot, { recursive: true });
+  const projectRoot = await fs.mkdtemp(path.join(outsideRoot, "scholay-sandbox-open-project-"));
+  try {
+    const project = path.join(projectRoot, "project");
+    const deep = path.join(project, "chapters");
+    await fs.mkdir(deep, { recursive: true });
+    await fs.writeFile(path.join(deep, "one.md"), "the project's own text");
+    // One file of the project readable by every app container (ALL APPLICATION PACKAGES), as a file moved
+    // in from a program's folder may be: the whole project is checked, not only its folder.
+    execFileSync("icacls", [path.join(deep, "one.md"), "/grant", "*S-1-15-2-1:(R)"], { stdio: "ignore" });
+    const stage = path.join(root, "staging", "b1");
+    await fs.mkdir(stage, { recursive: true });
+    const log = path.join(stage, "log.txt");
+    const ran = path.join(stage, "ran.txt");
+    await assert.rejects(
+      runSandboxed(process.execPath, ["-e", `require("node:fs").writeFileSync(${JSON.stringify(ran)}, "x")`], { cwd: stage, stage, deny: [project], log, limitMs: 60_000 }),
+      (e: any) => e.code === "unavailable" && /one\.md/.test(e.data?.reason ?? ""),
+    );
+    await assert.rejects(fs.stat(ran));
+  } finally {
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    await fs.rm(projectRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -286,11 +453,11 @@ test("where no sandbox can run, a program is refused with the reason and never r
     );
     await assert.rejects(fs.stat(path.join(root, "ran.txt")));
   } finally {
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
-test("bubblewrap's mounts: everything read-only, its own /proc, /dev and temporary folders, staging writable, the project covered last, Unix sockets filtered", () => {
+test("bubblewrap's mounts: everything read-only, its own /proc, /dev and temporary folders, staging writable, the project covered last, Unix sockets filtered", { skip: process.platform === "win32" && "bubblewrap's mounts are worked out from the Unix file system they run on; Windows has no / to bind" }, () => {
   const args = bubblewrapArgs({ write: ["/"], deny: ["/"], temp: [], seccomp: 3 });
   // Order is what bubblewrap applies: the denied folder comes after every folder made writable.
   assert.deepEqual(args.slice(0, 12), ["--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev"]);
@@ -329,7 +496,19 @@ const built = async (f: Awaited<ReturnType<typeof engineFixture>>, projectId: st
   return (await f.call("outputs.builds", { projectId })).builds.find((x: any) => x.id === b.id);
 };
 
-const canBuild = isolated || (!have("latexmk") || !have("xelatex") ? "needs latexmk and XeLaTeX" : !have("pandoc") ? "needs Pandoc" : false);
+const latexInHome = ["latexmk", "xelatex"].some((name) => {
+  const program = findProgram(name);
+  return !!program && windowsToolClosed(program);
+});
+const canBuild =
+  isolated ||
+  (latexInHome
+    ? "XeLaTeX is installed inside the user folder, which the sandbox keeps closed; TeX Live's default, C:\\texlive, is outside it"
+    : !have("latexmk") || !have("xelatex")
+      ? "needs latexmk and XeLaTeX"
+      : !have("pandoc")
+        ? "needs Pandoc"
+        : false);
 
 test("a real build succeeds in the sandbox: a LaTeX paper to PDF, a Markdown paper to Word", { skip: unless(canBuild) }, async () => {
   needs(canBuild);

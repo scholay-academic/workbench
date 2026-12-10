@@ -15,12 +15,12 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { AgentSchema, acceptingOps, ownToolAsk, decide, defaultAgents, outsideAgentId, type OutsideUntil, refusalReason, turnInstructions, type Agent, type Conversation, type Decision, type Job, type LedgerEntry, type TranscriptLine, type TurnScope, answerText, type Answer, type QuestionInput, type Looking } from "../../core/assistant.ts";
 import { tr, translate, type MessageVars } from "../../core/i18n.ts";
-import { agentPath } from "../kernel/platform.ts";
+import { agentPath, writePrivateFileSync } from "../kernel/platform.ts";
 import { AcpConnection, AcpError, currentOf, optionOf, valuesOf, type ConfigOption, type McpServer } from "../doors/acp/connection.ts";
 import type { Host, Operation, Said } from "../catalogue.ts";
 import { OperationError } from "../errors.ts";
 import { engineVersion, type Engine } from "../engine.ts";
-import { digest } from "../kernel/files.ts";
+import { digest, readReplaced, renameOver, renameOverSync, statReplaced } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
 import { datasetVersions } from "../projects/datasets.ts";
 import { agentTools, type AgentTool } from "./tools.ts";
@@ -72,7 +72,7 @@ function shimPath() {
     fileURLToPath(new URL("../doors/mcp/shim.mjs", import.meta.url)),
     fileURLToPath(new URL("./shim.mjs", import.meta.url)),
   ];
-  return candidates.find((p) => fs.existsSync(p)) ?? candidates[1];
+  return candidates.find((p) => fs.existsSync(p)) ?? candidates[1]; // fs-direct: a file shipped with the engine
 }
 
 /** An agent started from Obsidian inherits a short PATH; add the usual places for command-line tools. */
@@ -161,6 +161,8 @@ type Link = {
 type Touched = { original: string | null; agent: string | null };
 type Running = {
   jobId: string;
+  /** Stops watching the project's files for this turn. */
+  unwatch?: () => void;
   conversationId: string;
   sessionId?: string;
   link?: Link;
@@ -403,11 +405,14 @@ export class Assistant {
   close() {
     this.closed = true;
     // An open outside session stays open in the records and is uncertain on the next start; its watchers and timer end here.
-    for (const r of this.running.values())
+    for (const r of this.running.values()) {
+      // A turn still running stops watching the project's files: they may be removed once the engine has closed.
+      r.unwatch?.();
       if (r.outside) {
         if (r.outside.timer) clearTimeout(r.outside.timer);
         r.outside.unwatch();
       }
+    }
     try {
       fs.rmSync(path.join(this.engine.dataDir, outsideSessionsFile), { force: true });
     } catch {
@@ -487,7 +492,7 @@ export class Assistant {
   }
   async transcript(conversationId: string): Promise<TranscriptLine[]> {
     this.conversation(conversationId);
-    const text = await fsp.readFile(this.transcriptFile(conversationId), "utf8").catch(() => "");
+    const text = await readReplaced(this.transcriptFile(conversationId), "utf8").catch(() => "");
     const out: TranscriptLine[] = [];
     for (const l of text.split("\n")) {
       if (!l.trim()) continue;
@@ -549,7 +554,7 @@ export class Assistant {
     const { project } = await this.engine.projects.open(c.projectId);
     for (const rel of attached) {
       const full = this.relative(project.root, path.join(project.root, rel)) === rel ? path.join(project.root, rel) : null;
-      if (!full || !(await fsp.stat(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project"));
+      if (!full || !(await statReplaced(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project"));
     }
     const now = Date.now();
     // A task holds for the turn it is chosen for; a general turn names none.
@@ -595,7 +600,7 @@ export class Assistant {
       await this.engine.manuscripts.fixedPoint(projectId);
       await this.engine.manuscripts.startJob(projectId, job.id);
       marked = true;
-      unwatch = await this.watch(projectId, project.root, job.conversationId, job.id, r.told);
+      unwatch = r.unwatch = await this.watch(projectId, project.root, job.conversationId, job.id, r.told);
       const conversation = this.conversation(job.conversationId);
       const agent = this.agent(conversation.agentId);
       const link = await this.connect(agent);
@@ -685,10 +690,10 @@ export class Assistant {
     for (const rel of files) {
       const full = path.join(root, rel);
       const mimeType = types[path.extname(rel).slice(1).toLowerCase()] ?? "application/octet-stream";
-      const stat = await fsp.stat(full).catch(() => null);
+      const stat = await statReplaced(full).catch(() => null);
       if (!stat?.isFile()) continue;
       blocks.push({ type: "resource_link", uri: `file://${full.split(path.sep).map(encodeURIComponent).join("/")}`, name: rel, mimeType, size: stat.size });
-      if (images && mimeType.startsWith("image/") && stat.size <= 5_000_000) blocks.push({ type: "image", mimeType, data: (await fsp.readFile(full)).toString("base64") });
+      if (images && mimeType.startsWith("image/") && stat.size <= 5_000_000) blocks.push({ type: "image", mimeType, data: (await readReplaced(full)).toString("base64") });
     }
     return blocks;
   }
@@ -727,6 +732,7 @@ export class Assistant {
     let timer: NodeJS.Timeout | null = null;
     const check = () => {
       timer = null;
+      if (this.closed) return;
       void this.engine.manuscripts
         .fixedPoint(projectId)
         .then((g) => {
@@ -739,12 +745,18 @@ export class Assistant {
     };
     for (const rel of await this.engine.manuscripts.sources(projectId).catch(() => [] as string[])) {
       try {
-        watchers.push(
-          fs.watch(projectPath(root, rel), () => {
-            if (timer) clearTimeout(timer);
-            timer = setTimeout(check, 300);
-          }),
-        );
+        const changed = () => {
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(check, 300);
+        };
+        const w = fs.watch(projectPath(root, rel), changed);
+        // A watcher whose file or folder is taken away fails (on Windows with EPERM): it is closed, and what changed
+        // is found by the fixed point, now and at the end of the turn.
+        w.on("error", () => {
+          w.close();
+          changed();
+        });
+        watchers.push(w);
       } catch {
         // A missing file is found by the fixed point at the end.
       }
@@ -1115,8 +1127,9 @@ export class Assistant {
       return;
     }
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ port: this.door?.port ?? null, sessions: entries }, null, 1), { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    fs.rmSync(tmp, { force: true });
+    writePrivateFileSync(tmp, JSON.stringify({ port: this.door?.port ?? null, sessions: entries }, null, 1), { exclusive: true });
+    renameOverSync(tmp, file);
   }
 
   // Asking the user --------------------------------------------------------
@@ -1542,7 +1555,7 @@ export class Assistant {
         throw new Error("Scholay reads files inside the project only.");
       }
       // The agent reads its own edits back: the turn's change set first, then the file as it stands.
-      const text = (await this.engine.manuscripts.staged(c.projectId, rel).catch(() => null)) ?? (await fsp.readFile(path.join(project.root, rel), "utf8"));
+      const text = (await this.engine.manuscripts.staged(c.projectId, rel).catch(() => null)) ?? (await readReplaced(path.join(project.root, rel), "utf8"));
       if (!params.line && !params.limit) return { content: text };
       const lines = text.split("\n");
       const from = Math.max(1, Number(params.line ?? 1));
@@ -1615,7 +1628,7 @@ export class Assistant {
   private async keepAsWas(r: Running, root: string, rels: string[]) {
     for (const rel of rels) {
       if (r.touched.has(rel)) continue;
-      const original = await fsp.readFile(projectPath(root, rel), "utf8").catch((e) => (e?.code === "ENOENT" ? null : Promise.reject(e)));
+      const original = await readReplaced(projectPath(root, rel), "utf8").catch((e) => (e?.code === "ENOENT" ? null : Promise.reject(e)));
       r.touched.set(rel, { original, agent: null });
       // The gate's word for it during the turn is not needed: it is taken into the turn's changes at the end.
       r.told.add(rel);
@@ -1638,7 +1651,7 @@ export class Assistant {
     if (update.sessionUpdate === "tool_call_update" && (update.status === "completed" || update.status === "failed"))
       for (const rel of r.editCalls.get(update.toolCallId) ?? []) {
         const t = r.touched.get(rel);
-        const now = await fsp.readFile(projectPath(root, rel)).catch(() => null);
+        const now = await readReplaced(projectPath(root, rel)).catch(() => null);
         if (t) t.agent = now ? digest(now) : "";
       }
   }
@@ -1653,7 +1666,7 @@ export class Assistant {
     const root = this.engine.projects.get(projectId).root;
     for (const [rel, t] of r.touched) {
       const full = projectPath(root, rel);
-      const now = await fsp.readFile(full, "utf8").catch((e) => (e?.code === "ENOENT" ? null : Promise.reject(e)));
+      const now = await readReplaced(full, "utf8").catch((e) => (e?.code === "ENOENT" ? null : Promise.reject(e)));
       if (now === t.original) continue;
       if (t.agent !== null && (now === null ? "" : digest(now)) !== t.agent) {
         this.line(conversationId, { kind: "system", jobId: r.jobId, text: `${rel} changed after the agent's last edit; it is left as it is.` });
@@ -1667,7 +1680,7 @@ export class Assistant {
       }
       await this.engine.manuscripts.stage(projectId, rel, now, t.original);
       // Put back only what the agent left: a write since then stays.
-      const still = await fsp.readFile(full, "utf8").catch(() => null);
+      const still = await readReplaced(full, "utf8").catch(() => null);
       if (still === now) {
         if (t.original === null) await fsp.rm(full, { force: true });
         else await atomicText(full, t.original);
@@ -1724,7 +1737,7 @@ function said(e: any): string {
 async function atomicText(full: string, text: string) {
   const tmp = `${full}.scholay-${process.pid}-${Date.now()}.tmp`;
   await fsp.writeFile(tmp, text);
-  await fsp.rename(tmp, full);
+  await renameOver(tmp, full);
 }
 
 /** The records a call created or changed, from its result: an id, or a list of things with ids. */

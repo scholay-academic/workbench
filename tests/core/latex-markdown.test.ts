@@ -7,20 +7,15 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { findProgram } from "../../packages/engine/kernel/platform.ts";
 import yaml from "js-yaml";
 import { chapterReader, defaultMacros, detectMacros, latexToMarkdown, texDifferences, texParagraphs, type TypesettingMacros } from "../../packages/core/latex-markdown.ts";
 import { markdownCitations } from "../../packages/core/citations.ts";
 import { wordCount } from "../../packages/core/manuscript.ts";
 import { markdownCitingSentences } from "../../packages/core/citation-map.ts";
 
-const have = (p: string) => {
-  try {
-    execFileSync("/usr/bin/which", [p], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-};
+// Pandoc ends lines as the system does unless told; the chapters are kept with LF on every system.
+const have = (p: string) => !!findProgram(p);
 const writer = fileURLToPath(new URL("../../templates/latex-skeleton/1/writer.lua", import.meta.url));
 const macros: TypesettingMacros = { spans: { lo: "bttlaotext" }, note: "bttnote", cite: "cite", located: "pagescite", headings: ["section", "subsection", "subsubsection"] };
 
@@ -121,15 +116,15 @@ test("the chapter comes back from Pandoc as the LaTeX it was", { skip: have("pan
     const { markdown } = latexToMarkdown(chapter, macros);
     fs.writeFileSync(path.join(dir, "c.md"), markdown);
     fs.writeFileSync(path.join(dir, "meta.yaml"), yaml.dump({ typesetting: macros }));
-    const back = execFileSync("pandoc", ["--from", chapterReader, "--metadata-file", "meta.yaml", "--to", writer, "c.md"], { cwd: dir, encoding: "utf8" });
+    const back = execFileSync(findProgram("pandoc")!, ["--eol=lf", "--from", chapterReader, "--metadata-file", "meta.yaml", "--to", writer, "c.md"], { cwd: dir, encoding: "utf8" });
     assert.deepEqual(texDifferences(chapter, back, macros.headings), []);
     // What a person then writes in Markdown is written the manuscript's way.
     fs.writeFileSync(path.join(dir, "new.md"), "## 新的一节 {.unnumbered}\n\n新的一段[@Lee2020, 第3页]，另见[@a; @b]，[ລາວ]{lang=lo} 与 *强调*、50% 和 A_B。[^1]\n\n- 一项[@Lee2020]\n- 二项\n\n[^1]: 脚注。\n");
-    const written = execFileSync("pandoc", ["--from", chapterReader, "--metadata-file", "meta.yaml", "--to", writer, "new.md"], { cwd: dir, encoding: "utf8" });
+    const written = execFileSync(findProgram("pandoc")!, ["--eol=lf", "--from", chapterReader, "--metadata-file", "meta.yaml", "--to", writer, "new.md"], { cwd: dir, encoding: "utf8" });
     assert.match(written, /^\\subsection\*\{新的一节\}\n\n新的一段\\pagescite\[第3页\]\{Lee2020\}，另见\\cite\{a,b\}，\\bttlaotext\{ລາວ\} 与 \\emph\{强调\}、50\\% 和 A\\_B。\\footnote\{脚注。\}\n/);
     assert.match(written, /\\begin\{itemize\}[\s\S]*\\item\s+一项\\cite\{Lee2020\}[\s\S]*\\end\{itemize\}/);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -148,10 +143,10 @@ test("a note written in Markdown with a line of space or a comment in it keeps i
     ];
     for (const [markdown, latex] of cases) {
       fs.writeFileSync(path.join(dir, "note.md"), markdown);
-      assert.equal(execFileSync("pandoc", ["--from", chapterReader, "--metadata-file", "meta.yaml", "--to", writer, "note.md"], { cwd: dir, encoding: "utf8" }), latex);
+      assert.equal(execFileSync(findProgram("pandoc")!, ["--eol=lf", "--from", chapterReader, "--metadata-file", "meta.yaml", "--to", writer, "note.md"], { cwd: dir, encoding: "utf8" }), latex);
     }
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

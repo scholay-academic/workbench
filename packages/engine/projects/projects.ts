@@ -11,7 +11,8 @@ import type { Project } from "../../core/records.ts";
 import { tr } from "../../core/i18n.ts";
 import { projectFolderName } from "../../core/project-folder.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, isWithin } from "../kernel/files.ts";
+import { atomicJson, isWithin, readReplaced, statReplaced } from "../kernel/files.ts";
+import bundle from "../../../packaging/bundle.json" with { type: "json" };
 import type { EventBus } from "../kernel/events.ts";
 import type { Store } from "../store/store.ts";
 import { configFile, dumpManuscriptFile, normalizeConfig, projectPath, readConfig, readManuscriptFile, storedConfig, type ProjectConfig } from "./config.ts";
@@ -144,9 +145,9 @@ export class Projects {
     if (!this.pluginDir) return false;
     const target = path.join(root, ".obsidian", "plugins", "scholay-workbench");
     await fs.mkdir(target, { recursive: true });
-    for (const f of ["main.js", "engine.mjs", "shim.mjs", "manifest.json", "styles.css"])
-      await fs.copyFile(path.join(this.pluginDir, f), path.join(target, f)).catch(() => undefined);
-    for (const d of ["templates", "profiles", "writing", "sources", "resources", "requirements"]) await fs.cp(path.join(this.pluginDir, d), path.join(target, d), { recursive: true, force: true }).catch(() => undefined);
+    for (const f of bundle.pluginFiles)
+      await fs.copyFile(path.join(this.pluginDir, f), path.join(target, f)).catch(() => undefined); // fs-direct: files shipped with the plugin
+    for (const d of bundle.engineFolders) await fs.cp(path.join(this.pluginDir, d), path.join(target, d), { recursive: true, force: true }).catch(() => undefined); // fs-direct: folders shipped with the plugin
     await atomicJson(path.join(target, "data.json"), { dataDir: this.dataDir });
     await atomicJson(path.join(root, ".obsidian", "community-plugins.json"), ["scholay-workbench"]);
     return true;
@@ -167,7 +168,7 @@ export class Projects {
   async setKind(id: string, kind: "thesis" | "paper" | "analysis", onWrite?: (root: string, rel: string) => Promise<void>) {
     const p = this.get(id);
     this.store.putProject({ ...p, kind });
-    const raw = JSON.parse(await fs.readFile(path.join(p.root, configFile), "utf8").catch(() => "null"));
+    const raw = JSON.parse(await readReplaced(path.join(p.root, configFile), "utf8").catch(() => "null"));
     // A format 3 configuration takes the genre; a format 2 one is written as format 3 with it (writing model, 12).
     if (raw?.format === 3 || raw?.format === 2) {
       const config = normalizeConfig(raw, kind);
@@ -219,10 +220,10 @@ export class Projects {
     } catch {
       throw new OperationError("refused", tr("The path leaves the project"));
     }
-    const stat = await fs.stat(full).catch(() => null);
+    const stat = await statReplaced(full).catch(() => null);
     if (!stat?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project"));
     if (stat.size > 20_000_000) throw new OperationError("refused", tr("The file is too large to read as text"));
-    const buf = await fs.readFile(full);
+    const buf = await readReplaced(full);
     if (buf.subarray(0, 8000).includes(0)) throw new OperationError("refused", tr("This is not a text file"));
     const all = buf.toString("utf8").split("\n");
     const start = Math.max(1, from);
@@ -245,7 +246,7 @@ export class Projects {
     const real = await fs.realpath(full).catch(() => null);
     if (!real) throw new OperationError("not_found", tr("There is no such file in the project"));
     if (!isWithin(await fs.realpath(project.root), real)) throw new OperationError("refused", tr("The path leaves the project"));
-    const stat = await fs.stat(real);
+    const stat = await statReplaced(real);
     if (!stat.isFile()) throw new OperationError("not_found", tr("There is no such file in the project"));
     return real;
   }

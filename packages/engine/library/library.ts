@@ -27,7 +27,7 @@ import { displayResourceForm } from "../../core/resource-classify.ts";
 import { patentOf } from "../../core/patents.ts";
 import { bibliography } from "../../core/bibtex.ts";
 import { citekeyFor } from "../../core/citations.ts";
-import { fileDigest, isWithin } from "../kernel/files.ts";
+import { fileDigest, isWithin, renameOver, readReplaced, lstatReplaced, statReplaced, withOpenReplaced, digest } from "../kernel/files.ts";
 import { FileFingerprints } from "../kernel/fingerprints.ts";
 import { UndoShelf } from "../kernel/undo.ts";
 import type { EventBus } from "../kernel/events.ts";
@@ -97,7 +97,7 @@ export class Library {
         const target = this.heldPath(asset);
         if (!(await exists(target))) {
           await fs.mkdir(path.dirname(target), { recursive: true });
-          await fs.rename(staged, target);
+          await renameOver(staged, target);
           report.finished++;
           continue;
         }
@@ -157,13 +157,10 @@ export class Library {
 
   async read(assetId: string) {
     const file = await this.resolve(assetId);
-    const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
-      const bytes = await handle.readFile();
-      return { bytes, version: (await this.fingerprints.read(file)).version };
-    } finally {
-      await handle.close();
-    }
+    const bytes = await withOpenReplaced(file, constants.O_RDONLY | constants.O_NOFOLLOW, (handle) => handle.readFile());
+    const { version } = await this.fingerprints.read(file);
+    if (digest(bytes) !== version) throw new OperationError("conflict", tr("The file is changing; try again shortly"));
+    return { bytes, version };
   }
 
   /** Everything the library holds, with what is found on disk (by stat only; contents are compared by `checkFiles`). */
@@ -253,7 +250,7 @@ export class Library {
       if (a.importedOriginal?.version === version) return a;
       try {
         const file = await this.resolveAsset(a);
-        if ((await fs.stat(file)).size !== size) continue;
+        if ((await statReplaced(file)).size !== size) continue;
         if ((await this.fingerprints.read(file)).version === version) return a;
       } catch {
         // A missing or unreadable file cannot be the same content.
@@ -274,7 +271,7 @@ export class Library {
     if (itemId && !this.store.item(itemId))
       throw new OperationError("not_found", tr("There is no such record"));
     for (const source of files) {
-      const stat = await fs.stat(source).catch(() => null);
+      const stat = await statReplaced(source).catch(() => null);
       if (!stat?.isFile())
         throw new OperationError("invalid_input", `Not a file: ${source}`);
       const version = await fileDigest(source);
@@ -291,10 +288,10 @@ export class Library {
       const assetId = randomUUID();
       const name = path.basename(source);
       const staged = path.join(this.incoming, assetId);
-      await fs.copyFile(source, staged, constants.COPYFILE_EXCL);
+      await fs.copyFile(source, staged, constants.COPYFILE_EXCL); // fs-direct: a file the person names from outside the library, copied once
       // A file from a FAT drive or a share often has every bit set; the library keeps documents, not programs, and
       // only the person's own account writes them.
-      const mode = (await fs.stat(staged)).mode & 0o777;
+      const mode = (await statReplaced(staged)).mode & 0o777;
       if (mode & 0o133) await fs.chmod(staged, mode & 0o644);
       if ((await fileDigest(staged)) !== version) {
         await fs.rm(staged, { force: true });
@@ -332,7 +329,7 @@ export class Library {
       });
       const target = this.heldPath(asset);
       await fs.mkdir(path.dirname(target), { recursive: true });
-      await fs.rename(staged, target);
+      await renameOver(staged, target);
       added.push(assetId);
       result.itemIds.push(id);
       if (!itemId && !isPdf) result.datasets.push(id);
@@ -485,13 +482,13 @@ export class Library {
           const args = program && imageResizeArgsOf(name, file, out, size);
           if (!program || !args) continue;
           const made = await new Promise<boolean>((resolve) => execFile(program, args, { timeout: 60_000 }, (e) => resolve(!e)));
-          if (made && (await fs.stat(out).catch(() => null))?.size) {
-            hit = { bytes: await fs.readFile(out), type: "image/jpeg" };
+          if (made && (await statReplaced(out).catch(() => null))?.size) {
+            hit = { bytes: await readReplaced(out), type: "image/jpeg" };
             break;
           }
         }
         // Without any of them the original is shown as it is.
-        hit ??= { bytes: await fs.readFile(file), type: `image/${/\.png$/i.test(asset.name) ? "png" : "jpeg"}` };
+        hit ??= { bytes: await readReplaced(file), type: `image/${/\.png$/i.test(asset.name) ? "png" : "jpeg"}` };
       } finally {
         await fs.rm(dir, { recursive: true, force: true });
       }
@@ -773,7 +770,7 @@ export class Library {
 
 async function exists(file: string) {
   try {
-    await fs.lstat(file);
+    await lstatReplaced(file);
     return true;
   } catch (e: any) {
     if (e.code === "ENOENT") return false;

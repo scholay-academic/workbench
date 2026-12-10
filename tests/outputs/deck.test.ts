@@ -3,19 +3,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
 import { engineFixture } from "../helpers.ts";
+import { readZip } from "../../packages/engine/kernel/zip.ts";
 import { deckMarkdown, deckPreview } from "../../packages/engine/outputs/deck.ts";
-import { sandboxState } from "../../packages/engine/outputs/sandbox.ts";
+import { findProgram, sandboxState } from "../../packages/engine/outputs/sandbox.ts";
 
-const have = (p: string) => {
-  try {
-    execFileSync("/usr/bin/which", [p], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-};
+// Found as the engine finds a program, on every system (Windows has no /usr/bin/which).
+const have = (p: string) => !!findProgram(p);
+// Worked out before any test is declared: npm test exits once every test it knows of has run (--test-force-exit),
+// so a test declared after an await would not be known in time.
+const canBuildDeck = (await sandboxState()).backend && have("pandoc") ? false : "needs a sandbox and Pandoc";
 const deck = {
   title: "Stilt houses of Riverton",
   author: "A. Researcher",
@@ -38,7 +35,7 @@ test("a deck is written as Pandoc reads it, with its text taken literally", () =
   assert.match(html, /Concrete \| brick/);
 });
 
-test("the deck is made in a new candidate folder: PPTX, preview and source; the limits hold", { skip: (await sandboxState()).backend && have("pandoc") ? false : "needs a sandbox and Pandoc" }, async () => {
+test("the deck is made in a new candidate folder: PPTX, preview and source; the limits hold", { skip: canBuildDeck }, async () => {
   const f = await engineFixture("scholay-deck-");
   try {
     const project = await f.call("projects.create", { name: "Deck", folder: path.join(f.root, "p") });
@@ -49,10 +46,12 @@ test("the deck is made in a new candidate folder: PPTX, preview and source; the 
     assert.match(made.note, /table of its numbers/);
     const folder = await f.engine.outputs.analyses.folder(project.id, made.folder);
     // A real presentation: the title slide and one slide a heading, speaker notes, and a table that is a table.
-    const listing = execFileSync("/usr/bin/unzip", ["-Z1", path.join(folder, "deck.pptx")], { encoding: "utf8" });
-    assert.equal(listing.split("\n").filter((l) => /^ppt\/slides\/slide\d+\.xml$/.test(l)).length, 4);
-    assert.ok(listing.includes("ppt/notesSlides/notesSlide1.xml"));
-    const slide = execFileSync("/usr/bin/unzip", ["-p", path.join(folder, "deck.pptx"), "ppt/slides/slide3.xml"], { encoding: "utf8" });
+    // Read with the engine's own ZIP reader, on every system (Windows has no unzip).
+    const entries = readZip(await fs.readFile(path.join(folder, "deck.pptx")));
+    const names = entries.map((e) => e.name);
+    assert.equal(names.filter((l) => /^ppt\/slides\/slide\d+\.xml$/.test(l)).length, 4);
+    assert.ok(names.includes("ppt/notesSlides/notesSlide1.xml"));
+    const slide = entries.find((e) => e.name === "ppt/slides/slide3.xml")!.bytes.toString("utf8");
     assert.match(slide, /<a:tbl>/);
     assert.match(slide, /Concrete \| brick/);
     assert.equal(JSON.parse(await fs.readFile(path.join(folder, "deck.json"), "utf8")).slides.length, 3);

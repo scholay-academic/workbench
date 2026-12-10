@@ -50,7 +50,7 @@ fs.mkdirSync(out, { recursive: true });
 const engineDir = path.join(out, "engine");
 fs.mkdirSync(engineDir);
 for (const f of ["engine.mjs", "shim.mjs"]) fs.copyFileSync(path.join(dist, f), path.join(engineDir, f));
-for (const d of ["templates", "profiles", "writing", "sources", "resources", "requirements"])
+for (const d of JSON.parse(fs.readFileSync("packaging/bundle.json", "utf8")).engineFolders)
   fs.cpSync(path.join(dist, d), path.join(engineDir, d), { recursive: true, filter: (s) => !s.endsWith(".DS_Store") && !s.includes("__pycache__") });
 fs.cpSync("packaging/engine/bin", path.join(engineDir, "bin"), { recursive: true });
 fs.copyFileSync("packaging/engine/README.md", path.join(engineDir, "README.md"));
@@ -76,7 +76,7 @@ fs.writeFileSync(
       engines: pkg.engines,
       bin: { "scholay-engine": "bin/scholay-engine.mjs" },
       exports: { "./package.json": "./package.json", "./engine-bundle.json": "./engine-bundle.json" },
-      files: ["engine.mjs", "shim.mjs", "engine-bundle.json", "bin/", "templates/", "profiles/", "writing/", "sources/", "resources/", "requirements/", "THIRD_PARTY.md"],
+      files: ["engine.mjs", "shim.mjs", "engine-bundle.json", "bin/", "templates/", "profiles/", "writing/", "sources/", "resources/", "requirements/", "windows-sandbox/", "THIRD_PARTY.md"],
       scholay: { protocol: PROTOCOL_VERSION },
       publishConfig: { access: "public" },
     },

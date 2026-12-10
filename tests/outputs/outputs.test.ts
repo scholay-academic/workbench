@@ -8,7 +8,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { cslItem, cslName, latexCandidates, latexMacroValues, latexFootnotes, latexReferences, markdownFootnotes, markdownImages, markdownLanguageSpans, obsidianEmbedsToPandoc, parseTemplateName, texLogProblems } from "../../packages/core/outputs.ts";
 import { latexInputs } from "../../packages/engine/outputs/inputs.ts";
-import { findProgram, sandboxProfile, sandboxState } from "../../packages/engine/outputs/sandbox.ts";
+import { findProgram, sandboxProfile, sandboxState, windowsToolClosed } from "../../packages/engine/outputs/sandbox.ts";
 import { digest } from "../../packages/engine/kernel/files.ts";
 import { engineFixture } from "../helpers.ts";
 import { makePdf, paragraph } from "../pdf.ts";
@@ -16,6 +16,12 @@ import { makePdf, paragraph } from "../pdf.ts";
 const have = (name: string) => !!findProgram(name);
 const isolated = !!(await sandboxState()).backend;
 const canBuild = isolated && have("pandoc") && have("latexmk") && have("xelatex");
+/** XeLaTeX under the user folder is found, and the sandbox refuses it before any grant. TeX Live at C:\texlive still runs. */
+const latexInHome = ["latexmk", "xelatex", "biber"].some((name) => {
+  const program = findProgram(name);
+  return !!program && windowsToolClosed(program);
+});
+const latexClosed = "XeLaTeX is installed inside the user folder, which the sandbox keeps closed; TeX Live's default, C:\\texlive, is outside it";
 /** The paper template sets Times New Roman and Songti SC, which macOS ships; elsewhere its PDF waits for them. */
 const paperFonts = process.platform === "darwin";
 
@@ -269,7 +275,7 @@ test("a build is refused past a cited key with no record, and one build runs at 
   }
 });
 
-test("a LaTeX manuscript compiles from its staged inputs with the project unreadable, and to HTML through Pandoc", { skip: canBuild && have("biber") ? false : "needs a sandbox, Pandoc, XeLaTeX and Biber" }, async () => {
+test("a LaTeX manuscript compiles from its staged inputs with the project unreadable, and to HTML through Pandoc", { skip: canBuild && have("biber") && !latexInHome ? false : latexInHome ? latexClosed : "needs a sandbox, Pandoc, XeLaTeX and Biber" }, async () => {
   const f = await engineFixture("scholay-build3-");
   try {
     const p = await latexProject(f);
@@ -316,7 +322,7 @@ test("on restart a build that was running is interrupted and is not run again", 
     assert.equal(again.outputs.runningIn(project.id), null);
   } finally {
     again.close();
-    await fs.rm(f.root, { recursive: true, force: true });
+    await fs.rm(f.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

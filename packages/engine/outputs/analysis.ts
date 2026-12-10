@@ -16,9 +16,9 @@ import { randomUUID } from "node:crypto";
 import { tr } from "../../core/i18n.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest } from "../kernel/files.ts";
+import { atomicJson, copyReplaced, digest, readReplaced, lstatReplaced, statReplaced } from "../kernel/files.ts";
 import { projectPath } from "../projects/config.ts";
-import { findProgram, requireSandbox, runSandboxed } from "./sandbox.ts";
+import { findProgram, readStaged, requireSandbox, runSandboxed } from "./sandbox.ts";
 
 const maxInputs = 50;
 const maxInputBytes = 200_000_000;
@@ -68,7 +68,7 @@ export class Analyses {
     const dir = path.join(project.root, ".scholay", "analyses");
     const out: AnalysisRun[] = [];
     for (const f of await fs.readdir(dir).catch(() => [])) {
-      const r = await fs.readFile(path.join(dir, f), "utf8").then(JSON.parse, () => null);
+      const r = await readReplaced(path.join(dir, f), "utf8").then(JSON.parse, () => null);
       if (r?.id) out.push(r);
     }
     return out.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
@@ -98,39 +98,46 @@ export class Analyses {
         } catch {
           throw new OperationError("refused", tr("The path leaves the project"));
         }
-        const stat = await fs.stat(source).catch(() => null);
+        const stat = await statReplaced(source).catch(() => null);
         if (!stat?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project"));
         total += stat.size;
         if (total > maxInputBytes) throw new OperationError("refused", tr("The inputs of an analysis are at most 200 MB in all"));
         const target = path.join(stage, "inputs", rel);
         await fs.mkdir(path.dirname(target), { recursive: true });
-        await fs.copyFile(source, target);
-        inputs[rel] = digest(await fs.readFile(target));
+        await copyReplaced(source, target);
+        inputs[rel] = digest(await readReplaced(target));
       }
       await fs.writeFile(path.join(stage, "analysis.py"), input.code);
       const log = path.join(stage, "log.txt");
       await fs.writeFile(log, "");
       const r = await runSandboxed(python, ["-I", "-B", "analysis.py"], { cwd: stage, stage, deny: [project.root], log, limitMs: analysisLimitMs, env: { MPLBACKEND: "Agg", MPLCONFIGDIR: path.join(stage, ".tmp") } });
-      // What it left in outputs/, bounded.
+      // What it left in outputs/, bounded, copied out of staging as plain files: staging is not moved, so no access
+      // list or label a program set on it, and no link, comes with it (readStaged refuses a link whenever it is read).
       const outputs: AnalysisRun["outputs"] = [];
       let bytes = 0;
-      const walk = async (rel: string) => {
-        for (const e of await fs.readdir(path.join(stage, "outputs", rel), { withFileTypes: true })) {
-          const p = rel ? `${rel}/${e.name}` : e.name;
-          if (e.isDirectory()) await walk(p);
-          else if (e.isFile()) {
-            const b = await fs.readFile(path.join(stage, "outputs", p));
-            bytes += b.length;
-            if (outputs.length >= maxOutputs || bytes > maxOutputBytes) throw new OperationError("refused", tr("An analysis keeps at most 100 output files and 200 MB"));
-            outputs.push({ path: `outputs/${p}`, version: digest(b), size: b.length });
-          }
+      await fs.mkdir(folder, { recursive: true });
+      const copyOut = async (rel: string, kept?: (b: Buffer, rel: string) => void) => {
+        const from = path.join(stage, rel);
+        const st = await lstatReplaced(from).catch(() => null);
+        if (st?.isDirectory()) {
+          await fs.mkdir(path.join(folder, rel), { recursive: true });
+          for (const name of (await fs.readdir(from)).sort()) await copyOut(path.join(rel, name), kept);
+        } else if (st?.isFile()) {
+          const b = await readStaged(stage, from);
+          kept?.(b, rel.split(path.sep).join("/"));
+          await fs.writeFile(path.join(folder, rel), b);
         }
       };
-      await walk("");
-      await fs.mkdir(path.dirname(folder), { recursive: true });
-      await fs.rm(path.join(stage, ".tmp"), { recursive: true, force: true });
-      await fs.rm(path.join(stage, ".scholay-sandbox.sb"), { force: true });
-      await fs.rename(stage, folder);
+      await copyOut("outputs", (b, rel) => {
+        bytes += b.length;
+        if (outputs.length >= maxOutputs || bytes > maxOutputBytes) throw new OperationError("refused", tr("An analysis keeps at most 100 output files and 200 MB"));
+        outputs.push({ path: rel, version: digest(b), size: b.length });
+      });
+      await copyOut("inputs");
+      await copyOut("analysis.py");
+      const logText = await readStaged(stage, log, "utf8").catch(() => "");
+      await fs.writeFile(path.join(folder, "log.txt"), logText);
+      await fs.rm(stage, { recursive: true, force: true });
       const run: AnalysisRun = {
         id,
         createdAt,
@@ -141,7 +148,7 @@ export class Analyses {
         code: `analysis-${id}/analysis.py`,
         outputs,
         exitCode: r.code,
-        log: (await fs.readFile(path.join(folder, "log.txt"), "utf8")).slice(-8000),
+        log: logText.slice(-8000),
         folder: `analysis-${id}`,
       };
       await fs.writeFile(path.join(folder, "manifest.json"), JSON.stringify(run, null, 2));
@@ -149,6 +156,7 @@ export class Analyses {
       return run;
     } catch (e) {
       await fs.rm(stage, { recursive: true, force: true });
+      await fs.rm(folder, { recursive: true, force: true });
       throw e;
     }
   }
@@ -159,7 +167,7 @@ export class Analyses {
     const dir = path.join(project.root, ".scholay", "checks");
     const runs: CheckRun[] = [];
     for (const f of await fs.readdir(dir).catch(() => [])) {
-      const r = await fs.readFile(path.join(dir, f), "utf8").then(JSON.parse, () => null);
+      const r = await readReplaced(path.join(dir, f), "utf8").then(JSON.parse, () => null);
       if (r?.id && r.checkId) runs.push(r);
     }
     runs.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
@@ -198,19 +206,19 @@ export class Analyses {
         } catch {
           throw new OperationError("refused", tr("The path leaves the project"));
         }
-        const stat = await fs.stat(source).catch(() => null);
+        const stat = await statReplaced(source).catch(() => null);
         if (!stat?.isFile()) throw new OperationError("not_found", tr("The check names a file the project does not have: {path}"), { path: rel });
         total += stat.size;
         if (total > maxInputBytes) throw new OperationError("refused", tr("The inputs of an analysis are at most 200 MB in all"));
         const target = path.join(stage, rel);
         await fs.mkdir(path.dirname(target), { recursive: true });
-        await fs.copyFile(source, target);
-        inputs[rel] = digest(await fs.readFile(target));
+        await copyReplaced(source, target);
+        inputs[rel] = digest(await readReplaced(target));
       }
       const log = path.join(stage, ".scholay-check.log");
       await fs.writeFile(log, "");
       const r = await runSandboxed(python, ["-I", "-B", named.script], { cwd: stage, stage, deny: [project.root], log, limitMs: analysisLimitMs, env: { MPLBACKEND: "Agg", MPLCONFIGDIR: path.join(stage, ".tmp") } });
-      const report = (await fs.readFile(log, "utf8")).slice(-8000);
+      const report = (await readStaged(stage, log, "utf8")).slice(-8000);
       const saidFailed = /"passed"\s*:\s*false/.test(report);
       const run: CheckRun = {
         id,
@@ -256,7 +264,7 @@ export class Analyses {
   /** A candidate folder's manifest, as it was written. */
   async manifest(projectId: string, name: string) {
     const dir = await this.folder(projectId, name);
-    const m = await fs.readFile(path.join(dir, "manifest.json"), "utf8").then(JSON.parse, () => null);
+    const m = await readReplaced(path.join(dir, "manifest.json"), "utf8").then(JSON.parse, () => null);
     if (!m || typeof m !== "object") throw new OperationError("not_found", tr("This candidate folder has no manifest"));
     return m as Record<string, unknown>;
   }
@@ -266,7 +274,7 @@ export class Analyses {
     const dir = await this.folder(projectId, name);
     const full = path.resolve(dir, rel);
     if (!full.startsWith(dir + path.sep)) throw new OperationError("invalid_input", tr("There is no such file in this candidate"));
-    if (!(await fs.stat(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in this candidate"));
+    if (!(await statReplaced(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in this candidate"));
     return full;
   }
 
@@ -275,7 +283,7 @@ export class Analyses {
     await this.engine.projects.open(projectId);
     if (!/^(analysis|artifact|deck)-[0-9a-f-]{36}$/.test(name)) throw new OperationError("invalid_input", tr("There is no such candidate folder"));
     const dir = this.dir(projectId, name);
-    if (!(await fs.stat(dir).catch(() => null))?.isDirectory()) throw new OperationError("not_found", tr("There is no such candidate folder"));
+    if (!(await statReplaced(dir).catch(() => null))?.isDirectory()) throw new OperationError("not_found", tr("There is no such candidate folder"));
     return dir;
   }
 }

@@ -3,13 +3,12 @@
  * delivery compared with a package handed over elsewhere: the plugin and an
  * agent reach them alike.
  */
-import fs from "node:fs/promises";
 import { z } from "zod/v4";
 import { tr } from "../../core/i18n.ts";
 import { operation } from "../catalogue.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { digest } from "../kernel/files.ts";
+import { digest, readReplaced } from "../kernel/files.ts";
 import { readZip } from "../kernel/zip.ts";
 import { projectPath } from "../projects/config.ts";
 
@@ -83,7 +82,7 @@ export const patentOperations = [
       } catch {
         throw new OperationError("refused", tr("The path leaves the project"));
       }
-      const bytes = await fs.readFile(full).catch(() => null);
+      const bytes = await readReplaced(full).catch(() => null);
       if (!bytes) throw new OperationError("not_found", tr("There is no such file in the project: {path}"), { path: rel });
       let entries;
       try {
@@ -94,7 +93,7 @@ export const patentOperations = [
       // A delivered ZIP is opened too, so that its entries are compared with the file's.
       const inner: { name: string; digest: string }[] = [];
       for (const f of delivery.files.filter((x) => x.path.toLowerCase().endsWith(".zip") && x.role === "output")) {
-        const kept = await fs.readFile(engine.deliveries.storedFile(project.root, f.digest)).catch(() => null);
+        const kept = await readReplaced(engine.deliveries.storedFile(project.root, f.digest)).catch(() => null);
         if (kept) for (const e of readZip(kept)) inner.push({ name: `${f.path}/${e.name}`, digest: digest(e.bytes) });
       }
       const ours = [...delivery.files.map((f) => ({ name: f.path, digest: f.digest })), ...inner];

@@ -46,7 +46,7 @@ async function served() {
     close: async () => {
       await server.close();
       engine.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     },
   };
 }
@@ -145,6 +145,6 @@ test("an assistant cannot ask which host requests wait, and an engine with no do
     await assert.rejects(engine.catalogue.call("host.pending", {}, { engine, host: { has: () => false, request: async () => null as any }, caller: "interface" }), (e: any) => e.code === "unavailable");
   } finally {
     engine.close();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

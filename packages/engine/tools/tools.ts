@@ -14,15 +14,16 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { tr } from "../../core/i18n.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { findProgram, here, installCommand, officeDirs, pythonNames, venvPython } from "../kernel/platform.ts";
+import { findProgram, here, installCommand, officeDirs, pointFolder, pythonNames, venvPython } from "../kernel/platform.ts";
 import { sandboxInstallOf, sandboxOf, type ExternalTool } from "../../core/platform.ts";
 import { sandboxState } from "../outputs/sandbox.ts";
 import { resourceDir } from "../outputs/templates.ts";
+import { lstatReplaced, renameOver } from "../kernel/files.ts";
 
 const exec = promisify(execFile);
 
@@ -73,17 +74,18 @@ export class Tools {
   /** The Python of an environment Scholay installed, when it is ready. */
   python(id: EnvironmentId) {
     const p = venvPython(path.join(this.root(), id));
-    return fs.existsSync(p) ? p : null;
+    return fs.existsSync(p) ? p : null; // fs-direct: a tool environment, put in place only by renameOver
   }
   /** The layout model's weights, when they are there. */
   layoutModel() {
     const p = path.join(this.root(), "models", layoutModel.dir);
-    return fs.existsSync(path.join(p, "config.json")) && fs.existsSync(path.join(p, "model.safetensors")) ? p : null;
+    return fs.existsSync(path.join(p, "config.json")) && fs.existsSync(path.join(p, "model.safetensors")) ? p : null; // fs-direct: a tool environment, put in place only by renameOver
   }
   private requirements(id: EnvironmentId) {
     const given = process.env[`SCHOLAY_REQUIREMENTS_${id.toUpperCase()}`];
     if (given) return given.split(/\s+/).filter(Boolean);
     return fs
+      // fs-direct: a file shipped with the engine
       .readFileSync(path.join(resourceDir("requirements", "../../../tools/requirements"), environments[id]), "utf8")
       .split("\n")
       .map((l) => l.trim())
@@ -93,9 +95,23 @@ export class Tools {
   private basePython() {
     for (const name of pythonNames()) {
       const found = findProgram(name);
-      if (found) return found;
+      // A versioned name says its version; plain `python` (Windows) is asked.
+      if (found && (/\d$/.test(name) || this.fitsWheels(found))) return found;
     }
     return null;
+  }
+  private fitting = new Map<string, boolean>();
+  private fitsWheels(python: string) {
+    let fits = this.fitting.get(python);
+    if (fits === undefined) {
+      try {
+        fits = /^3\.1[123]\./.test(execFileSync(python, ["-c", "import platform; print(platform.python_version())"], { encoding: "utf8", timeout: 10_000, windowsHide: true }).trim());
+      } catch {
+        fits = false;
+      }
+      this.fitting.set(python, fits);
+    }
+    return fits;
   }
 
   async status(): Promise<ToolStatus[]> {
@@ -110,6 +126,7 @@ export class Tools {
       const ready = id === "sources" && !this.layoutModel() ? null : this.python(id);
       let record: { python?: string; packages?: string[] } | null = null;
       try {
+        // fs-direct: written once in a new environment folder, never replaced
         if (ready) record = JSON.parse(fs.readFileSync(path.join(this.root(), id, "ready.json"), "utf8"));
       } catch {
         // An environment put there by hand has no record of its own.
@@ -136,7 +153,7 @@ export class Tools {
       ...(backend && sandboxInstallOf(backend) && !sandbox.backend && sandbox.vars?.command ? { command: sandbox.vars.command } : {}),
       ...(sandbox.backend ? {} : { detail: sandbox.reason, ...(sandbox.vars ? { vars: sandbox.vars } : {}) }),
     });
-    out.push({ id: "tex", purpose: tr("PDF builds (latexmk and XeLaTeX)"), found: findProgram("latexmk") && findProgram("xelatex") ? findProgram("latexmk") : null, install: "manual", command: installCommand("tex"), ...(here().system === "darwin" ? { detail: tr("about 5 GB, and asks for the computer's password") } : {}) });
+    out.push({ id: "tex", purpose: tr("PDF builds (latexmk and XeLaTeX)"), found: findProgram("latexmk") && findProgram("xelatex") ? findProgram("latexmk") : null, install: "manual", command: installCommand("tex"), ...(here().system === "darwin" ? { detail: tr("about 5 GB, and asks for the computer's password") } : here().system === "win32" ? { detail: tr("TeX Live from CTAN, kept in the folder its installer proposes under C:\\texlive. MiKTeX, or a TeX inside your own folder, cannot run in Scholay's sandbox") } : {}) });
     return out;
   }
 
@@ -218,7 +235,7 @@ export class Tools {
       try {
         await this.run(python, ["-c", source.script, target, layoutModel.repo, layoutModel.folder], log, source.limit, { MINERU_TELEMETRY_DISABLED: "1" });
         for (const f of ["config.json", "model.safetensors"])
-          if (!fs.existsSync(path.join(target, f))) throw new OperationError("internal", tr("The installation did not bring {tool}"), { tool: layoutModel.dir });
+          if (!fs.existsSync(path.join(target, f))) throw new OperationError("internal", tr("The installation did not bring {tool}"), { tool: layoutModel.dir }); // fs-direct: the installation's own folder
         last = null;
         break;
       } catch (e) {
@@ -229,8 +246,8 @@ export class Tools {
     }
     if (last) throw last;
     const alias = path.join(this.root(), "models", layoutModel.dir);
-    if (fs.existsSync(alias)) await fsp.rename(alias, `${alias}.previous-${Date.now()}`);
-    await fsp.rename(target, alias);
+    if (fs.existsSync(alias)) await renameOver(alias, `${alias}.previous-${Date.now()}`); // fs-direct: a tool's folder, put in place only by renameOver
+    await renameOver(target, alias);
   }
 
   /**
@@ -266,10 +283,8 @@ export class Tools {
     }
     // The name the engine looks for points at the new environment; what was there before is set aside, not deleted.
     const alias = path.join(this.root(), id);
-    const old = await fsp.lstat(alias).catch(() => null);
-    if (old && !old.isSymbolicLink()) await fsp.rename(alias, path.join(this.root(), `${id}.previous-${Date.now()}`));
-    const link = path.join(this.root(), `.${id}-link-${Date.now()}`);
-    await fsp.symlink(path.relative(this.root(), target), link);
-    await fsp.rename(link, alias);
+    const old = await lstatReplaced(alias).catch(() => null);
+    if (old && !old.isSymbolicLink()) await renameOver(alias, path.join(this.root(), `${id}.previous-${Date.now()}`));
+    await pointFolder(alias, target);
   }
 }

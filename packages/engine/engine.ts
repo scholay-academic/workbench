@@ -45,6 +45,7 @@ export const engineVersion: string = packageVersion;
  */
 export const engineBuild = (() => {
   try {
+    // fs-direct: the engine's own program file
     return createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex").slice(0, 12);
   } catch {
     return "";
@@ -66,7 +67,7 @@ export { defaultDataDir } from "./kernel/platform.ts";
 
 const real = (p: string) => {
   try {
-    return fs.realpathSync(p);
+    return fs.realpathSync.native(p);
   } catch {
     return path.resolve(p);
   }
@@ -166,7 +167,7 @@ export class Engine {
     };
     // When the engine runs from an installed plugin, its folder holds the plugin's files.
     const here = path.dirname(process.argv[1] ?? "");
-    const pluginDir = fs.existsSync(path.join(here, "manifest.json")) && fs.existsSync(path.join(here, "main.js")) ? here : null;
+    const pluginDir = fs.existsSync(path.join(here, "manifest.json")) && fs.existsSync(path.join(here, "main.js")) ? here : null; // fs-direct: files shipped with the plugin
     this.projects = new Projects(this.store, this.events, pluginDir, dataDir);
     this.manuscripts = new Manuscripts(this.projects, this.events);
     this.genres = new Genres(this.projects);

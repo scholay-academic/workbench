@@ -63,11 +63,13 @@ test("open and reveal are refused for a program before the host is asked; other 
       await assert.rejects(guarded.request("open", { path: colon }), (e: any) => e.code === "refused" && e.data.extension === "app");
     }
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
-test("a library file is stored without execute bits, and opened even if one is set later", { skip: !posix }, async () => {
+// Windows has no execute bits: there a file runs by its type, which the tests of program types cover. The opening is
+// checked on every system, the bits where they exist.
+test("a library file is stored without execute bits, and opened even if one is set later", async () => {
   const f = await engineFixture("scholay-open-library-");
   try {
     const pdf = makePdf([[...paragraph(80, ["An invented paragraph about rivers and bridges."])]]);
@@ -77,7 +79,7 @@ test("a library file is stored without execute bits, and opened even if one is s
     assert.deepEqual(await f.call("library.open", { assetId }, host), { ok: true });
     assert.equal(asked.length, 1);
     const stored = await f.engine.library.resolve(assetId);
-    assert.equal((await fs.stat(stored)).mode & 0o111, 0);
+    if (posix) assert.equal((await fs.stat(stored)).mode & 0o111, 0);
     // A PDF with every bit set is a document all the same: the system opens it in a viewer.
     await fs.chmod(stored, 0o755);
     assert.deepEqual(await f.call("library.open", { assetId }, host), { ok: true });
@@ -87,7 +89,7 @@ test("a library file is stored without execute bits, and opened even if one is s
   }
 });
 
-test("a library file copied from a drive with every bit set is imported without them", { skip: !posix }, async () => {
+test("a library file copied from a drive with every bit set is imported without them", { skip: !posix && "Windows keeps no mode bits: a file there runs by its type, and who may write it is the library folder's access list" }, async () => {
   const f = await engineFixture("scholay-open-library-mode-");
   try {
     const source = await f.file("drive.pdf", makePdf([[...paragraph(80, ["An invented paragraph about a lighthouse."])]]));
@@ -122,14 +124,19 @@ test("candidates.open refuses an analysis's own code, which the agent wrote", as
   }
 });
 
-test("a broken link is nothing to open, in the person's words", { skip: !posix }, async () => {
+test("a broken link is nothing to open, in the person's words", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-open-broken-"));
   try {
     const link = path.join(dir, "gone.pdf");
-    await fs.symlink(path.join(dir, "never-there.pdf"), link);
+    try {
+      await fs.symlink(path.join(dir, "never-there.pdf"), link, "file");
+    } catch (e: any) {
+      if (e.code !== "EPERM" || posix) throw e;
+      return t.skip("making a symbolic link on Windows needs Developer Mode or an administrator, which this account lacks");
+    }
     await assert.rejects(assertNotProgram(link, "open", "darwin"), (e: any) => e.code === "not_found" && /There is nothing to open at/.test(e.message));
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -184,7 +191,7 @@ test("a Finder alias named as a document is refused on macOS, though it is no li
     assert.equal(await guarded.request("open", { path: pdf }), true);
     assert.equal(asked.length, 1);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -259,7 +266,7 @@ test("on macOS a file bound to an application of its own, or let execute by an a
     assert.equal(await guarded.request("open", { path: pdf }), true);
     assert.equal(asked.length, 1);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

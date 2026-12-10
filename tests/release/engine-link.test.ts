@@ -31,7 +31,7 @@ async function withEngine(fn: (dataDir: string, root: string, server: Awaited<Re
   } finally {
     await server.close();
     engine.close();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 }
 
@@ -100,4 +100,41 @@ test("an engine from before system.version is read by what it said at initialize
     const refused = new EngineLink(path.join(root, "engine.mjs"), () => ({ nodePath: "", dataDir }), {}, { engine: pluginNeeds.engine, protocol: "^2.0.0" });
     await assert.rejects(refused.call("engine.info", {}), /protocol \^2\.0\.0/);
   });
+});
+
+test("a lock whose door refuses, its process number in use again, gives way to an engine the plugin starts", async () => {
+  // An engine ended by the system leaves its lock; Windows soon gives its number to another process (here this one).
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-link-stale-"));
+  const dataDir = path.join(root, "data");
+  await fs.mkdir(dataDir, { recursive: true });
+  const net = await import("node:net");
+  const port = await new Promise<number>((resolve) => {
+    const probe = net.createServer().listen(0, "127.0.0.1", () => {
+      const p = (probe.address() as import("node:net").AddressInfo).port;
+      probe.close(() => resolve(p));
+    });
+  });
+  await fs.writeFile(path.join(dataDir, "engine.lock"), JSON.stringify({ pid: process.pid, port, token: "left-behind", version: "0", protocol: "0", startedAt: 0 }));
+  // The engine the plugin starts: the repository's engine through tsx, as a built engine.mjs would be started.
+  const engineFile = path.join(root, "engine.mjs");
+  const tsx = import.meta.resolve("tsx/esm/api");
+  await fs.writeFile(engineFile, `const { register } = await import(${JSON.stringify(tsx)});\nregister();\nawait import(${JSON.stringify(new URL("../../packages/engine/main.ts", import.meta.url).href)});\n`);
+  const link = new EngineLink(engineFile, () => ({ nodePath: process.execPath, dataDir }), {});
+  let lock: any = null;
+  try {
+    const v = await link.call("system.version", {});
+    assert.equal(v.engine, pkg.version);
+    lock = JSON.parse(await fs.readFile(path.join(dataDir, "engine.lock"), "utf8"));
+    assert.notEqual(lock.token, "left-behind");
+    assert.notEqual(lock.pid, process.pid);
+    await link.call("engine.stop", {}).catch(() => undefined);
+  } finally {
+    link.close();
+    for (let i = 0; i < 100; i++) {
+      const now = await fs.readFile(path.join(dataDir, "engine.lock"), "utf8").catch(() => "");
+      if (!now || (lock && !now.includes(lock.token))) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
 });

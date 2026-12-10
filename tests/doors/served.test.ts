@@ -3,7 +3,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import { statSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +13,7 @@ import { servePath } from "../../packages/engine/doors/served/server.ts";
 import { EngineClient } from "../../packages/protocol/socket.ts";
 import { connectWebSocket } from "../../packages/protocol/websocket.ts";
 import type { ServeLock } from "../../packages/protocol/wire.ts";
+import { assertOwnerOnly } from "../helpers.ts";
 
 async function served(options: { idleMs?: number; onIdle?: () => void } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-served-"));
@@ -32,7 +32,7 @@ async function served(options: { idleMs?: number; onIdle?: () => void } = {}) {
       door1.client.close();
       await server.close();
       engine.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     },
   };
 }
@@ -78,7 +78,8 @@ test("engine.serve opens the door with a fresh token in serve.json, mode 0600, n
     assert.match(lock.token, /^[0-9a-f]{64}$/);
     assert.notEqual(lock.token, s.server.token);
     assert.ok(!JSON.stringify(state).includes(lock.token));
-    if (process.platform !== "win32") assert.equal(statSync(servePath(s.dataDir)).mode & 0o777, 0o600);
+    assertOwnerOnly(servePath(s.dataDir));
+    assertOwnerOnly(path.join(s.dataDir, "engine.lock"));
     await assert.rejects(s.door1.call("engine.serve", {}), (e: any) => e.code === "refused");
     // An agent is never given the door.
     assert.equal(s.engine.catalogue.get("engine.serve").policy, "never");
@@ -364,7 +365,7 @@ test("while the door listens the engine does not stop when idle; the option open
     await assert.rejects(client.call("tags.list"), (e: any) => e.code === "unavailable");
   } finally {
     engine.close();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

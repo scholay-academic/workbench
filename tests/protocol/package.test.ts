@@ -61,6 +61,6 @@ test("the package compiles to JavaScript and declarations on its own", () => {
     assert.match(fs.readFileSync(path.join(out, "websocket.js"), "utf8"), /from "\.\/core\.js"/);
     assert.match(fs.readFileSync(path.join(out, "open-check-node.js"), "utf8"), /from "\.\/open-check\.js"/);
   } finally {
-    fs.rmSync(out, { recursive: true, force: true });
+    fs.rmSync(out, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

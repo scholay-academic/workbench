@@ -19,6 +19,6 @@ test("hash cache notices same-length edits even when mtime is restored", async (
     assert.notEqual(first.version, changed.version);
     assert.equal(await hashes.read(file), changed);
   } finally {
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

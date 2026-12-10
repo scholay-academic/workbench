@@ -15,7 +15,7 @@ import { DeliverySchema, OccasionSchema, exportName, inputsDisagree, occasionKin
 import type { Build } from "../../core/outputs.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, fileDigest, readJson } from "../kernel/files.ts";
+import { atomicJson, copyReplaced, fileDigest, readJson, statReplaced, renameOver } from "../kernel/files.ts";
 import { unzipTo } from "../kernel/zip.ts";
 import { contentFile } from "../manuscript/gate.ts";
 import { projectPath } from "../projects/config.ts";
@@ -39,16 +39,16 @@ export class Deliveries {
     const d = await fileDigest(source);
     if (expected && d !== expected) throw new OperationError("conflict", tr("A file changed while it was being kept: {path}"), { path: path.basename(source) });
     const target = contentFile(root, d);
-    const size = (await fsp.stat(source)).size;
-    if (fs.existsSync(target) && (await fsp.stat(target)).size === size) return { digest: d, size, added: 0 };
+    const size = (await statReplaced(source)).size;
+    if (fs.existsSync(target) && (await statReplaced(target)).size === size) return { digest: d, size, added: 0 }; // fs-direct: the content store, a file kept once by its digest and never replaced
     await fsp.mkdir(path.dirname(target), { recursive: true });
     const temp = `${target}.${randomUUID().slice(0, 8)}.part`;
-    await fsp.copyFile(source, temp);
+    await copyReplaced(source, temp);
     if ((await fileDigest(temp)) !== d) {
       await fsp.rm(temp, { force: true });
       throw new OperationError("conflict", tr("A copy did not match while keeping a delivery: {path}"), { path: path.basename(source) });
     }
-    await fsp.rename(temp, target);
+    await renameOver(temp, target);
     return { digest: d, size, added: size };
   }
 
@@ -82,7 +82,7 @@ export class Deliveries {
     const f = (await this.get(projectId, id)).files.find((x) => x.path === rel);
     if (!f) throw new OperationError("not_found", tr("The delivery has no such file"));
     const kept = contentFile(project.root, f.digest);
-    if (!fs.existsSync(kept)) throw new OperationError("not_found", tr("A file of the delivery is not in the store: {path}"), { path: f.path });
+    if (!fs.existsSync(kept)) throw new OperationError("not_found", tr("A file of the delivery is not in the store: {path}"), { path: f.path }); // fs-direct: the content store, a file kept once by its digest and never replaced
     if ((await fileDigest(kept)) !== f.digest) throw new OperationError("conflict", tr("A kept file does not match its digest: {path}"), { path: f.path });
     return kept;
   }
@@ -148,7 +148,7 @@ export class Deliveries {
       } catch {
         throw new OperationError("refused", tr("The path leaves the project"));
       }
-      if (!(await fsp.stat(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project: {path}"), { path: rel });
+      if (!(await statReplaced(full).catch(() => null))?.isFile()) throw new OperationError("not_found", tr("There is no such file in the project: {path}"), { path: rel });
     }
 
     const files: DeliveryFile[] = [];
@@ -196,11 +196,11 @@ export class Deliveries {
     for (const f of d.files) {
       const to = path.join(target, ...f.path.split("/"));
       if (!path.resolve(to).startsWith(path.resolve(target) + path.sep)) throw new OperationError("refused", tr("A file of the delivery names a place outside it"));
-      if (fs.existsSync(to) && (await fileDigest(to)) === f.digest) continue;
+      if (fs.existsSync(to) && (await fileDigest(to)) === f.digest) continue; // fs-direct: the folder the person exports to, which the engine does not replace files in
       const from = contentFile(project.root, f.digest);
-      if (!fs.existsSync(from)) throw new OperationError("not_found", tr("A file of the delivery is not in the store: {path}"), { path: f.path });
+      if (!fs.existsSync(from)) throw new OperationError("not_found", tr("A file of the delivery is not in the store: {path}"), { path: f.path }); // fs-direct: the content store, a file kept once by its digest and never replaced
       await fsp.mkdir(path.dirname(to), { recursive: true });
-      await fsp.copyFile(from, to);
+      await fsp.copyFile(from, to); // fs-direct: the content store, a file kept once by its digest and never replaced
       if ((await fileDigest(to)) !== f.digest) throw new OperationError("conflict", tr("A copy did not match while exporting: {path}"), { path: f.path });
     }
     return target;
@@ -245,7 +245,7 @@ export class Deliveries {
       // Copied out of the store under its own name, checked by digest, then imported as every file is.
       const staged = path.join(this.engine.dataDir, "staging", `publish-${d.id}`, path.basename(file.path));
       await fsp.mkdir(path.dirname(staged), { recursive: true });
-      await fsp.copyFile(contentFile(project.root, file.digest), staged);
+      await fsp.copyFile(contentFile(project.root, file.digest), staged); // fs-direct: the content store, a file kept once by its digest and never replaced
       if ((await fileDigest(staged)) !== file.digest) throw new OperationError("conflict", tr("A copy did not match while exporting: {path}"), { path: file.path });
       try {
         await this.engine.library.importFiles([staged], itemId);
@@ -268,7 +268,7 @@ export class Deliveries {
     const named = all.flatMap((d) => d.files);
     const distinct = new Map(named.map((f) => [f.digest, f.size]));
     let missing = 0;
-    for (const d of distinct.keys()) if (!fs.existsSync(contentFile(project.root, d))) missing++;
+    for (const d of distinct.keys()) if (!fs.existsSync(contentFile(project.root, d))) missing++; // fs-direct: the content store, a file kept once by its digest and never replaced
     return { deliveries: all.length, files: named.length, bytesNamed: named.reduce((s, f) => s + f.size, 0), distinct: distinct.size, bytesKept: [...distinct.values()].reduce((s, n) => s + n, 0), missing };
   }
 
@@ -326,7 +326,7 @@ export class Deliveries {
         const full = path.join(dir, r);
         const k = await this.keep(project.root, full);
         added += k.added;
-        newest = Math.max(newest, (await fsp.stat(full)).mtimeMs);
+        newest = Math.max(newest, (await statReplaced(full)).mtimeMs);
         const role: DeliveryFile["role"] = sealed ? (r.startsWith("inputs/") ? "input" : r.startsWith("generated/") ? "generated" : outputs.has(r) ? "output" : "file") : "file";
         files.push({ path: r, digest: k.digest, size: k.size, role });
       }
@@ -350,7 +350,7 @@ export class Deliveries {
         continue;
       }
       const full = path.join(releases, e.name);
-      const stat = await fsp.stat(full);
+      const stat = await statReplaced(full);
       const zipDigest = await fileDigest(full);
       if (/\.zip$/i.test(e.name)) {
         // Unpacked in the engine's staging folder, never in the project; matched by the files' digests, not their names.
@@ -388,7 +388,7 @@ export class Deliveries {
     // Every file named is in the store: the person may move releases/ away; Scholay does not.
     for (const r of report) {
       const d = r.delivery ? (await this.list(projectId)).find((x) => x.id === r.delivery) : null;
-      if (d) r.kept = d.files.every((f) => fs.existsSync(contentFile(project.root, f.digest)));
+      if (d) r.kept = d.files.every((f) => fs.existsSync(contentFile(project.root, f.digest))); // fs-direct: the content store, a file kept once by its digest and never replaced
     }
     return { entries: report, storage: await this.storage(projectId) };
   }

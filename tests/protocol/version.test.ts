@@ -61,7 +61,7 @@ test("the engine answers system.version with its package's version and the proto
   } finally {
     await server.close();
     engine.close();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

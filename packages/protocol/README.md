@@ -42,7 +42,7 @@ The package's version is the protocol's: `package.json` here and `PROTOCOL_VERSI
 
 The engine is one process per data folder. A shell reaches it through one of two doors; both carry the same messages to the same dispatcher.
 
-**Door 1, the socket.** A TCP listener on `127.0.0.1`, one JSON-RPC message per line (`\n`). The engine writes `engine.lock` in the data folder (mode 0600) while it runs: `{ pid, port, token, version, protocol, startedAt }`. The client gives `token` in `initialize`. The Obsidian plugin connects here, and so does the tool shim an agent starts (with its own agent token, which this package does not use).
+**Door 1, the socket.** A TCP listener on `127.0.0.1`, one JSON-RPC message per line (`\n`). The engine writes `engine.lock` in the data folder (mode 0600) while it runs: `{ pid, port, token, version, protocol, startedAt }`. Before it opens its store it takes `engine.claim` in the same folder, created exclusively, and gives it up once the store is closed; a client does not read it. The client gives `token` in `initialize`. The Obsidian plugin connects here, and so does the tool shim an agent starts (with its own agent token, which this package does not use).
 
 **The served door (`scholay serve`).** HTTP and WebSocket on `127.0.0.1`, opened beside door 1 by the operation `engine.serve` or the engine's `--serve` option. It writes `serve.json` in the data folder (mode 0600): `{ pid, port, url, token, startedAt }`, with a token of its own, fresh at each start. The token is given in one of two ways, never in an address and never in a cookie:
 

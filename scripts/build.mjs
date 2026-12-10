@@ -10,7 +10,8 @@ const version = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
 // Such a plugin is written into a folder of its own (SCHOLAY_PLUGIN_OUT), never into dist/plugin: the install
 // script copies dist/plugin with the engine built from source, which a plugin expecting a download would offer to replace.
 const bundle = process.env.SCHOLAY_ENGINE_BUNDLE ? JSON.parse(process.env.SCHOLAY_ENGINE_BUNDLE) : null;
-const out = "dist/plugin";
+// SCHOLAY_BUILD_OUT puts the engine and plugin elsewhere (a test builds and installs from a folder of its own).
+const out = process.env.SCHOLAY_BUILD_OUT || "dist/plugin";
 const pluginOut = process.env.SCHOLAY_PLUGIN_OUT || out;
 if (bundle && path.resolve(pluginOut) === path.resolve(out)) {
   console.error("A plugin that carries an engine bundle's digest is built into SCHOLAY_PLUGIN_OUT, not into dist/plugin");
@@ -56,6 +57,10 @@ async function engineInto(out) {
   // What an assistant reads: Scholay's skills and the inherited domain guides.
   fs.rmSync(`${out}/resources`, { recursive: true, force: true });
   fs.cpSync("resources", `${out}/resources`, { recursive: true });
+  // The Windows sandbox's helper, as committed (its SHA-256 is checked by the engine before each use).
+  fs.rmSync(`${out}/windows-sandbox`, { recursive: true, force: true });
+  fs.mkdirSync(`${out}/windows-sandbox`, { recursive: true });
+  fs.copyFileSync("packaging/windows-sandbox/scholay-sandbox.exe", `${out}/windows-sandbox/scholay-sandbox.exe`);
   // The pinned lists of the two Python environments Scholay installs.
   fs.rmSync(`${out}/requirements`, { recursive: true, force: true });
   fs.cpSync("tools/requirements", `${out}/requirements`, { recursive: true });

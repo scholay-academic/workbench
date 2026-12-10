@@ -42,6 +42,6 @@ test("npm run trial:copy points the copy at cloned projects and library, and dro
   } finally {
     if (before === undefined) delete process.env.SCHOLAY_PROJECTS_ROOT;
     else process.env.SCHOLAY_PROJECTS_ROOT = before;
-    await fs.rm(f.root, { recursive: true, force: true });
+    await fs.rm(f.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

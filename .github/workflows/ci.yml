@@ -15,8 +15,6 @@ jobs:
     name: Type check, i18n check and tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    # Windows is run to see where it stands; it does not pass yet (roadmap A3), so it does not fail the run.
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -35,17 +33,15 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Python 3.12 for the environments Scholay builds (tools.install); Pandoc for the conversions, which run in the sandbox.
       - if: runner.os == 'Windows'
-        run: choco install poppler -y --no-progress
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Windows'
+        run: choco install poppler pandoc -y --no-progress
       - run: npm ci
-      - if: runner.os != 'Windows'
-        run: npm run check
-      # On Windows a test that hangs is cut off, so the run ends with a full list of what fails.
-      - if: runner.os == 'Windows'
-        run: |
-          npm run typecheck
-          npm run i18n:check
-          node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test --test-timeout=90000 --test-force-exit "tests/**/*.test.ts"
+      - run: npm run check
       - run: npm run build
   builds:
     # A real PDF (latexmk and XeLaTeX) and Word file (Pandoc) of a small invented paper, built in the
@@ -57,13 +53,49 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: [macos-latest, ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 23
           cache: npm
+      # Windows: TeX Live (XeLaTeX and latexmk, with the Perl TeX Live carries), Pandoc and Python, which the
+      # build runs in an AppContainer through Scholay's helper (packaging/windows-sandbox).
+      - if: runner.os == 'Windows'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Windows'
+        run: choco install pandoc -y --no-progress
+      # TeX Live from CTAN's own installer, into C:\texlive (outside Program Files, so the sandbox's grant of a
+      # tool folder is exercised), with scheme-basic, XeLaTeX and latexmk.
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $t = $env:RUNNER_TEMP
+          Invoke-WebRequest https://mirror.ctan.org/systems/texlive/tlnet/install-tl.zip -OutFile "$t\install-tl.zip"
+          Expand-Archive "$t\install-tl.zip" -DestinationPath "$t\itl"
+          $dir = (Get-ChildItem "$t\itl" -Directory | Select-Object -First 1).FullName
+          @(
+            'selected_scheme scheme-basic',
+            'TEXDIR C:/texlive',
+            'TEXMFLOCAL C:/texlive/texmf-local',
+            'TEXMFSYSVAR C:/texlive/texmf-var',
+            'TEXMFSYSCONFIG C:/texlive/texmf-config',
+            'instopt_adjustpath 0',
+            'tlpdbopt_install_docfiles 0',
+            'tlpdbopt_install_srcfiles 0'
+          ) | Set-Content "$t\tl.profile"
+          & "$dir\install-tl-windows.bat" -no-gui -no-interaction -profile "$t\tl.profile"
+          if (-not (Test-Path C:\texlive\bin\windows\tlmgr.bat)) { throw "TeX Live was not installed" }
+          & C:\texlive\bin\windows\tlmgr.bat install xetex latexmk
+          # TeX Live's own Perl, which runs latexmk; without it a Perl on PATH (Git's, which cannot run in an AppContainer) is taken.
+          & C:\texlive\bin\windows\tlmgr.bat install tlperl.windows
+          # What Pandoc's LaTeX template and the paper template load, for the self-test's PDF of a Markdown paper
+          # (scheme-basic has none of them); it then stops only at a font the template names that Windows lacks.
+          & C:\texlive\bin\windows\tlmgr.bat install xcolor geometry setspace footnotehyper bookmark xurl booktabs etoolbox unicode-math fontspec lm lm-math parskip upquote microtype xecjk caption float
+          "C:\texlive\bin\windows" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       # Ubuntu 24.04's Pandoc is 3.1.3, which writes a link to an anchor as \hypertarget and \hyperlink where
       # later versions write \label and \hyperref; the PDF's link goes to the same place either way. XeLaTeX sets
       # any link with the pzdr font, which is in texlive-fonts-recommended (a recommendation, left out here).
@@ -79,10 +111,44 @@ jobs:
           echo /Library/TeX/texbin >> "$GITHUB_PATH"
           sudo /Library/TeX/texbin/tlmgr update --self
           sudo /Library/TeX/texbin/tlmgr install latexmk
+          # What the paper template loads beyond BasicTeX, for the self-test's PDF of a Markdown paper.
+          sudo /Library/TeX/texbin/tlmgr install xcolor geometry setspace footnotehyper bookmark xurl booktabs etoolbox unicode-math fontspec lm lm-math parskip upquote microtype xecjk caption float
       - run: npm ci
-      - run: node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test tests/outputs/sandbox.test.ts
+      # The sandbox's guarantees and the probes of attacks on it (tests/outputs/probes.test.ts: on Windows, the
+      # helper's own checks; on every system, a forged refusal, a link left in staging, a name looked up).
+      - run: node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test --test-timeout=300000 --test-reporter=spec tests/outputs/sandbox.test.ts tests/outputs/probes.test.ts tests/outputs/probes-windows.test.ts
         env:
           SCHOLAY_REQUIRE_BUILDS: "1"
+      # The self-test a person runs on their own machine (docs/testing-on-windows.md), on a fresh temporary data
+      # folder: the report it writes is kept as the run's artefact, also when a step failed.
+      - if: always()
+        run: npm run selftest -- --out selftest-out
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-report-${{ matrix.os }}
+          path: selftest-out/
+          if-no-files-found: error
+  windows-helper:
+    # The Windows sandbox's helper is committed as built. It is built again here from its source, with the
+    # same compiler, and must come out byte for byte the same, with the SHA-256 the engine checks before use.
+    name: Windows sandbox helper rebuilt from source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      # The versions the committed file was built with (build.sh); another version would differ byte for byte and say
+      # nothing about the file, so a version that is not there fails here, by name.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64=13.2.0-6ubuntu1+26.1 gcc-mingw-w64-x86-64-win32=13.2.0-6ubuntu1+26.1 binutils-mingw-w64-x86-64=2.41.90.20240122-1ubuntu1+11.4 mingw-w64-x86-64-dev=11.0.1-3build1
+          x86_64-w64-mingw32-gcc --version | head -1
+          dpkg-query -W gcc-mingw-w64-x86-64-win32 binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev
+      - run: sh packaging/windows-sandbox/build.sh "$RUNNER_TEMP/scholay-sandbox.exe"
+      - run: |
+          cmp "$RUNNER_TEMP/scholay-sandbox.exe" packaging/windows-sandbox/scholay-sandbox.exe
+          sum=$(sha256sum "$RUNNER_TEMP/scholay-sandbox.exe" | cut -d' ' -f1)
+          grep -q "windowsSandboxSha256 = \"$sum\"" packages/core/platform.ts
   writing:
     name: Word exporter tests
     runs-on: macos-latest

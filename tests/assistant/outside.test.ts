@@ -11,7 +11,7 @@ import { decide, type TurnScope } from "../../packages/core/assistant.ts";
 import { startServer } from "../../packages/engine/doors/rpc/server.ts";
 import { Engine } from "../../packages/engine/engine.ts";
 import { digest } from "../../packages/engine/kernel/files.ts";
-import { engineFixture } from "../helpers.ts";
+import { assertOwnerOnly, engineFixture } from "../helpers.ts";
 
 const shim = fileURLToPath(new URL("../../packages/engine/doors/mcp/shim.mjs", import.meta.url));
 
@@ -109,8 +109,7 @@ test("a session the person opens: the shim in the project's folder works under t
     assert.equal(job.kind, "outside");
     assert.equal(s.engine.projects.jobOf(s.project.id), job.id);
     // The shim's file: the session's own token, readable by the person only, and never the engine's token.
-    const st = await fs.stat(s.sessionsFile);
-    assert.equal(st.mode & 0o777, 0o600);
+    assertOwnerOnly(s.sessionsFile);
     const written = await fs.readFile(s.sessionsFile, "utf8");
     assert.ok(!written.includes(s.server.token));
     const entry = JSON.parse(written).sessions[0];
@@ -361,7 +360,7 @@ test("a session kept open until closed: no idle end, its end fixed at opening, a
     const idle = (await s.call("assistant.openOutside", { projectId: s.project.id, scope: "read" })).job;
     const [shown] = await s.call("assistant.outsideSessions", { projectId: s.project.id });
     assert.equal(shown.until, "idle");
-    assert.ok(shown.endsAt >= shown.openedAt + 100 && shown.endsAt <= Date.now() + 100);
+    assert.ok(shown.endsAt >= shown.openedAt + 100 && shown.endsAt <= Date.now() + 100, JSON.stringify({ ...shown, now: Date.now() }));
     await s.call("assistant.closeOutside", { jobId: idle.id });
 
     const { job, conversation } = await s.call("assistant.openOutside", { projectId: s.project.id, scope: "propose", until: "closed" });
@@ -370,11 +369,12 @@ test("a session kept open until closed: no idle end, its end fixed at opening, a
     assert.equal(open.until, "closed");
     assert.equal(open.endsAt, open.openedAt + 60 * 60_000);
     const said = await s.call("assistant.transcript", { conversationId: conversation.id });
-    assert.ok(said.some((l: any) => l.kind === "system" && /stays open until it is closed, for an hour at the most/.test(l.text)));
+    assert.ok(said.some((l: any) => l.kind === "system" && /stays open until it is closed, for an hour at the most/.test(l.text)), JSON.stringify(said));
 
     // Long past the idle time, and after a call, it is still open, with the same end.
     await new Promise((r) => setTimeout(r, 400));
-    assert.ok(!(await agent.call("manuscript", { action: "overview" })).isError);
+    const overview = await agent.call("manuscript", { action: "overview" });
+    assert.ok(!overview.isError, text(overview));
     await new Promise((r) => setTimeout(r, 400));
     assert.equal(s.engine.assistant.job(job.id).state, "running");
     const [still] = await s.call("assistant.outsideSessions", { projectId: s.project.id });
@@ -390,7 +390,8 @@ test("a session kept open until closed: no idle end, its end fixed at opening, a
 
     // The agent closes another.
     const second = (await s.call("assistant.openOutside", { projectId: s.project.id, scope: "read", until: "closed" })).job;
-    assert.ok(!(await agent.call("session", { action: "close" })).isError);
+    const closing = await agent.call("session", { action: "close" });
+    assert.ok(!closing.isError, text(closing));
     const j = await ended(s, second.id);
     assert.equal(j.state, "completed");
     assert.equal(j.stopReason, "agent");
@@ -439,7 +440,7 @@ test("a session kept open until closed ends when the engine stops: its token fil
     assert.deepEqual(again.assistant.outsideSessions(), []);
   } finally {
     again.close();
-    await fs.rm(s.root, { recursive: true, force: true });
+    await fs.rm(s.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -457,7 +458,7 @@ test("an outside session the engine stopped during is uncertain on the next star
     assert.equal(again.assistant.job(job.id).state, "uncertain");
   } finally {
     again.close();
-    await fs.rm(s.root, { recursive: true, force: true });
+    await fs.rm(s.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

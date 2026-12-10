@@ -7,6 +7,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import zlib from "node:zlib";
+import { readReplaced } from "./files.ts";
 
 export type ZipEntry = { name: string; bytes: Buffer };
 
@@ -123,13 +124,13 @@ export function readZip(zip: Buffer): ZipEntry[] {
 
 /** One file of a ZIP on disk, or null when it has none of that name. */
 export async function zipPart(file: string, name: string) {
-  return readZip(await fs.readFile(file)).find((e) => e.name === name)?.bytes ?? null;
+  return readZip(await readReplaced(file)).find((e) => e.name === name)?.bytes ?? null;
 }
 
 /** Every file of a ZIP on disk written under a folder; an entry that names a place outside the folder is refused. */
 export async function unzipTo(file: string, dir: string) {
   const root = path.resolve(dir);
-  const entries = readZip(await fs.readFile(file));
+  const entries = readZip(await readReplaced(file));
   for (const e of entries) {
     const to = path.resolve(root, e.name);
     if (e.name.includes("\0") || path.isAbsolute(e.name) || !to.startsWith(root + path.sep)) throw new Error(`The ZIP names a place outside itself: ${e.name}`);

@@ -33,7 +33,7 @@ test("a multi-file write applies whole, and refuses when a file changed since it
     assert.equal(await fs.readFile(b, "utf8"), "new");
     assert.deepEqual((await fs.readdir(path.join(root, "journal"))).length, 0);
   } finally {
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -66,7 +66,7 @@ test("an entry interrupted while applying is rolled back on recovery", async () 
     await assert.rejects(fs.stat(`${b}.${id}.staged`));
     assert.deepEqual(await fs.readdir(dir), []);
   } finally {
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -82,6 +82,6 @@ test("a checked replace refuses when the file is not what the caller saw", async
     assert.deepEqual(await readJson(f), { a: 1 });
     assert.equal((await fs.readdir(root)).length, 1);
   } finally {
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

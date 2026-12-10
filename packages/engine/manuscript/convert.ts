@@ -20,9 +20,9 @@ import { markdownReferences, nociteKeys } from "../../core/citation-check.ts";
 import { tr } from "../../core/i18n.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { atomicJson, digest } from "../kernel/files.ts";
+import { atomicJson, digest, readReplaced, statReplaced } from "../kernel/files.ts";
 import { configFile, dumpManuscriptFile, projectPath, readManuscriptFile, storedConfig, type ProjectConfig } from "../projects/config.ts";
-import { findProgram, runSandboxed } from "../outputs/sandbox.ts";
+import { findProgram, readStaged, runSandboxed } from "../outputs/sandbox.ts";
 import { chapterOrder } from "./anchors.ts";
 
 export type ChapterConversion = {
@@ -70,7 +70,7 @@ async function plan(engine: Engine, projectId: string): Promise<Planned> {
   if (config.manuscript.format !== "latex" || !m.entry) throw new OperationError("refused", tr("Only a LaTeX manuscript is converted to Markdown"));
   const pandoc = findProgram("pandoc");
   if (!pandoc) throw new OperationError("unavailable", tr("{tool} is needed for this build and was not found"), { tool: "pandoc" });
-  const read = (rel: string) => fs.readFile(projectPath(project.root, rel), "utf8");
+  const read = (rel: string) => readReplaced(projectPath(project.root, rel), "utf8");
   // A chapter is what the entry inputs in the document's body; what it inputs before \begin{document} is its preamble.
   const main = (await read(m.entry)).replace(/(?<!\\)%[^\n]*/g, (c) => " ".repeat(c.length));
   const body = main.indexOf("\\begin{document}");
@@ -94,7 +94,7 @@ async function plan(engine: Engine, projectId: string): Promise<Planned> {
   try {
     await fs.mkdir(path.join(stage, "chapters"), { recursive: true });
     const template = await engine.outputs.templates.get("latex-skeleton@1");
-    await fs.copyFile(path.join(template.dir, "writer.lua"), path.join(stage, "writer.lua"));
+    await fs.copyFile(path.join(template.dir, "writer.lua"), path.join(stage, "writer.lua")); // fs-direct: a file of an installed template, never replaced
     await fs.writeFile(path.join(stage, "typesetting.yaml"), yaml.dump({ typesetting: Object.fromEntries(Object.entries(macros).filter(([, v]) => v !== undefined)) }));
     const log = path.join(stage, "log.txt");
     await fs.writeFile(log, "");
@@ -106,12 +106,12 @@ async function plan(engine: Engine, projectId: string): Promise<Planned> {
       while (names.has(name)) name += "-2";
       names.add(name);
       const target = path.posix.join(mdir, `${name}.md`);
-      if (await fs.stat(projectPath(project.root, target)).catch(() => null)) throw new OperationError("conflict", tr("The file already exists: {path}"), { path: target });
+      if (await statReplaced(projectPath(project.root, target)).catch(() => null)) throw new OperationError("conflict", tr("The file already exists: {path}"), { path: target });
       const staged = path.join("chapters", `${i}.md`);
       await fs.writeFile(path.join(stage, staged), markdown);
-      const r = await runSandboxed(pandoc, ["--from", chapterReader, "--metadata-file", "typesetting.yaml", "--to", "writer.lua", "--output", `chapters/${i}.tex`, staged], { cwd: stage, stage, deny: [project.root], log, limitMs: 120_000 });
-      if (r.code !== 0) throw new OperationError("internal", `Pandoc could not write ${rel} back as LaTeX: ${(await fs.readFile(log, "utf8")).slice(-600)}`);
-      const back = await fs.readFile(path.join(stage, "chapters", `${i}.tex`), "utf8");
+      const r = await runSandboxed(pandoc, ["--eol=lf", "--from", chapterReader, "--metadata-file", "typesetting.yaml", "--to", "writer.lua", "--output", `chapters/${i}.tex`, staged], { cwd: stage, stage, deny: [project.root], log, limitMs: 120_000 });
+      if (r.code !== 0) throw new OperationError("internal", `Pandoc could not write ${rel} back as LaTeX: ${(await readStaged(stage, log, "utf8").catch(() => "")).slice(-600)}`);
+      const back = await readStaged(stage, path.join(stage, "chapters", `${i}.tex`), "utf8");
       const differences = texDifferences(tex, back, macros.headings);
       if (differences.length) report.same = false;
       texts.set(target, markdown);
@@ -170,7 +170,7 @@ export async function convertManuscript(engine: Engine, projectId: string): Prom
   if (!report.citations.same)
     throw new OperationError("refused", tr("Not converted: these works would not be cited as they are now: {keys}"), { keys: report.citations.differing.map((d) => `${d.key} (${d.before ?? "–"} → ${d.after ?? "–"})`).join(", ") });
   const m = await readManuscriptFile(root, config);
-  const before = await fs.readFile(projectPath(root, config.manuscript.file), "utf8");
+  const before = await readReplaced(projectPath(root, config.manuscript.file), "utf8");
   const dir = path.posix.dirname(config.manuscript.file);
   const listed = report.chapters.map((c) => path.posix.relative(dir, c.markdown));
   const { entry, ...rest } = m;
@@ -208,7 +208,7 @@ export async function convertManuscript(engine: Engine, projectId: string): Prom
     protectedPaths: [...new Set([...config.protectedPaths, ...report.chapters.map((c) => c.latex)])],
   };
   await atomicJson(path.join(root, configFile), storedConfig(next));
-  await engine.manuscripts.gate.record(root, [{ path: configFile, digest: digest(await fs.readFile(path.join(root, configFile))) }]);
+  await engine.manuscripts.gate.record(root, [{ path: configFile, digest: digest(await readReplaced(path.join(root, configFile))) }]);
   await engine.manuscripts.fixedPoint(projectId);
   engine.events.emit({ type: "manuscript/changed", projectId });
   return { ...report, converted: { changeId: accepted.id, at: accepted.acceptedAt ?? Date.now() } };

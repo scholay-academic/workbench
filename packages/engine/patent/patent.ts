@@ -5,7 +5,6 @@
  * latest filing occasion; its inputs are kept by digest, so the filed text
  * and pictures are read from the content store, never from the project.
  */
-import fs from "node:fs/promises";
 import path from "node:path";
 import yaml from "js-yaml";
 import { compareWithFiled, type FiledPart } from "../../core/amendments.ts";
@@ -17,7 +16,7 @@ import { checkNumerals } from "../../core/reference-numerals.ts";
 import type { Delivery } from "../../core/deliveries.ts";
 import type { Engine } from "../engine.ts";
 import { OperationError } from "../errors.ts";
-import { digest, fileDigest } from "../kernel/files.ts";
+import { digest, fileDigest, readReplaced } from "../kernel/files.ts";
 import { contentFile } from "../manuscript/gate.ts";
 import { projectPath, readManuscriptFile } from "../projects/config.ts";
 
@@ -60,7 +59,7 @@ export class Patents {
     const out: PatentPart[] = [];
     for (const p of manuscriptParts(m)) {
       const rel = path.posix.join(dir, p.file);
-      const bytes = await fs.readFile(projectPath(project.root, rel)).catch(() => null);
+      const bytes = await readReplaced(projectPath(project.root, rel)).catch(() => null);
       out.push({ path: rel, role: p.role, text: bytes ? bytes.toString("utf8") : null, digest: bytes ? digest(bytes) : "" });
     }
     return out;
@@ -113,7 +112,7 @@ export class Patents {
         if (!viewsPart) break;
         let found = false;
         for (const rel of pictureCandidates(viewsPart.path, v.file)) {
-          const head = await fs.readFile(projectPath(project.root, rel)).then((b) => b.subarray(0, 3), () => null);
+          const head = await readReplaced(projectPath(project.root, rel)).then((b) => b.subarray(0, 3), () => null);
           if (!head) continue;
           found = true;
           if (!(head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff)) problems.push({ check: "form", part: viewsPart.path, line: v.line, message: tr("{name} is not a JPEG picture: the office takes views as JPEG"), values: { name: v.name || v.file } });
@@ -127,7 +126,7 @@ export class Patents {
       for (const f of drawings?.text ? designViews(drawings.text) : []) {
         let found = false;
         for (const rel of pictureCandidates(drawings!.path, f.file)) {
-          const bytes = await fs.readFile(projectPath(project.root, rel)).catch(() => null);
+          const bytes = await readReplaced(projectPath(project.root, rel)).catch(() => null);
           if (!bytes) continue;
           found = true;
           const size = jpegSize(bytes);
@@ -197,14 +196,14 @@ export class Patents {
     const filedYaml = inputs.get(yamlRel);
     let list: { path: string; role: string }[] = now.map((p) => ({ path: p.path, role: p.role }));
     if (filedYaml) {
-      const text = await fs.readFile(contentFile(project.root, filedYaml), "utf8").catch(() => null);
+      const text = await readReplaced(contentFile(project.root, filedYaml), "utf8").catch(() => null);
       const m = text ? (yaml.load(text) as any) : null;
       if (m) list = manuscriptParts({ chapters: m.chapters ?? [], parts: m.parts }).map((p) => ({ path: path.posix.join(path.posix.dirname(yamlRel), p.file), role: p.role }));
     }
     for (const p of list) {
       const d = inputs.get(p.path);
       if (!d) continue;
-      const text = await fs.readFile(contentFile(project.root, d), "utf8").catch(() => null);
+      const text = await readReplaced(contentFile(project.root, d), "utf8").catch(() => null);
       filedParts.push({ path: p.path, role: p.role, text, digest: d });
     }
     const filedPictures: Record<string, string> = {};

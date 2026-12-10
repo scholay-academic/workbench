@@ -4,6 +4,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+const bundle = JSON.parse(fs.readFileSync(new URL("../packaging/bundle.json", import.meta.url), "utf8"));
+
 const vault = process.argv[2];
 if (!vault) {
   console.error("Name a vault: node scripts/install-plugin.mjs <vault> [dataDir]");
@@ -12,8 +14,8 @@ if (!vault) {
 const config = path.join(vault, ".obsidian");
 const dir = path.join(config, "plugins", "scholay-workbench");
 fs.mkdirSync(dir, { recursive: true });
-for (const f of ["main.js", "engine.mjs", "shim.mjs", "manifest.json", "styles.css"]) fs.copyFileSync(path.join("dist/plugin", f), path.join(dir, f));
-for (const d of ["templates", "profiles", "writing", "sources", "resources", "requirements"]) {
+for (const f of bundle.pluginFiles) fs.copyFileSync(path.join("dist/plugin", f), path.join(dir, f));
+for (const d of bundle.engineFolders) {
   fs.rmSync(path.join(dir, d), { recursive: true, force: true });
   fs.cpSync(path.join("dist/plugin", d), path.join(dir, d), { recursive: true });
 }

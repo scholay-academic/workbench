@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { findProgram } from "../../packages/engine/kernel/platform.ts";
 import { engineFixture } from "../helpers.ts";
 import { makePdf, paragraph } from "../pdf.ts";
 
@@ -28,14 +28,7 @@ const houses = () =>
     ],
   ]);
 
-const has = (program: string) => {
-  try {
-    execFileSync("/usr/bin/which", [program], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-};
+const has = (program: string) => !!findProgram(program);
 
 async function imported(f: Awaited<ReturnType<typeof engineFixture>>, name: string, bytes: Buffer) {
   const file = await f.file(name, bytes);
@@ -84,7 +77,11 @@ test("a file taken in is read and then given its edition: running heads and page
 
 test(
   "with a layout, figures are cut out of their page, cleaned and set in; a new edition replaces the old one in one write",
-  { skip: !(has("magick") && has("pdftoppm")) && "needs ImageMagick and Poppler" },
+  {
+    skip:
+      (!(has("magick") && has("pdftoppm")) && "needs ImageMagick and Poppler") ||
+      (process.platform === "win32" && "the stand-in for the layout model's Python is a shell script, which Windows does not run as a program"),
+  },
   async () => {
     const f = await engineFixture("scholay-edition-", { autoEdition: true });
     const saved = { python: process.env.SCHOLAY_SOURCES_PYTHON, model: process.env.SCHOLAY_LAYOUT_MODEL };

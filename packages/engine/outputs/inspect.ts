@@ -14,7 +14,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { digest, fileDigest, isWithin } from "../kernel/files.ts";
+import { copyReplaced, digest, isWithin, readReplaced, statReplaced, withOpenReplaced } from "../kernel/files.ts";
 import { fontDirs, officeDirs } from "../kernel/platform.ts";
 import { zipItems, type ZipItem } from "../kernel/zip.ts";
 import { tr } from "../../core/i18n.ts";
@@ -36,7 +36,7 @@ import {
   type Unmeasured,
 } from "../../core/output-facts.ts";
 import { OperationError } from "../errors.ts";
-import { findProgram, runSandboxed, sandboxState } from "./sandbox.ts";
+import { findProgram, readStaged, runSandboxed, sandboxState } from "./sandbox.ts";
 
 const readers = ["pdfinfo", "pdftotext", "pdffonts", "pdfimages", "pdftoppm"] as const;
 export type InspectTools = Record<(typeof readers)[number] | "soffice", string | null>;
@@ -72,8 +72,8 @@ const officeLimit = 10 * 60_000;
 const wordLimits = { file: 1024 ** 3, part: 256 * 1024 ** 2, total: 1024 ** 3 };
 
 async function wordBytes(file: string) {
-  if ((await fsp.stat(file)).size > wordLimits.file) throw new OperationError("invalid_input", tr("The Word file is too large to read here"));
-  return fsp.readFile(file);
+  if ((await statReplaced(file)).size > wordLimits.file) throw new OperationError("invalid_input", tr("The Word file is too large to read here"));
+  return readReplaced(file);
 }
 
 /** Word's parts, each inflated when it is read and only up to the limits; media one at a time, by digest. */
@@ -99,11 +99,13 @@ function wordParts(items: ZipItem[]) {
 
 /** A PDF or a Word file, told by its bytes rather than its name. */
 export async function outputKind(file: string): Promise<OutputKind> {
-  const handle = await fsp.open(file, "r").catch(() => null);
-  if (!handle) throw new OperationError("not_found", tr("There is no such file: {path}"), { path: path.basename(file) });
-  try {
-    const head = Buffer.alloc(5);
-    await handle.read(head, 0, 5, 0);
+  const head = await withOpenReplaced(file, "r", async (handle) => {
+    const bytes = Buffer.alloc(5);
+    await handle.read(bytes, 0, 5, 0);
+    return bytes;
+  }).catch(() => null);
+  if (!head) throw new OperationError("not_found", tr("There is no such file: {path}"), { path: path.basename(file) });
+  {
     if (head.toString("latin1") === "%PDF-") return "pdf";
     if (head.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) {
       // The archive's directory only: nothing is inflated to tell what it is.
@@ -117,8 +119,6 @@ export async function outputKind(file: string): Promise<OutputKind> {
       })();
       if (names.includes("word/document.xml")) return "word";
     }
-  } finally {
-    await handle.close();
   }
   throw new OperationError("invalid_input", tr("Only a PDF or a Word file can be measured"));
 }
@@ -144,8 +144,8 @@ class Reader {
     const printed = path.join(this.o.stage, `printed-${++this.n}.txt`);
     const r = await runSandboxed(file, args, { cwd: this.o.stage, stage: this.o.stage, deny: this.o.deny, log: path.join(this.o.stage, "log.txt"), signal: this.o.signal, limitMs: programLimit, stdout: printed }).catch(() => null);
     const out = writes ?? printed;
-    if (!r || r.code !== 0 || !fs.existsSync(out)) return void this.miss(facts, { text: unmeasuredNotes.failed, vars: { program } });
-    return fsp.readFile(out, "utf8");
+    if (!r || r.code !== 0 || !fs.existsSync(out)) return void this.miss(facts, { text: unmeasuredNotes.failed, vars: { program } }); // fs-direct: the call's own staging folder
+    return readStaged(this.o.stage, out, "utf8");
   }
 
   /** The facts of a staged PDF: whatever each program could read. */
@@ -161,7 +161,7 @@ class Reader {
       await fsp.mkdir(dir, { recursive: true });
       if ((await this.read("pdftoppm", ["-r", "72", "-gray", file, path.join(dir, "p")], pdfProgramFacts.pdftoppm)) !== undefined) {
         const pages = (await fsp.readdir(dir)).sort((a, b) => a.length - b.length || a.localeCompare(b));
-        read.pixels = await Promise.all(pages.map(async (p) => (await fileDigest(path.join(dir, p))).slice(0, 16)));
+        read.pixels = await Promise.all(pages.map(async (p) => digest(await readStaged(this.o.stage, path.join(dir, p))).slice(0, 16)));
       }
     }
     return pdfFacts(read, hash);
@@ -191,7 +191,7 @@ class Reader {
       env: { FONTCONFIG_FILE: conf },
     }).catch(() => null);
     const pdf = path.join(dir, path.basename(file).replace(/\.[^.]*$/, "") + ".pdf");
-    if (!r || r.code !== 0 || !fs.existsSync(pdf)) return this.miss(facts, { text: unmeasuredNotes.officeFailed }), null;
+    if (!r || r.code !== 0 || !fs.existsSync(pdf)) return this.miss(facts, { text: unmeasuredNotes.officeFailed }), null; // fs-direct: the call's own staging folder
     return pdf;
   }
 }
@@ -244,7 +244,7 @@ async function inspectStaged(file: string, kind: OutputKind, o: InspectOptions &
 /** Copy a file into the staging folder under a plain name, so that no program sees where it came from. */
 async function stageCopy(file: string, stage: string, name: string, kind: OutputKind) {
   const to = path.join(stage, `${name}.${kind === "pdf" ? "pdf" : "docx"}`);
-  await fsp.copyFile(file, to);
+  await copyReplaced(file, to);
   return to;
 }
 
@@ -344,7 +344,7 @@ export async function sourceFile(owner: Owner, source: OutputSource, person: boo
     if (path.isAbsolute(rel) || rel.split(/[\\/]/).includes("..")) throw refused();
     full = await owner.projectFile(rel).catch(asRefused);
   }
-  const stat = await fsp.stat(full).catch(() => null);
+  const stat = await statReplaced(full).catch(() => null);
   if (!stat?.isFile()) throw new OperationError("not_found", tr("There is no such file: {path}"), { path: given });
   return { file: full, label: path.basename(full) };
 }

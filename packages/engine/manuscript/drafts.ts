@@ -11,7 +11,7 @@ import { importedChange } from "../../core/imported-change.ts";
 import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
 import { zipPart } from "../kernel/zip.ts";
-import { atomicJson, digest, readJson } from "../kernel/files.ts";
+import { atomicJson, copyReplaced, digest, readJson, readReplaced, statReplaced } from "../kernel/files.ts";
 
 const maxBytes = 30_000_000;
 const kinds = /\.(docx|md|markdown|tex|txt|json)$/i;
@@ -48,7 +48,7 @@ export async function listDrafts(root: string): Promise<Draft[]> {
       // A draft the earlier app took in: its folder holds the file alone.
       const files = (await fs.readdir(path.join(dir(root), id)).catch(() => [])).filter((f) => kinds.test(f));
       if (files[0]) {
-        const stat = await fs.stat(path.join(dir(root), id, files[0]));
+        const stat = await statReplaced(path.join(dir(root), id, files[0]));
         out.push({ id, name: files[0], bytes: stat.size, version: "", importedAt: stat.mtimeMs, kind: path.extname(files[0]).slice(1).toLowerCase(), change: false });
       }
     }
@@ -58,15 +58,15 @@ export async function listDrafts(root: string): Promise<Draft[]> {
 
 /** Take a file in as a draft: a copy beside the records. */
 export async function importDraft(root: string, source: string): Promise<Draft> {
-  const stat = await fs.stat(source).catch(() => null);
+  const stat = await statReplaced(source).catch(() => null);
   if (!stat?.isFile()) throw new OperationError("not_found", tr("There is no such file"));
   if (!kinds.test(source)) throw new OperationError("refused", tr("A draft is a Word, Markdown, LaTeX, text or JSON file"));
   if (stat.size > maxBytes) throw new OperationError("refused", tr("A draft is at most 30 MB"));
   const id = randomUUID();
   const name = path.basename(source);
   await fs.mkdir(path.join(dir(root), id), { recursive: true });
-  await fs.copyFile(source, path.join(dir(root), id, name));
-  const bytes = await fs.readFile(path.join(dir(root), id, name));
+  await copyReplaced(source, path.join(dir(root), id, name));
+  const bytes = await readReplaced(path.join(dir(root), id, name));
   const kind = path.extname(name).slice(1).toLowerCase();
   const draft: Draft = { id, name, bytes: bytes.length, version: digest(bytes), importedAt: Date.now(), kind, change: kind === "json" && !!importedChange(bytes.toString("utf8")) };
   await atomicJson(path.join(dir(root), id, "draft.json"), draft);
@@ -79,7 +79,7 @@ export async function readDraft(root: string, id: string, from = 1, lines = 400)
   const draft = (await listDrafts(root)).find((d) => d.id === id);
   if (!draft) throw new OperationError("not_found", tr("There is no such draft"));
   const file = path.join(dir(root), id, draft.name);
-  const text = draft.kind === "docx" ? (await docxParagraphs(file)).join("\n\n") : await fs.readFile(file, "utf8");
+  const text = draft.kind === "docx" ? (await docxParagraphs(file)).join("\n\n") : await readReplaced(file, "utf8");
   const all = text.split("\n");
   const start = Math.max(1, from);
   return { ...draft, from: start, lines: all.length, text: all.slice(start - 1, start - 1 + Math.min(lines, 2000)).join("\n"), ...(draft.kind === "json" ? { proposal: importedChange(text) } : {}) };

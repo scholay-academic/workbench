@@ -18,3 +18,7 @@ auth.json
 
 # Release builds (scripts/release.mjs)
 /release/
+
+# The self-test's report (npm run selftest), written where it is run
+/selftest-report.md
+/selftest-report.json

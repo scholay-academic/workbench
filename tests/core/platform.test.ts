@@ -1,9 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
   agentDirsOf,
+  appContainerArgs,
+  appContainerChecksOf,
+  appContainerRefusalOf,
+  texLiveDirsOf,
+  windowsSandboxSha256,
+  keptAccountsOf,
+  sddlAccessOf,
   dataDirOf,
   folderSyncOf,
   imageResizeArgsOf,
@@ -23,6 +31,7 @@ import {
   userNamespaceBlockOf,
   namespaceRefusalIn,
   unixSocketFilterOf,
+  versionLineOf,
   type Place,
 } from "../../packages/core/platform.ts";
 
@@ -75,6 +84,10 @@ test("the folders searched besides PATH are the system's own, as full paths", ()
   assert.ok(toolDirsOf(linux).includes("/usr/bin") && toolDirsOf(linux).includes("/home/ada/.local/bin"));
   assert.ok(!toolDirsOf(linux).some((d) => d.includes("homebrew") || d.includes("/Library/")));
   assert.ok(toolDirsOf(windows).includes("C:\\Program Files\\Pandoc") && toolDirsOf(windows).includes("C:\\Users\\ada\\AppData\\Local\\Pandoc"));
+  // TeX Live from CTAN's installer, each year in a folder of its own, searched newest first and before MiKTeX.
+  assert.ok(toolDirsOf(windows).indexOf("C:\\texlive\\bin\\windows") < toolDirsOf(windows).findIndex((d) => d.includes("MiKTeX")));
+  assert.deepEqual(texLiveDirsOf(windows, ["2024", "texmf-local", "2025"]), ["C:\\texlive\\2025\\bin\\windows", "C:\\texlive\\2024\\bin\\windows"]);
+  assert.deepEqual(texLiveDirsOf(linux, ["2025"]), []);
   for (const d of [...toolDirsOf(windows), ...officeDirsOf(windows), ...agentDirsOf(windows), ...nodeCandidatesOf(windows)]) assert.match(d, /^C:\\/, d);
   for (const place of [mac, linux]) for (const d of [...toolDirsOf(place), ...officeDirsOf(place), ...agentDirsOf(place), ...nodeCandidatesOf(place)]) assert.match(d, /^\//, d);
   assert.deepEqual(officeDirsOf(mac), ["/Applications/LibreOffice.app/Contents/MacOS"]);
@@ -88,13 +101,16 @@ test("a Python environment keeps its interpreter where the system puts it", () =
   assert.ok(pythonNamesOf("win32").includes("python") && !pythonNamesOf("linux").includes("python"));
 });
 
-test("an install command is the system's own; macOS and Linux have a sandbox, Windows none yet", () => {
+test("an install command is the system's own; each system has its sandbox", () => {
   assert.match(installCommandOf("pandoc", "darwin"), /^brew /);
   assert.match(installCommandOf("pandoc", "linux"), /apt install pandoc/);
   assert.match(installCommandOf("pandoc", "win32"), /^winget install /);
-  assert.deepEqual([sandboxOf("darwin"), sandboxOf("linux"), sandboxOf("win32")], ["sandbox-exec", "bubblewrap", null]);
-  assert.deepEqual([sandboxProgramOf("sandbox-exec"), sandboxProgramOf("bubblewrap")], ["/usr/bin/sandbox-exec", "bwrap"]);
-  assert.deepEqual([sandboxInstallOf("sandbox-exec"), sandboxInstallOf("bubblewrap")], [null, "sudo apt install bubblewrap"]);
+  // TeX on Windows is TeX Live from CTAN, into C:\texlive: MiKTeX cannot run in the sandbox.
+  assert.match(installCommandOf("tex", "win32"), /install-tl-windows\.exe/);
+  assert.doesNotMatch(installCommandOf("tex", "win32"), /MiKTeX/i);
+  assert.deepEqual([sandboxOf("darwin"), sandboxOf("linux"), sandboxOf("win32")], ["sandbox-exec", "bubblewrap", "appcontainer"]);
+  assert.deepEqual([sandboxProgramOf("sandbox-exec"), sandboxProgramOf("bubblewrap"), sandboxProgramOf("appcontainer")], ["/usr/bin/sandbox-exec", "bwrap", "scholay-sandbox.exe"]);
+  assert.deepEqual([sandboxInstallOf("sandbox-exec"), sandboxInstallOf("bubblewrap"), sandboxInstallOf("appcontainer")], [null, "sudo apt install bubblewrap", null]);
   // Why bubblewrap cannot make its namespaces, from the kernel's settings.
   // Each with the value that allows them, which is not 0 for every setting.
   assert.deepEqual(userNamespaceBlockOf({ apparmorRestrict: "1\n", unprivilegedClone: "1", maxUserNamespaces: "63000" }), { setting: "kernel.apparmor_restrict_unprivileged_userns", value: "1", allow: "0" });
@@ -161,4 +177,48 @@ test("a smaller copy of an image is made by sips on macOS, else by ImageMagick, 
   assert.deepEqual(imageResizeArgsOf("magick", "/a/photo.JPG", "/o/p.jpg", 800), ["jpeg:/a/photo.JPG[0]", "-auto-orient", "-thumbnail", "800x800>", "-quality", "85", "jpeg:/o/p.jpg"]);
   assert.equal(imageResizeArgsOf("convert", "/a/b.tif", "/o/p.jpg", 10)![0], "tiff:/a/b.tif[0]");
   assert.equal(imageResizeArgsOf("magick", "/a/drawing.svg", "/o/p.jpg", 10), null);
+});
+
+test("a Windows access list read from its SDDL: inherited or not, and the accounts it lets in", () => {
+  const me = "S-1-5-21-1-2-3-500";
+  assert.deepEqual(sddlAccessOf(`D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;${me})`), { inherits: false, allowed: ["S-1-5-18", "S-1-5-32-544", me] });
+  assert.deepEqual(sddlAccessOf(`O:BAG:SYD:AI(A;ID;FA;;;${me})(A;ID;0x1200a9;;;BU)(D;;FA;;;WD)S:AI(AU;SA;FA;;;WD)`), { inherits: true, allowed: [me, "S-1-5-32-545"] });
+  // An alias the table does not know stays an alias, never one of the kept accounts.
+  assert.deepEqual(sddlAccessOf("D:P(A;;FA;;;XX)").allowed, ["XX"]);
+  // The machine's own Administrator is written LA: read as the person's account only when it is that account.
+  assert.deepEqual(sddlAccessOf("D:P(A;;FA;;;LA)(A;;FA;;;SY)", me).allowed, [me, "S-1-5-18"]);
+  assert.deepEqual(sddlAccessOf("D:P(A;;FA;;;LA)", "S-1-5-21-1-2-3-1001").allowed, ["LA"]);
+  assert.deepEqual(keptAccountsOf(me), [me, "S-1-5-18", "S-1-5-32-544"]);
+});
+
+test("the Windows helper: its arguments, the committed file's digest, its refusal and its self-test read back", () => {
+  const args = appContainerArgs({ write: ["C:\\data\\staging\\b1", "C:\\data\\staging\\b1"], read: ["C:\\texlive\\2025"], deny: ["C:\\Users\\ada\\Thesis"], denyTop: ["C:\\Users\\ada"] });
+  // Each folder once, the limits, a stop by closing standard input, and the program after "--".
+  assert.deepEqual(args, ["run", "--write", "C:\\data\\staging\\b1", "--read", "C:\\texlive\\2025", "--deny", "C:\\Users\\ada\\Thesis", "--deny-top", "C:\\Users\\ada", "--memory", "4096", "--processes", "64", "--stop-on-input", "--"]);
+  assert.deepEqual(appContainerArgs({ write: [], read: [], deny: [], denyTop: [], memoryMb: 512, processes: 4 }).slice(1, 5), ["--memory", "512", "--processes", "4"]);
+  // The engine checks the helper against this digest before each use: it is the committed file's.
+  const helper = fs.readFileSync(fileURLToPath(new URL("../../packaging/windows-sandbox/scholay-sandbox.exe", import.meta.url)));
+  assert.equal(createHash("sha256").update(helper).digest("hex"), windowsSandboxSha256);
+  assert.equal(helper.subarray(0, 2).toString(), "MZ");
+  // Its refusal is read from its refusal file (which the program cannot write), never from standard error: the kind, its values, its text.
+  assert.deepEqual(appContainerRefusalOf("kind\tallow\r\nfolder\tC:\\\r\nerror\t5\r\ncommand\tscholay-sandbox.exe allow C:\\\r\ntext\tC:\\ must be listable\r\n"), {
+    kind: "allow",
+    text: "C:\\ must be listable",
+    values: { folder: "C:\\", error: "5", command: "scholay-sandbox.exe allow C:\\" },
+  });
+  assert.equal(appContainerRefusalOf("scholay-sandbox: refused: C:\\p would be open to the sandbox (access 0x1)\r\n"), null);
+  assert.equal(appContainerRefusalOf(""), null);
+  assert.deepEqual(appContainerArgs({ write: [], read: [], deny: [], denyTop: [], refusal: "C:\\t\\r.txt" }).slice(0, 3), ["run", "--refusal", "C:\\t\\r.txt"]);
+  assert.deepEqual(appContainerChecksOf("connect 127.0.0.1:5000 refused 10013\r\nread C:\\a b\\s.txt refused 5\r\nwrite C:\\st\\m.txt allowed\r\nnoise\r\n"), [
+    { what: "connect", target: "127.0.0.1:5000", allowed: false, error: "10013" },
+    { what: "read", target: "C:\\a b\\s.txt", allowed: false, error: "5" },
+    { what: "write", target: "C:\\st\\m.txt", allowed: true },
+  ]);
+});
+
+test("a program's version line is past TeX Live's notes on Windows' console code pages", () => {
+  const latexmk = "Initial Win CP for (console input, console output, system): (CP437, CP437, CP1252)\r\nI changed them all to CP1252\r\nLatexmk, John Collins, 15 June 2025. Version 4.87\r\nReverting Windows console CPs to (in,out) = (437,437)\r\n";
+  assert.equal(versionLineOf(latexmk), "Latexmk, John Collins, 15 June 2025. Version 4.87");
+  assert.equal(versionLineOf("\n  pandoc 3.14\nFeatures: +server\n"), "pandoc 3.14");
+  assert.equal(versionLineOf(""), "");
 });

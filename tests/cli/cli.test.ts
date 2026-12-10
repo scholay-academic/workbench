@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -44,6 +45,9 @@ async function folder() {
     base,
     dataDir,
     async close() {
+      // Stopped as a person stops it, through the engine's own operation: a signal is no stop on Windows, where
+      // it ends the process at once and leaves its files to be let go of afterwards.
+      if (readLock(dataDir)) await scholay(dataDir, ["engine", "stop"]);
       const lock = readLock(dataDir);
       if (lock) {
         try {
@@ -53,11 +57,58 @@ async function folder() {
         }
         for (let i = 0; i < 100 && readLock(dataDir); i++) await new Promise((r) => setTimeout(r, 50));
       }
-      await fs.rm(base, { recursive: true, force: true });
+      await fs.rm(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
       await fs.rm(engineLogPath(dataDir), { force: true });
     },
   };
 }
+
+test("a lock whose door refuses, its process number in use again, gives way to a new engine", async () => {
+  // An engine ended by the system leaves its lock; Windows soon gives its number to another process (here this one).
+  const f = await folder();
+  try {
+    await fs.mkdir(f.dataDir, { recursive: true });
+    const port = await new Promise<number>((resolve) => {
+      const probe = net.createServer().listen(0, "127.0.0.1", () => {
+        const p = (probe.address() as net.AddressInfo).port;
+        probe.close(() => resolve(p));
+      });
+    });
+    await fs.writeFile(path.join(f.dataDir, "engine.lock"), JSON.stringify({ pid: process.pid, port, token: "left-behind", version: "0", protocol: "0", startedAt: 0 }));
+    const started = json(await scholay(f.dataDir, ["engine", "start", "--json", "--idle", "120"]));
+    assert.equal(started.state, "started");
+    assert.notEqual(started.pid, process.pid);
+    assert.notEqual(readLock(f.dataDir)?.token, "left-behind");
+  } finally {
+    // The planted lock names this process: it must never be signalled by the folder's cleanup.
+    if (readLock(f.dataDir)?.pid === process.pid) await fs.rm(path.join(f.dataDir, "engine.lock"), { force: true });
+    await f.close();
+  }
+});
+
+test("two starts at once over a lock left behind make one engine: the other waits for its claim and finds it", async () => {
+  // As VS Code and Obsidian opening together after a crash: each starts an engine over the same leftover lock.
+  const f = await folder();
+  try {
+    await fs.mkdir(f.dataDir, { recursive: true });
+    const port = await new Promise<number>((resolve) => {
+      const probe = net.createServer().listen(0, "127.0.0.1", () => {
+        const p = (probe.address() as net.AddressInfo).port;
+        probe.close(() => resolve(p));
+      });
+    });
+    await fs.writeFile(path.join(f.dataDir, "engine.lock"), JSON.stringify({ pid: process.pid, port, token: "left-behind", version: "0", protocol: "0", startedAt: 0 }));
+    const both = (await Promise.all([1, 2, 3].map(() => scholay(f.dataDir, ["engine", "start", "--json", "--idle", "120"])))).map(json);
+    assert.equal(both.filter((b) => b.state === "started").length, 1, JSON.stringify(both));
+    assert.equal(new Set(both.map((b) => b.pid)).size, 1, "every start names the same engine");
+    assert.equal(readLock(f.dataDir)?.pid, both[0].pid);
+    // No engine got as far as its door: that one had opened the store and recovered its journal beside the other.
+    assert.doesNotMatch(await fs.readFile(engineLogPath(f.dataDir), "utf8"), /already runs for this data folder/);
+  } finally {
+    if (readLock(f.dataDir)?.pid === process.pid) await fs.rm(path.join(f.dataDir, "engine.lock"), { force: true });
+    await f.close();
+  }
+});
 
 test("engine start, status and stop follow the lock: one engine per data folder", async () => {
   const f = await folder();
@@ -68,8 +119,13 @@ test("engine start, status and stop follow the lock: one engine per data folder"
 
     const started = json(await scholay(f.dataDir, ["engine", "start", "--json", "--idle", "120"]));
     assert.equal(started.state, "started");
-    // The engine's log is the person's own file.
+    // The engine's log is the person's own file: mode 0600, or on Windows (no modes) in the account's own
+    // temporary folder, inside the profile, whose access list admits the account alone besides the system.
     if (process.platform !== "win32") assert.equal((await fs.stat(engineLogPath(f.dataDir))).mode & 0o777, 0o600);
+    else {
+      const log = await fs.realpath(engineLogPath(f.dataDir));
+      assert.ok(!path.relative(await fs.realpath(os.homedir()), log).startsWith(".."), log);
+    }
     const lock = readLock(f.dataDir)!;
     assert.equal(lock.pid, started.pid);
     assert.equal(lock.port, started.port);
@@ -276,7 +332,7 @@ test("build a purpose and wait for it, then deliver it and export the delivery; 
   }
 });
 
-test("a lock whose process does not answer as the engine: nothing is signalled, started or stopped", async () => {
+test("a lock whose process does not answer as the engine: nothing is signalled or stopped, and a command that needs an engine starts its own", async () => {
   const f = await folder();
   // A program of the person's that now has the number a cut-off engine had.
   const bystander = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)"], { stdio: "ignore" });
@@ -293,17 +349,22 @@ test("a lock whose process does not answer as the engine: nothing is signalled, 
     await fs.mkdir(f.dataDir, { recursive: true });
     await fs.writeFile(path.join(f.dataDir, "engine.lock"), JSON.stringify({ pid: bystander.pid, port, token: "0".repeat(64), version: "0", startedAt: Date.now() }));
 
-    for (const args of [["engine", "stop", "--yes"], ["engine", "status"], ["projects"]]) {
+    for (const args of [["engine", "stop", "--yes"], ["engine", "status"]]) {
       const r = await scholay(f.dataDir, args);
       assert.equal(r.code, 1, `${args.join(" ")}: ${r.out}`);
       assert.match(r.err, new RegExp(`names process ${bystander.pid}, which does not answer as its engine`), args.join(" "));
       assert.doesNotMatch(r.out, /Engine stopped/);
     }
+    // The lock's door refuses, so it was left behind: a command that needs an engine starts one, as the engine
+    // itself would start over such a lock.
+    const r = await scholay(f.dataDir, ["projects"]);
+    assert.equal(r.code, 0, r.err || r.out);
+    assert.notEqual(readLock(f.dataDir)?.pid, bystander.pid);
     assert.equal(bystander.exitCode, null);
     assert.doesNotThrow(() => process.kill(bystander.pid!, 0), "the other program is still running");
   } finally {
     bystander.kill();
-    await fs.rm(path.join(f.dataDir, "engine.lock"), { force: true });
+    if (readLock(f.dataDir)?.pid === bystander.pid) await fs.rm(path.join(f.dataDir, "engine.lock"), { force: true });
     await f.close();
   }
 });
@@ -326,6 +387,6 @@ test("from the repository's source, the system's data folder is never opened by 
     assert.match(r.err, /does not open the system's data folder/);
     assert.deepEqual(await fs.readdir(home), [], "nothing was written under the home folder");
   } finally {
-    await fs.rm(home, { recursive: true, force: true });
+    await fs.rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
