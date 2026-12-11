@@ -35,7 +35,7 @@ You do not need to install everything. The self-test reports what is missing, wi
    ```bat
    cd /d C:\ScholayTest
    git config --global core.longpaths true
-   git clone -b windows https://github.com/scholay-workbench/workbench.git
+   git clone -b windows https://github.com/scholay-academic/workbench.git
    cd workbench
    npm ci
    ```
@@ -100,9 +100,9 @@ You do not need to install everything. The self-test reports what is missing, wi
 
 ### 4.2 The desktop application
 
-The application is built in [workbench-desktop](https://github.com/scholay-workbench/workbench-desktop). Its Windows package is an artifact of a CI run on its `windows` branch:
+The application is built in [workbench-desktop](https://github.com/scholay-academic/workbench-desktop). Its Windows package is an artifact of a CI run on its `windows` branch:
 
-- **Run:** <https://github.com/scholay-workbench/workbench-desktop/actions/runs/48446737340> (the engine it carries was built from the main repository's `windows` branch at `eb00637`).
+- **Run:** <https://github.com/scholay-academic/workbench-desktop/actions/runs/48446737340> (the engine it carries was built from the main repository's `windows` branch at `eb00637`).
 - **Artifact:** `scholay-workbench-windows-unsigned`, about 276 MB. It holds the installer `Scholay Workbench-Setup-0.1.0-x64.exe` and the zip `Scholay Workbench-0.1.0-win.zip`.
 
 The artifact is downloaded from the run's page, under "Artifacts", by a person signed in to GitHub (no special access is needed, but GitHub gives artifacts only to a signed-in account). Artifacts are removed when the repository's retention period ends (90 days for this run, so in March 2027). If the link no longer offers it, ask for a new run.
@@ -127,9 +127,9 @@ The application carries its own engine and runs it on its own copy of Node (the 
 
 ### 4.3 VS Code
 
-The extension is built in [workbench-vscode](https://github.com/scholay-workbench/workbench-vscode). Its `.vsix` file is an artifact of a CI run on its `windows` branch:
+The extension is built in [workbench-vscode](https://github.com/scholay-academic/workbench-vscode). Its `.vsix` file is an artifact of a CI run on its `windows` branch:
 
-- **Run:** <https://github.com/scholay-workbench/workbench-vscode/actions/runs/48443778345> (its tests ran on Windows, macOS and Linux against the engine at `eb00637`).
+- **Run:** <https://github.com/scholay-academic/workbench-vscode/actions/runs/48443778345> (its tests ran on Windows, macOS and Linux against the engine at `eb00637`).
 - **Artifact:** `scholay-workbench-vsix`, about 0.5 MB, holding `scholay-workbench.vsix`. It is downloaded and expires in the same way as the desktop package (here, March 2027).
 
 The extension does not carry an engine. It attaches to the engine that runs for its data folder, and when none runs, it starts the one its settings name, and no other. It needs VS Code 1.100 or later, and it does not run in a folder you have not trusted.

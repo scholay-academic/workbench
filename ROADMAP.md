@@ -23,14 +23,14 @@ Known limits: on Windows, builds are checked with TeX Live (in `C:\texlive`), Pa
 
 | Line | Repository | State |
 | --- | --- | --- |
-| Engine, rules, protocol | [workbench](https://github.com/scholay-workbench/workbench) | Working |
-| Command line | [workbench](https://github.com/scholay-workbench/workbench); source in `apps/cli/` | First cut, from source (B1) |
-| Local service | [workbench](https://github.com/scholay-workbench/workbench) | Working, from source (B2), checked with Node clients and plain HTTP on macOS and Linux; not yet tried from a real browser or webview. B3 protocol package built, not published |
-| Obsidian plugin | [workbench-obsidian](https://github.com/scholay-workbench/workbench-obsidian); source here in `apps/obsidian/` | Working, from source |
-| Panel for the browser | [workbench-web](https://github.com/scholay-workbench/workbench-web) | Planned |
-| Desktop application | [workbench-desktop](https://github.com/scholay-workbench/workbench-desktop) | An earlier application exists; to be revised |
-| VS Code extension | [workbench-vscode](https://github.com/scholay-workbench/workbench-vscode) | Planned |
-| Sample projects | [workbench-examples](https://github.com/scholay-workbench/workbench-examples) | One sample |
+| Engine, rules, protocol | [workbench](https://github.com/scholay-academic/workbench) | Working |
+| Command line | [workbench](https://github.com/scholay-academic/workbench); source in `apps/cli/` | First cut, from source (B1) |
+| Local service | [workbench](https://github.com/scholay-academic/workbench) | Working, from source (B2), checked with Node clients and plain HTTP on macOS and Linux; not yet tried from a real browser or webview. B3 protocol package built, not published |
+| Obsidian plugin | [workbench-obsidian](https://github.com/scholay-academic/workbench-obsidian); source here in `apps/obsidian/` | Working, from source |
+| Panel for the browser | [workbench-web](https://github.com/scholay-academic/workbench-web) | Planned |
+| Desktop application | [workbench-desktop](https://github.com/scholay-academic/workbench-desktop) | An earlier application exists; to be revised |
+| VS Code extension | [workbench-vscode](https://github.com/scholay-academic/workbench-vscode) | Planned |
+| Sample projects | [workbench-examples](https://github.com/scholay-academic/workbench-examples) | One sample |
 
 The Obsidian version leads: layout, interaction and style are settled there first, and the other shells follow it. No shell holds a rule; each calls the engine's named operations.
 

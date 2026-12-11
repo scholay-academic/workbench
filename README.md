@@ -1,6 +1,6 @@
 # Scholay Workbench
 
-[![CI](https://github.com/scholay-workbench/workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/scholay-workbench/workbench/actions/workflows/ci.yml)
+[![CI](https://github.com/scholay-academic/workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/scholay-academic/workbench/actions/workflows/ci.yml)
 
 A local workbench for research writing, inside Obsidian. A researcher keeps one library of sources, opens projects that draw on it, and writes a manuscript with an assistant that can read the sources and propose changes. Every change to the manuscript is a recorded version, and every output is built from fixed inputs.
 
@@ -65,7 +65,7 @@ builds, then writes `release/<version>/` with the package's version:
 
 The same files give the same tar.gz and the same zip. The release's plugin is built straight into the release folder; `dist/plugin` keeps the plugin built from source, which carries no digest and never downloads an engine, so `node scripts/install-plugin.mjs` after a release still installs the engine built from source.
 
-A pushed tag `v<version>` runs the same build on GitHub (`.github/workflows/release.yml`), after the check, and attaches the files to a draft release. The plugin's releases are made from these files in [workbench-obsidian](https://github.com/scholay-workbench/workbench-obsidian).
+A pushed tag `v<version>` runs the same build on GitHub (`.github/workflows/release.yml`), after the check, and attaches the files to a draft release. The plugin's releases are made from these files in [workbench-obsidian](https://github.com/scholay-academic/workbench-obsidian).
 
 The engine's version is the package's. Door 1's protocol has its own (`packages/protocol/version.ts`): its major number changes when a client built against the earlier one would misread or fail. The operation `system.version` answers both, and the plugin states the range of each it needs (`apps/obsidian/needs.ts`) and refuses an engine outside them, saying which it needs and how to get it.
 
@@ -75,7 +75,7 @@ Install an agent that speaks ACP and sign in with it: Codex through `codex-acp`,
 
 ## A sample project
 
-[workbench-examples](https://github.com/scholay-workbench/workbench-examples) holds a real article in progress with its data, published by its author: Markdown chapters, three data files and a recorded cleaning step. Its README says where the data came from and what it may be used for; [A first project](docs/first-project.md) says how to load it.
+[workbench-examples](https://github.com/scholay-academic/workbench-examples) holds a real article in progress with its data, published by its author: Markdown chapters, three data files and a recorded cleaning step. Its README says where the data came from and what it may be used for; [A first project](docs/first-project.md) says how to load it.
 
 ## Layout
 
@@ -98,7 +98,7 @@ scripts/     build, install and command-line helpers
 tests/       the tests
 ```
 
-The Obsidian plugin is the first shell, and the one the others follow. The command `scholay` is a second, for scripts and terminals. The local service is the served door: `npm run engine -- <data folder> --serve [--static <folder>]`, or the operation `engine.serve` from a running engine's client, opens HTTP and WebSocket on `127.0.0.1` beside the plugin's socket, with a session token in `serve.json` in the data folder; `packages/protocol/README.md` describes it. It has been tried from Node clients and plain HTTP requests only, not yet from a real browser or webview. The panel for the browser, the desktop application and the VS Code extension have their own repositories ([workbench-web](https://github.com/scholay-workbench/workbench-web), [workbench-desktop](https://github.com/scholay-workbench/workbench-desktop), [workbench-vscode](https://github.com/scholay-workbench/workbench-vscode)), and the plugin's releases will be in [workbench-obsidian](https://github.com/scholay-workbench/workbench-obsidian). [ROADMAP.md](ROADMAP.md) says what exists, what is planned and in what order.
+The Obsidian plugin is the first shell, and the one the others follow. The command `scholay` is a second, for scripts and terminals. The local service is the served door: `npm run engine -- <data folder> --serve [--static <folder>]`, or the operation `engine.serve` from a running engine's client, opens HTTP and WebSocket on `127.0.0.1` beside the plugin's socket, with a session token in `serve.json` in the data folder; `packages/protocol/README.md` describes it. It has been tried from Node clients and plain HTTP requests only, not yet from a real browser or webview. The panel for the browser, the desktop application and the VS Code extension have their own repositories ([workbench-web](https://github.com/scholay-academic/workbench-web), [workbench-desktop](https://github.com/scholay-academic/workbench-desktop), [workbench-vscode](https://github.com/scholay-academic/workbench-vscode)), and the plugin's releases will be in [workbench-obsidian](https://github.com/scholay-academic/workbench-obsidian). [ROADMAP.md](ROADMAP.md) says what exists, what is planned and in what order.
 
 Every capability is declared once, in `packages/engine/operations/`, and reached through it by the plugin and by an agent alike.
 

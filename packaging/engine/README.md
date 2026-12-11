@@ -1,6 +1,6 @@
 # Scholay Workbench engine
 
-The engine of [Scholay Workbench](https://github.com/scholay-workbench/workbench), built into one Node program with what it reads at run time: the project templates and genre profiles, the Word exporter's programs, the layout model's program, the skills an assistant reads, and the pinned lists of the Python environments it installs.
+The engine of [Scholay Workbench](https://github.com/scholay-academic/workbench), built into one Node program with what it reads at run time: the project templates and genre profiles, the Word exporter's programs, the layout model's program, the skills an assistant reads, and the pinned lists of the Python environments it installs.
 
 It is the engine every shell starts or connects to: the Obsidian plugin, the command line and the local service. A shell talks to it over door 1, JSON-RPC 2.0 on a loopback socket; `engine-bundle.json` states the engine's version and the version of that protocol.
 
