@@ -16,7 +16,7 @@ Builds and analyses run only on macOS for now: they run in the macOS sandbox, an
 ## 2. Install from source
 
 ```bash
-git clone https://github.com/scholay-workbench/workbench.git
+git clone https://github.com/scholay-academic/workbench.git
 cd workbench
 npm ci
 npm run build
@@ -92,10 +92,10 @@ A paper starts with one chapter, `manuscript/chapters/01-introduction.md`, and f
 
 ## 7. Take the n-back sample
 
-[workbench-examples](https://github.com/scholay-workbench/workbench-examples) holds one sample: a journal article in progress on an n-back task and ADHD symptoms in school-age children, with its data and its cleaning step. Read its [README](https://github.com/scholay-workbench/workbench-examples/blob/main/adhd-nback/README.md) first: it says where the data came from, what they may be used for, and why the values in its results chapter will not be reproduced exactly by a run on these files.
+[workbench-examples](https://github.com/scholay-academic/workbench-examples) holds one sample: a journal article in progress on an n-back task and ADHD symptoms in school-age children, with its data and its cleaning step. Read its [README](https://github.com/scholay-academic/workbench-examples/blob/main/adhd-nback/README.md) first: it says where the data came from, what they may be used for, and why the values in its results chapter will not be reproduced exactly by a run on these files.
 
 ```bash
-git clone https://github.com/scholay-workbench/workbench-examples.git
+git clone https://github.com/scholay-academic/workbench-examples.git
 cp -R workbench-examples/adhd-nback/manuscript workbench-examples/adhd-nback/data workbench-examples/adhd-nback/analysis \
   "$HOME/Documents/Scholay Trial/Projects/n-back/"
 ```

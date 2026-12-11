@@ -17,4 +17,4 @@ export const pluginNeeds: Needs = {
 };
 
 /** Where this plugin's releases are, each with the engine bundle of its version. */
-export const releasesPage = "https://github.com/scholay-workbench/workbench-obsidian/releases";
+export const releasesPage = "https://github.com/scholay-academic/workbench-obsidian/releases";

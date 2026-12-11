@@ -71,7 +71,7 @@ fs.writeFileSync(
       description: "The engine of Scholay Workbench, built into one Node program with what it reads at run time",
       license: pkg.license,
       repository: pkg.repository,
-      homepage: "https://github.com/scholay-workbench/workbench",
+      homepage: "https://github.com/scholay-academic/workbench",
       type: "module",
       engines: pkg.engines,
       bin: { "scholay-engine": "bin/scholay-engine.mjs" },

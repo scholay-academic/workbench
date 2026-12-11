@@ -35,7 +35,7 @@ English: [testing-on-windows.md](testing-on-windows.md)
    ```bat
    cd /d C:\ScholayTest
    git config --global core.longpaths true
-   git clone -b windows https://github.com/scholay-workbench/workbench.git
+   git clone -b windows https://github.com/scholay-academic/workbench.git
    cd workbench
    npm ci
    ```
@@ -100,9 +100,9 @@ English: [testing-on-windows.md](testing-on-windows.md)
 
 ### 4.2 桌面应用
 
-桌面应用在 [workbench-desktop](https://github.com/scholay-workbench/workbench-desktop) 里开发。它的 Windows 安装包是它 `windows` 分支上某次 CI 运行产出的构件（artifact）：
+桌面应用在 [workbench-desktop](https://github.com/scholay-academic/workbench-desktop) 里开发。它的 Windows 安装包是它 `windows` 分支上某次 CI 运行产出的构件（artifact）：
 
-- **运行：** <https://github.com/scholay-workbench/workbench-desktop/actions/runs/48446737340>（它带的引擎是从主仓库 `windows` 分支的 `eb00637` 生成的）。
+- **运行：** <https://github.com/scholay-academic/workbench-desktop/actions/runs/48446737340>（它带的引擎是从主仓库 `windows` 分支的 `eb00637` 生成的）。
 - **构件：** `scholay-workbench-windows-unsigned`，约 276 MB，里面有安装程序 `Scholay Workbench-Setup-0.1.0-x64.exe` 和压缩包 `Scholay Workbench-0.1.0-win.zip`。
 
 构件要在那次运行的页面上、"Artifacts"下面下载，下载的人必须登录 GitHub（不需要特别的权限，但 GitHub 只把构件给已登录的账户）。构件在仓库的保留期结束后会被删除（这次运行是 90 天，即 2027 年 3 月）。如果链接里已经没有构件，请要一次新的运行。
@@ -127,9 +127,9 @@ English: [testing-on-windows.md](testing-on-windows.md)
 
 ### 4.3 VS Code
 
-扩展在 [workbench-vscode](https://github.com/scholay-workbench/workbench-vscode) 里开发。它的 `.vsix` 文件是它 `windows` 分支上某次 CI 运行产出的构件：
+扩展在 [workbench-vscode](https://github.com/scholay-academic/workbench-vscode) 里开发。它的 `.vsix` 文件是它 `windows` 分支上某次 CI 运行产出的构件：
 
-- **运行：** <https://github.com/scholay-workbench/workbench-vscode/actions/runs/48443778345>（它的测试在 Windows、macOS 和 Linux 上，对 `eb00637` 的引擎运行）。
+- **运行：** <https://github.com/scholay-academic/workbench-vscode/actions/runs/48443778345>（它的测试在 Windows、macOS 和 Linux 上，对 `eb00637` 的引擎运行）。
 - **构件：** `scholay-workbench-vsix`，约 0.5 MB，里面是 `scholay-workbench.vsix`。下载方式和过期规则与桌面安装包相同（这里也是 2027 年 3 月）。
 
 扩展不带引擎。它连上为它的数据文件夹运行的引擎；没有引擎在运行时，只启动设置里指定的那个，不启动别的。它需要 VS Code 1.100 或更新的版本，并且不在你没有信任的文件夹里运行。
