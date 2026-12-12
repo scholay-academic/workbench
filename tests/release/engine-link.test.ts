@@ -102,6 +102,26 @@ test("an engine from before system.version is read by what it said at initialize
   });
 });
 
+/** The engine as the plugin starts it: the repository's, through tsx, as a built engine.mjs would be started. */
+async function engineFileIn(root: string) {
+  const file = path.join(root, "engine.mjs");
+  const tsx = import.meta.resolve("tsx/esm/api");
+  await fs.writeFile(file, `const { register } = await import(${JSON.stringify(tsx)});\nregister();\nawait import(${JSON.stringify(new URL("../../packages/engine/main.ts", import.meta.url).href)});\n`);
+  return file;
+}
+
+test("a lock taken for one left behind that was a running engine's after all: the plugin uses the running engine", async () => {
+  // A door can refuse for a moment (Windows refuses when too many connections wait). The engine the plugin then
+  // starts finds the running one and exits; the running one is the answer, not a failure to start.
+  await withEngine(async (dataDir, root) => {
+    const link = new EngineLink(await engineFileIn(root), () => ({ nodePath: process.execPath, dataDir }), {});
+    const running = JSON.parse(await fs.readFile(path.join(dataDir, "engine.lock"), "utf8"));
+    const got = await (link as any).start(running);
+    assert.equal(got.token, running.token);
+    assert.equal(JSON.parse(await fs.readFile(path.join(dataDir, "engine.lock"), "utf8")).token, running.token, "still one engine");
+  });
+});
+
 test("a lock whose door refuses, its process number in use again, gives way to an engine the plugin starts", async () => {
   // An engine ended by the system leaves its lock; Windows soon gives its number to another process (here this one).
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-link-stale-"));
@@ -115,10 +135,8 @@ test("a lock whose door refuses, its process number in use again, gives way to a
     });
   });
   await fs.writeFile(path.join(dataDir, "engine.lock"), JSON.stringify({ pid: process.pid, port, token: "left-behind", version: "0", protocol: "0", startedAt: 0 }));
-  // The engine the plugin starts: the repository's engine through tsx, as a built engine.mjs would be started.
-  const engineFile = path.join(root, "engine.mjs");
-  const tsx = import.meta.resolve("tsx/esm/api");
-  await fs.writeFile(engineFile, `const { register } = await import(${JSON.stringify(tsx)});\nregister();\nawait import(${JSON.stringify(new URL("../../packages/engine/main.ts", import.meta.url).href)});\n`);
+  await fs.writeFile(path.join(dataDir, "engine.claim"), JSON.stringify({ pid: process.pid, nonce: "left-behind", at: 0 }));
+  const engineFile = await engineFileIn(root);
   const link = new EngineLink(engineFile, () => ({ nodePath: process.execPath, dataDir }), {});
   let lock: any = null;
   try {

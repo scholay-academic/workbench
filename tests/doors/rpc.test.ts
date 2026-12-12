@@ -8,6 +8,7 @@ import { Engine } from "../../packages/engine/engine.ts";
 import { claimDataFolder, claimPath, liveLock, lockPath, readLock, startServer } from "../../packages/engine/doors/rpc/server.ts";
 import net from "node:net";
 import { EngineClient } from "../../packages/protocol/client.ts";
+import { doorAnswers } from "../../packages/protocol/socket.ts";
 
 async function served() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "scholay-rpc-"));
@@ -234,6 +235,20 @@ test("an engine that says it is stopping is waited for past the settle time; one
     const took = Date.now() - at;
     assert.ok(took >= 200 && took < 3000, `took ${took} ms`);
     taken.claim.release();
+
+    // An engine ended by the system leaves both. Its door is watched for the settle time once, not again for the lock.
+    await plant("left-behind-again");
+    const again = Date.now();
+    const both = await claimDataFolder(root, { settleMs: 2000 });
+    assert.ok("claim" in both);
+    const waited = Date.now() - again;
+    // Asking the door itself may take a second or two where a refused connection is tried again (Windows).
+    const asked = Date.now();
+    await doorAnswers(port);
+    const ask = Date.now() - asked;
+    console.log(`a refusing door is reported in ${ask} ms; both left behind are taken over in ${waited} ms (settle 2000)`);
+    assert.ok(waited >= 2000 && waited < 3500 + 4 * ask, `took ${waited} ms, a refusal ${ask} ms`);
+    both.claim.release();
   } finally {
     await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }

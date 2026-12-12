@@ -83,7 +83,9 @@ export type StartOptions = { idleSeconds?: number };
 /**
  * A lock whose process is alive but whose door refuses: the engine that wrote it is gone (ended by the system, which
  * removes nothing) and another process has its number, as Windows soon gives numbers out again. The engine itself
- * starts over such a lock (doors/rpc/server.ts, liveLock); so does the command.
+ * starts over such a lock (doors/rpc/server.ts, liveLock), after watching its door for some seconds; so does the
+ * command. When the door answers after all (it had refused for a moment only), the engine started exits and the
+ * running one is the answer.
  */
 async function leftBehind(lock: EngineLock | null) {
   return !!lock && !(await doorAnswers(lock.port));
@@ -131,8 +133,9 @@ export async function startEngine(dataDir: string, options: StartOptions = {}): 
         });
     }, 50);
     const timer = setTimeout(() => finish(() => reject(new Error(said() || t("The engine did not start within {seconds} seconds", { seconds: 30 })))), 30_000);
-    child.on("exit", (code) => {
-      const lock = fresh();
+    child.on("exit", async (code) => {
+      const now = readLock(dataDir);
+      const lock = fresh() ?? ((await leftBehind(now)) ? null : now);
       finish(() => (lock ? resolve({ lock, started: false }) : reject(new Error(said() || t("The engine exited with code {code}", { code: String(code) })))));
     });
     child.on("error", (e) => finish(() => reject(e)));

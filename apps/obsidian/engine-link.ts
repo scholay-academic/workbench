@@ -75,13 +75,19 @@ export class EngineLink {
   /**
    * Start an engine and wait for its lock. `past` is a lock left behind by an engine that is gone (its door refuses
    * though its process number is in use again, as Windows soon gives numbers out again): the lock to wait for is a
-   * new one. The engine itself starts over such a lock (doors/rpc/server.ts, liveLock).
+   * new one. The engine itself starts over such a lock (doors/rpc/server.ts, liveLock), after watching its door for
+   * some seconds; when that door answers after all (it had refused for a moment only), the engine started says one
+   * runs and exits, and the running engine's lock is the answer.
    */
   private async start(past: EngineLock | null = null): Promise<EngineLock> {
     const { nodePath, dataDir } = this.settings();
     const fresh = () => {
       const lock = readLock(dataDir);
       return lock && lock.token !== past?.token ? lock : null;
+    };
+    const answering = async () => {
+      const lock = fresh() ?? readLock(dataDir);
+      return lock && (lock.token !== past?.token || (await doorAnswers(lock.port))) ? lock : null;
     };
     if (!fs.existsSync(this.enginePath))
       throw new Error(t("Scholay's engine is not beside the plugin. Run the command “Download Scholay's engine”, or install the release {version} with its engine from {page}.", { version: pluginVersion, page: releasesPage }));
@@ -94,23 +100,22 @@ export class EngineLink {
     let errors = "";
     child.stderr?.on("data", (d) => (errors += String(d)));
     return await new Promise<EngineLock>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(errors || "The engine did not start within 15 seconds")), 15_000);
+      const timer = setTimeout(() => reject(new Error(errors || "The engine did not start within 30 seconds")), 30_000);
       let out = "";
       child.stdout?.on("data", (d) => {
         out += String(d);
         if (!out.includes("\n")) return;
         clearTimeout(timer);
-        const lock = fresh();
-        if (lock) {
-          child.unref();
-          resolve(lock);
-        } else reject(new Error(errors || out));
+        void answering().then((lock) => {
+          if (lock) {
+            child.unref();
+            resolve(lock);
+          } else reject(new Error(errors || out));
+        });
       });
       child.on("exit", (code) => {
         clearTimeout(timer);
-        const lock = fresh();
-        if (lock) resolve(lock);
-        else reject(new Error(errors.trim() || `The engine exited with code ${code}`));
+        void answering().then((lock) => (lock ? resolve(lock) : reject(new Error(errors.trim() || `The engine exited with code ${code}`))));
       });
       child.on("error", (e) => {
         clearTimeout(timer);

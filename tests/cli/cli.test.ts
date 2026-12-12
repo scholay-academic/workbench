@@ -75,12 +75,40 @@ test("a lock whose door refuses, its process number in use again, gives way to a
       });
     });
     await fs.writeFile(path.join(f.dataDir, "engine.lock"), JSON.stringify({ pid: process.pid, port, token: "left-behind", version: "0", protocol: "0", startedAt: 0 }));
+    await fs.writeFile(path.join(f.dataDir, "engine.claim"), JSON.stringify({ pid: process.pid, nonce: "left-behind", at: 0 }));
     const started = json(await scholay(f.dataDir, ["engine", "start", "--json", "--idle", "120"]));
     assert.equal(started.state, "started");
     assert.notEqual(started.pid, process.pid);
     assert.notEqual(readLock(f.dataDir)?.token, "left-behind");
   } finally {
     // The planted lock names this process: it must never be signalled by the folder's cleanup.
+    if (readLock(f.dataDir)?.pid === process.pid) await fs.rm(path.join(f.dataDir, "engine.lock"), { force: true });
+    await f.close();
+  }
+});
+
+test("a lock whose door refused for a moment only is the running engine's: the start says it runs", async () => {
+  const f = await folder();
+  let door: net.Server | undefined;
+  try {
+    await fs.mkdir(f.dataDir, { recursive: true });
+    const port = await new Promise<number>((resolve) => {
+      const probe = net.createServer().listen(0, "127.0.0.1", () => {
+        const p = (probe.address() as net.AddressInfo).port;
+        probe.close(() => resolve(p));
+      });
+    });
+    await fs.writeFile(path.join(f.dataDir, "engine.lock"), JSON.stringify({ pid: process.pid, port, token: "running", version: "0", protocol: "0", startedAt: 0 }));
+    const starting = scholay(f.dataDir, ["engine", "start", "--json", "--idle", "120"]);
+    // The command has found the door refusing and started an engine, which watches the door for some seconds.
+    for (let i = 0; i < 200 && !(await fs.stat(path.join(f.dataDir, "engine.claim")).catch(() => null)); i++) await new Promise((r) => setTimeout(r, 50));
+    door = net.createServer((s) => s.on("error", () => undefined)).listen(port, "127.0.0.1");
+    const said = await starting;
+    assert.equal(said.code, 0, said.err);
+    assert.deepEqual([json(said).state, json(said).pid], ["running", process.pid]);
+    assert.equal(readLock(f.dataDir)?.token, "running", "no engine took the running one's place");
+  } finally {
+    door?.close();
     if (readLock(f.dataDir)?.pid === process.pid) await fs.rm(path.join(f.dataDir, "engine.lock"), { force: true });
     await f.close();
   }
