@@ -56,13 +56,14 @@ export function readLock(dataDir: string): EngineLock | null {
  *
  * An engine that is stopping also refuses at its door, from when it stops listening until it has closed its store
  * and removed its lock (main.ts). So a refusing door is watched for `settleMs`: a lock removed meanwhile was that
- * engine's, now closed; a lock that stays was left behind.
+ * engine's, now closed; a lock that stays was left behind. `settled` is the token of a lock already watched that long
+ * (claimDataFolder), which is asked once more and not watched again.
  */
-export async function liveLock(dataDir: string, settleMs = 5000): Promise<EngineLock | null> {
+export async function liveLock(dataDir: string, settleMs = 5000, settled: string | null = null): Promise<EngineLock | null> {
   const until = Date.now() + settleMs;
   for (let lock = readLock(dataDir); lock; lock = readLock(dataDir)) {
     if (await doorAnswers(lock.port)) return lock;
-    if (Date.now() >= until) return null;
+    if (Date.now() >= until || lock.token === settled) return null;
     await new Promise((r) => setTimeout(r, 100));
   }
   return null;
@@ -169,10 +170,12 @@ export async function claimDataFolder(
   };
   let watched = null as { key: string; since: number; refusedSince?: number } | null;
   let refusedSince: number | null = null;
+  // The lock of the engine whose claim was taken over, its door watched for `settleMs` by then.
+  let settled: string | null = null;
   for (;;) {
     try {
       writePrivateFileSync(file, JSON.stringify({ pid: process.pid, nonce, at: Date.now() } satisfies Claim), { exclusive: true });
-      const running = await liveLock(dataDir, settleMs);
+      const running = await liveLock(dataDir, settleMs, settled);
       if (running) {
         claim.release();
         return { running };
@@ -207,7 +210,10 @@ export async function claimDataFolder(
         } catch {
           // Not stopping.
         }
-        if (!stopping && Date.now() - watched.refusedSince >= settleMs) gone = true;
+        if (!stopping && Date.now() - watched.refusedSince >= settleMs) {
+          gone = true;
+          settled = lock.token;
+        }
       } else watched.refusedSince = undefined;
       if (Date.now() - watched.since >= waitMs) gone = true;
     }
