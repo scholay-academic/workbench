@@ -379,20 +379,26 @@ export class Assistant {
       if (agent.signIn && (link.conn.info?.authMethods ?? []).some((m) => m.id === agent.signIn))
         await link.conn.request("authenticate", { methodId: agent.signIn }, 20_000).catch(() => undefined);
       link.conn.onExit((why) => {
-        this.links.delete(agent.id);
+        forget();
         for (const conversationId of link.sessions.values())
           this.line(conversationId, { kind: "system", jobId: this.runningIn(conversationId)?.jobId ?? "", text: `The agent stopped (${why}).` });
       });
       return link;
     })();
+    // Only its own entry: an agent stopped for a changed setting may exit after the next one has been started, and
+    // taking that one's entry out would leave it running with nothing to stop it (and a second one started beside it).
+    const forget = () => {
+      if (this.links.get(agent.id) === made) this.links.delete(agent.id);
+    };
     this.links.set(agent.id, made);
-    made.catch(() => this.links.delete(agent.id));
+    made.catch(forget);
     return made;
   }
 
   private async disconnect(agentId: string) {
-    const link = await this.links.get(agentId)?.catch(() => null);
-    this.links.delete(agentId);
+    const made = this.links.get(agentId);
+    const link = await made?.catch(() => null);
+    if (this.links.get(agentId) === made) this.links.delete(agentId);
     link?.conn.stop();
   }
 

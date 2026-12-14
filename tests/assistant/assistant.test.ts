@@ -686,6 +686,29 @@ test("an agent that keeps its own login (as Cursor does) has it taken up when it
   }
 });
 
+test("an agent stopped for a changed setting, exiting after the next one has started, leaves that one in the engine's hands", async () => {
+  const s = await served("agent");
+  try {
+    assert.equal((await s.turn("read", [])).state, "completed");
+    const a = s.engine.assistant as any;
+    const old = await a.links.get("stand-in");
+    const gone = new Promise((r) => old.conn.onExit(r));
+    const agent = s.engine.assistant.agents().find((x) => x.id === "stand-in")!;
+    s.engine.assistant.saveAgent(agent);
+    // The old one has been told to stop and has not exited yet (its exit is reported in a later turn of the loop).
+    for (let i = 0; i < 100 && a.links.has("stand-in"); i++) await Promise.resolve();
+    assert.equal(a.links.has("stand-in"), false);
+    const next = a.connect(agent);
+    await gone;
+    // The engine still holds the new one, so the next turn uses it and the engine's close stops it.
+    assert.equal(a.links.get("stand-in"), next);
+    assert.equal((await s.turn("read", [])).state, "completed");
+    assert.equal(await a.links.get("stand-in"), await next, "no second agent was started beside it");
+  } finally {
+    await s.close();
+  }
+});
+
 test("Cursor is offered through its ACP command, taking up the login it keeps", async () => {
   const { defaultAgents } = await import("../../packages/core/assistant.ts");
   const cursor = defaultAgents.find((a) => a.id === "cursor");
