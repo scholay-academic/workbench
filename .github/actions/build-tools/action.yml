@@ -47,7 +47,9 @@ runs:
           # What Pandoc's LaTeX template and the paper template load, for the self-test's PDF of a Markdown paper
           # (scheme-basic has none of them); it then stops only at a font the template names that Windows lacks.
           'xcolor', 'geometry', 'setspace', 'footnotehyper', 'bookmark', 'xurl', 'booktabs', 'etoolbox', 'unicode-math',
-          'fontspec', 'lm', 'lm-math', 'parskip', 'upquote', 'microtype', 'xecjk', 'caption', 'float'
+          'fontspec', 'lm', 'lm-math', 'parskip', 'upquote', 'microtype', 'xecjk', 'caption', 'float',
+            # The fonts the paper template falls back on where the system has none of its list.
+            'tex-gyre', 'fandol'
         )
         $installed = $false
         foreach ($mirror in $env:TEXLIVE_MIRRORS -split '\s+' | Where-Object { $_ }) {

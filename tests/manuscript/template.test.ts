@@ -94,14 +94,16 @@ test("a Markdown manuscript is inspected through the template it names", async (
   try {
     const project = await f.call("projects.create", { name: "Paper", folder: path.join(f.root, "p") });
     const r = await f.call("template.inspect", { projectId: project.id });
-    assert.deepEqual([r.format, r.template, r.citationMode, r.wordEngine], ["markdown", "scholay-paper@1", "footnotes", "pandoc"]);
+    assert.deepEqual([r.format, r.template, r.citationMode, r.wordEngine], ["markdown", "scholay-paper@3", "footnotes", "pandoc"]);
     assert.equal(r.parameters.find((x: any) => x.group === "manuscript" && x.name === "title")?.value, "Paper");
     assert.equal(r.parameters.find((x: any) => x.group === "defaults" && x.name === "variables.linestretch")?.value, "1.5");
-    assert.equal(r.parameters.find((x: any) => x.group === "defaults" && x.name === "variables.babelfonts.lao")?.value, "Lao MN");
-    assert.equal(r.sources.find((s: any) => s.role === "word-reference")?.path, "template:scholay-paper@1/reference.docx");
-    const csl = await f.call("template.source", { projectId: project.id, path: "template:scholay-paper@1/notes.csl", lines: 5 });
+    assert.equal(r.parameters.find((x: any) => x.group === "defaults" && x.name === "variables.babelfonts.lao")?.value, "\\ScholayLaoFont");
+    // The fonts are lists, the first installed one taken: macOS's own first.
+    assert.match(String(r.parameters.find((x: any) => x.group === "defaults" && x.name.startsWith("variables.scholayfonts.lao"))?.value), /^Lao MN/);
+    assert.equal(r.sources.find((s: any) => s.role === "word-reference")?.path, "template:scholay-paper@3/reference.docx");
+    const csl = await f.call("template.source", { projectId: project.id, path: "template:scholay-paper@3/notes.csl", lines: 5 });
     assert.match(csl.text, /<style/);
-    await assert.rejects(f.call("template.source", { projectId: project.id, path: "template:scholay-paper@1/reference.docx" }), /not text/);
+    await assert.rejects(f.call("template.source", { projectId: project.id, path: "template:scholay-paper@3/reference.docx" }), /not text/);
     assert.match(r.issues.at(-1).message, /not proof of the built layout/);
     // Free to an assistant: it reads and changes nothing.
     assert.deepEqual(["template.inspect", "template.source"].map((n) => f.engine.catalogue.get(n).policy), ["free", "free"]);

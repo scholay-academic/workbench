@@ -1,0 +1,46 @@
+% Scholay's choice of fonts (not part of Pandoc's template). Each family is the first of its list that this
+% computer has. The lists are in defaults.yaml (scholayfonts): the fonts macOS ships first, so a build on macOS
+% is set as before; then those Windows ships and those common on Linux. After a list comes a font TeX Live
+% carries, found by its file. defaults.yaml names the macros this file defines where it named a font.
+\ifPDFTeX\else
+\makeatletter
+% #1 the macro, #2 font names, in order
+\newcommand\ScholayFontNames[2]{\@for\scholay@font:=#2\do{\ifx#1\relax\IfFontExistsTF{\scholay@font}{\edef#1{\scholay@font}}{}\fi}}
+% #1 the macro, #2 a family declared below by its files, #3 the file that says whether TeX has it
+\newcommand\ScholayFontFile[3]{\ifx#1\relax\IfFontExistsTF{#3}{\def#1{#2}}{}\fi}
+\makeatother
+\defaultfontfeatures[ScholayTermes]{Extension=.otf,UprightFont=texgyretermes-regular,BoldFont=texgyretermes-bold,ItalicFont=texgyretermes-italic,BoldItalicFont=texgyretermes-bolditalic}
+\defaultfontfeatures[ScholayLatinModern]{Extension=.otf,UprightFont=lmroman12-regular,BoldFont=lmroman12-bold,ItalicFont=lmroman12-italic,BoldItalicFont=lmroman10-bolditalic}
+\defaultfontfeatures[ScholayFandolSong]{Extension=.otf,UprightFont=FandolSong-Regular,BoldFont=FandolSong-Bold}
+\defaultfontfeatures[ScholayFandolHei]{Extension=.otf,UprightFont=FandolHei-Regular,BoldFont=FandolHei-Bold}
+\defaultfontfeatures[ScholayFandolKai]{Extension=.otf,UprightFont=FandolKai-Regular}
+% Latin text. Latin Modern is what fontspec itself falls back on, so it is always there.
+\let\ScholayMainFont\relax
+\ScholayFontNames\ScholayMainFont{$for(scholayfonts.main)$$scholayfonts.main$$sep$,$endfor$}
+\ScholayFontFile\ScholayMainFont{ScholayTermes}{texgyretermes-regular.otf}
+\ifx\ScholayMainFont\relax\def\ScholayMainFont{ScholayLatinModern}\fi
+% Chinese: a Song, a Hei and a Kai. Where a computer has none, the Latin font is named, so that a text without
+% Chinese is still built; a text with Chinese then has no glyph for it, which the build's check reports.
+\let\ScholayCJKMainFont\relax
+\ScholayFontNames\ScholayCJKMainFont{$for(scholayfonts.cjkmain)$$scholayfonts.cjkmain$$sep$,$endfor$}
+\ScholayFontFile\ScholayCJKMainFont{ScholayFandolSong}{FandolSong-Regular.otf}
+\ifx\ScholayCJKMainFont\relax\let\ScholayCJKMainFont\ScholayMainFont\fi
+\let\ScholayCJKSansFont\relax
+\ScholayFontNames\ScholayCJKSansFont{$for(scholayfonts.cjksans)$$scholayfonts.cjksans$$sep$,$endfor$}
+\ScholayFontFile\ScholayCJKSansFont{ScholayFandolHei}{FandolHei-Regular.otf}
+\ifx\ScholayCJKSansFont\relax\let\ScholayCJKSansFont\ScholayCJKMainFont\fi
+\let\ScholayCJKMonoFont\relax
+\ScholayFontNames\ScholayCJKMonoFont{$for(scholayfonts.cjkmono)$$scholayfonts.cjkmono$$sep$,$endfor$}
+\ScholayFontFile\ScholayCJKMonoFont{ScholayFandolKai}{FandolKai-Regular.otf}
+\ifx\ScholayCJKMonoFont\relax\let\ScholayCJKMonoFont\ScholayCJKMainFont\fi
+% Thai, Lao and Japanese, for a span that names its language.
+\let\ScholayThaiFont\relax
+\ScholayFontNames\ScholayThaiFont{$for(scholayfonts.thai)$$scholayfonts.thai$$sep$,$endfor$}
+\ifx\ScholayThaiFont\relax\let\ScholayThaiFont\ScholayMainFont\fi
+\let\ScholayLaoFont\relax
+\ScholayFontNames\ScholayLaoFont{$for(scholayfonts.lao)$$scholayfonts.lao$$sep$,$endfor$}
+\ifx\ScholayLaoFont\relax\let\ScholayLaoFont\ScholayMainFont\fi
+\let\ScholayJapaneseFont\relax
+\ScholayFontNames\ScholayJapaneseFont{$for(scholayfonts.japanese)$$scholayfonts.japanese$$sep$,$endfor$}
+\ifx\ScholayJapaneseFont\relax\let\ScholayJapaneseFont\ScholayCJKMainFont\fi
+\fi

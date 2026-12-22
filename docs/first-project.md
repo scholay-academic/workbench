@@ -2,7 +2,7 @@
 
 This guide takes you from the source code to a first project: Scholay installed into a vault made for the purpose, a paper project made from the n-back sample, its data registered, its cleaning step run, a first citation and a first build. It assumes you have used Obsidian and a terminal before, and nothing about Scholay.
 
-The steps are the same on macOS, Linux and Windows, with one exception: the PDF of section 11 is built on macOS only for now. The paper template names fonts that macOS ships (Times New Roman, Songti SC), and on Linux and Windows XeLaTeX stops at the first one it does not find. The Word file is built on all three. Builds and analyses run in a sandbox on each system: `sandbox-exec` on macOS, bubblewrap on Linux, Scholay's own helper on Windows; where no sandbox can run, the engine refuses to build and says why.
+The steps are the same on macOS, Linux and Windows. Builds and analyses run in a sandbox on each system: `sandbox-exec` on macOS, bubblewrap on Linux, Scholay's own helper on Windows; where no sandbox can run, the engine refuses to build and says why.
 
 The commands are written for a POSIX shell. On Windows, run them in Git Bash, which comes with Git for Windows.
 
@@ -138,7 +138,7 @@ A citation can carry a page: `[@baddeley1992working, p. 556]`. The paper's templ
 
 ## 11. A first build
 
-On the Output page the *PDF* card has *Make it*. The build reads the manuscript's files by digest, copies them outside the project, and runs Pandoc and XeLaTeX in the sandbox. A paper's build takes a few seconds; the card then says when it ended. On Linux and Windows this build ends as *Failed* for now, at a font the template names (see the top of this guide); *Editable copy* below does not need it.
+On the Output page the *PDF* card has *Make it*. The build reads the manuscript's files by digest, copies them outside the project, and runs Pandoc and XeLaTeX in the sandbox. A paper's build takes a few seconds; the card then says when it ended. The paper template takes, for each kind of text, the first font of a list that the computer has: Times New Roman and Songti on macOS, Times New Roman and SimSun on Windows, Liberation Serif or TeX Gyre Termes on Linux. The same text is therefore set in other fonts on another system, and its pages may break elsewhere.
 
 The build is a candidate, not a release. Its card lists its automatic checks: no undefined reference or citation in the TeX log, a glyph for every character, every font embedded. In the PDF the citation of section 10 is a footnote and an entry of the bibliography. *Editable copy* builds the Word file the same way, through Pandoc, and checks that every citation became a footnote.
 

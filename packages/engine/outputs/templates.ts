@@ -13,7 +13,7 @@ import { tr } from "../../core/i18n.ts";
 import { OperationError } from "../errors.ts";
 import { digest, readReplaced, renameOver } from "../kernel/files.ts";
 
-export const defaultTemplate = "scholay-paper@1";
+export const defaultTemplate = "scholay-paper@3";
 
 export type Template = {
   id: string;

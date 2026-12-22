@@ -32,8 +32,8 @@ kinds:
     start: [request, views, brief-description]
     purposes: [review-copy, filing-package, replacement-pages]
 purposes:
-  - { id: claims-description, name: Claims and description, parts: [claims, description, drawings], formats: [html], template: scholay-patent@2 }
-  - { id: review-copy, name: Review copy, formats: [pdf, word], template: scholay-patent@2 }
+  - { id: claims-description, name: Claims and description, parts: [claims, description, drawings], formats: [html], template: scholay-patent@3 }
+  - { id: review-copy, name: Review copy, formats: [pdf, word], template: scholay-patent@3 }
   - { id: filing-package, name: Filing package, formats: [filing] }
   - { id: replacement-pages, name: Replacement pages, formats: [filing], against: filing }
 literatureRoles: [prior-art, cited, consulted, own]
