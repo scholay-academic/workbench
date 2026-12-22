@@ -79,7 +79,7 @@ runs:
       shell: bash
       run: |
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends bubblewrap pandoc poppler-utils latexmk texlive-xetex texlive-latex-extra texlive-fonts-recommended texlive-bibtex-extra biber lmodern
+        sudo apt-get install -y --no-install-recommends bubblewrap pandoc poppler-utils latexmk texlive-xetex texlive-latex-extra texlive-fonts-recommended texlive-bibtex-extra texlive-lang-chinese biber lmodern
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
     - if: runner.os == 'macOS'
       shell: bash
@@ -88,7 +88,7 @@ runs:
         brew install --cask basictex
         echo /Library/TeX/texbin >> "$GITHUB_PATH"
         # One CTAN mirror now and then gives a list whose signature does not verify; the addresses are tried in turn.
-        packages="latexmk xcolor geometry setspace footnotehyper bookmark xurl booktabs etoolbox unicode-math fontspec lm lm-math parskip upquote microtype xecjk caption float"
+        packages="latexmk xcolor geometry setspace footnotehyper bookmark xurl booktabs etoolbox unicode-math fontspec lm lm-math parskip upquote microtype xecjk caption float tex-gyre fandol"
         installed=
         for mirror in https://mirror.ctan.org https://mirrors.mit.edu/CTAN https://ctan.math.illinois.edu https://mirrors.rit.edu/CTAN; do
           repository="$mirror/systems/texlive/tlnet"

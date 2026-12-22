@@ -12,7 +12,7 @@ The commands are written for a POSIX shell. On Windows, run them in Git Bash, wh
 - Obsidian 1.10 or later, desktop.
 - Git, to fetch the source and the sample.
 - For the cleaning step: Python 3 (`python3`). The sample's script uses the standard library only.
-- For the first build: Pandoc, and `latexmk` with XeLaTeX (TeX Live or MacTeX). On Linux also bubblewrap (`bwrap`). On Windows, TeX Live in the folder its installer suggests (`C:\texlive`): a TeX kept in your own folder, as MiKTeX is, cannot run in the sandbox. The Output page says which of them it did not find.
+- For the first build: Pandoc, and `latexmk` with XeLaTeX (TeX Live or MacTeX). On Linux also bubblewrap (`bwrap`). On Windows, TeX Live in the folder its installer suggests (`C:\texlive`): a TeX kept in your own folder, as MiKTeX is, cannot run in the sandbox. The Output page says which of them it did not find. The paper template loads the `xeCJK` package and, where the computer has no Times or Song font, takes TeX Gyre Termes and Fandol from TeX Live: a full TeX Live or MacTeX has them; on Debian or Ubuntu install `texlive-lang-chinese` and `texlive-fonts-recommended`; on a small TeX Live, `tlmgr install xecjk tex-gyre fandol`.
 - For reading PDFs into the library later: Poppler, and Tesseract with the OCR languages you want. This guide does not need them.
 
 ## 2. Install from source

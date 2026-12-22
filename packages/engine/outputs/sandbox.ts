@@ -653,6 +653,11 @@ export async function runSandboxed(program: string, programArgs: string[], optio
         openin_any: "p",
         openout_any: "p",
         shell_escape: "f",
+        // No font is made during a build: asked for a font the computer has not got (a template tries a list
+        // of them), kpathsea would otherwise start METAFONT for each name, which is slow and can wait for input.
+        MKTEXTFM: "0",
+        MKTEXMF: "0",
+        MKTEXPK: "0",
         ...(options.office ? { OSL_SOCKET_PATH: "/tmp" } : {}),
         ...options.env,
       },
