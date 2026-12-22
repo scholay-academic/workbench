@@ -40,6 +40,12 @@ for (const d of [vault, profile, shots]) fs.mkdirSync(d, { recursive: true });
 
 // ---- the report
 const steps = [];
+/** Where the guide says one thing and the plugin does another, without a step failing. */
+const differs = [];
+let projectId = "";
+let projectRoot = "";
+let inVault = "";
+let dataFolder = "";
 const facts = {};
 let failed = false;
 let cdp = null;
@@ -274,12 +280,6 @@ await step(
 );
 
 // ---- 6. a paper project
-let projectId = "";
-let dataFolder = "";
-let projectRoot = "";
-let inVault = "";
-/** Where the guide says one thing and the plugin does another, without a step failing. */
-const differs = [];
 await step(
   "New project… (n-back, Paper)",
   async () => {
