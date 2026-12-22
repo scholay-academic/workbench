@@ -2,7 +2,9 @@
 
 This guide takes you from the source code to a first project: Scholay installed into a vault made for the purpose, a paper project made from the n-back sample, its data registered, its cleaning step run, a first citation and a first build. It assumes you have used Obsidian and a terminal before, and nothing about Scholay.
 
-Builds and analyses run only on macOS for now: they run in the macOS sandbox, and on another system the engine refuses them. The other steps are the same everywhere.
+The steps are the same on macOS, Linux and Windows, with one exception: the PDF of section 11 is built on macOS only for now. The paper template names fonts that macOS ships (Times New Roman, Songti SC), and on Linux and Windows XeLaTeX stops at the first one it does not find. The Word file is built on all three. Builds and analyses run in a sandbox on each system: `sandbox-exec` on macOS, bubblewrap on Linux, Scholay's own helper on Windows; where no sandbox can run, the engine refuses to build and says why.
+
+The commands are written for a POSIX shell. On Windows, run them in Git Bash, which comes with Git for Windows.
 
 ## 1. What you need
 
@@ -10,7 +12,7 @@ Builds and analyses run only on macOS for now: they run in the macOS sandbox, an
 - Obsidian 1.10 or later, desktop.
 - Git, to fetch the source and the sample.
 - For the cleaning step: Python 3 (`python3`). The sample's script uses the standard library only.
-- For the first build: Pandoc, and `latexmk` with XeLaTeX (TeX Live or MacTeX). The Output page says which of them it did not find.
+- For the first build: Pandoc, and `latexmk` with XeLaTeX (TeX Live or MacTeX). On Linux also bubblewrap (`bwrap`). On Windows, TeX Live in the folder its installer suggests (`C:\texlive`): a TeX kept in your own folder, as MiKTeX is, cannot run in the sandbox. The Output page says which of them it did not find.
 - For reading PDFs into the library later: Poppler, and Tesseract with the OCR languages you want. This guide does not need them.
 
 ## 2. Install from source
@@ -78,10 +80,10 @@ Each page can also be opened from the command palette: *Open the library*, *Open
 
 On the Project page in the left sidebar choose *New project…*. Name it `n-back`, choose the genre *Paper*, and create it.
 
-Scholay makes the project's folder in the vault's `Projects/` folder, with a fixed skeleton:
+Scholay makes the project's folder in the vault's `Projects/` folder, with a fixed skeleton. The folder's name is the project's name after `Scholay：` (with a full-width colon), so that Scholay's projects can be told from your own folders:
 
 ```
-Projects/n-back/
+Projects/Scholay：n-back/
   manuscript/          manuscript.yaml and the chapters
   notes/  figures/  data/  releases/
   scholay.project.json
@@ -97,7 +99,7 @@ A paper starts with one chapter, `manuscript/chapters/01-introduction.md`, and f
 ```bash
 git clone https://github.com/scholay-academic/workbench-examples.git
 cp -R workbench-examples/adhd-nback/manuscript workbench-examples/adhd-nback/data workbench-examples/adhd-nback/analysis \
-  "$HOME/Documents/Scholay Trial/Projects/n-back/"
+  "$HOME/Documents/Scholay Trial/Projects/Scholay：n-back/"
 ```
 
 This replaces the project's `manuscript.yaml` and its first chapter with the sample's, and adds its six chapters, three data files and the cleaning script. Nothing is lost: what the project held is in its first version.
@@ -136,7 +138,7 @@ A citation can carry a page: `[@baddeley1992working, p. 556]`. The paper's templ
 
 ## 11. A first build
 
-On the Output page the *PDF* card has *Make it*. The build reads the manuscript's files by digest, copies them outside the project, and runs Pandoc and XeLaTeX in the sandbox. A paper's build takes a few seconds; the card then says when it ended.
+On the Output page the *PDF* card has *Make it*. The build reads the manuscript's files by digest, copies them outside the project, and runs Pandoc and XeLaTeX in the sandbox. A paper's build takes a few seconds; the card then says when it ended. On Linux and Windows this build ends as *Failed* for now, at a font the template names (see the top of this guide); *Editable copy* below does not need it.
 
 The build is a candidate, not a release. Its card lists its automatic checks: no undefined reference or citation in the TeX log, a glyph for every character, every font embedded. In the PDF the citation of section 10 is a footnote and an entry of the bibliography. *Editable copy* builds the Word file the same way, through Pandoc, and checks that every citation became a footnote.
 

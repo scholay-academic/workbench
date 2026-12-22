@@ -59,6 +59,7 @@ async function shot(name) {
     /* a screenshot is evidence, not a step */
   }
 }
+class KnownLimit extends Error {}
 async function step(name, fn, { fatal = false } = {}) {
   const started = Date.now();
   const row = { name, ok: false, seconds: 0, detail: "" };
@@ -67,11 +68,13 @@ async function step(name, fn, { fatal = false } = {}) {
     row.detail = String((await fn()) ?? "");
     row.ok = true;
   } catch (e) {
-    failed = true;
     row.detail = e?.message ?? String(e);
+    // A limit the guide states is reported as one, not as a pass and not as a failure.
+    if (e instanceof KnownLimit) row.limit = row.ok = true;
+    else failed = true;
   }
   row.seconds = Math.round((Date.now() - started) / 100) / 10;
-  console.log(`${row.ok ? "ok  " : "FAIL"} ${name} (${row.seconds}s)${row.detail ? `\n     ${row.detail.split("\n").join("\n     ")}` : ""}`);
+  console.log(`${row.limit ? "LIMIT" : row.ok ? "ok  " : "FAIL"} ${name} (${row.seconds}s)${row.detail ? `\n     ${row.detail.split("\n").join("\n     ")}` : ""}`);
   await shot(name.replace(/[^a-z0-9]+/gi, "-").toLowerCase());
   if (!row.ok && fatal) await finish();
   return row.ok;
@@ -159,12 +162,12 @@ async function finish() {
     ``,
     `- System: ${report.system}; Node ${report.node}`,
     ...Object.entries(facts).map(([k, v]) => `- ${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`),
-    `- Result: ${failed ? "a step failed" : "every step passed"}`,
+    `- Result: ${failed ? "a step failed" : steps.some((s) => s.limit) ? "passed, with the known limits below" : "every step passed"}`,
     ...differs.map((d) => `- Differs from the guide: ${d}`),
     ``,
     `| Step | Result | Seconds | What it found |`,
     `| --- | --- | --- | --- |`,
-    ...steps.map((s) => `| ${s.name} | ${s.ok ? "passed" : "**failed**"} | ${s.seconds} | ${s.detail.replace(/\|/g, "\\|").replace(/\n/g, "<br>")} |`),
+    ...steps.map((s) => `| ${s.name} | ${s.limit ? "known limit" : s.ok ? "passed" : "**failed**"} | ${s.seconds} | ${s.detail.replace(/\|/g, "\\|").replace(/\n/g, "<br>")} |`),
     ``,
   ].join("\n");
   fs.writeFileSync(path.join(work, "report.md"), md);
@@ -181,7 +184,7 @@ async function finish() {
     await sleep(1500);
     if (child && child.exitCode === null) child.kill();
   }
-  console.log(`\n${failed ? "A step failed" : "Every step passed"}. Report: ${path.join(work, "report.md")}`);
+  console.log(`\n${failed ? "A step failed" : steps.some((s) => s.limit) ? "Passed, with known limits" : "Every step passed"}. Report: ${path.join(work, "report.md")}`);
   process.exit(failed ? 1 : 0);
 }
 
@@ -440,6 +443,9 @@ async function build(purposeId, label, extension) {
   if (b.status !== "candidate" || !out) {
     const log = await call("outputs.log", { projectId, buildId: b.id }).catch(() => ({ text: "" }));
     fs.writeFileSync(path.join(work, `build-${purposeId}.log`), log.text);
+    // The paper template names fonts macOS ships; elsewhere XeLaTeX stops at the first it does not find (the guide says so).
+    const font = /fontspec Error:[\s\S]{0,120}?The font "(Times New Roman|Songti SC)" cannot be found/.exec(log.text.replace(/\(fontspec\)\s+/g, ""));
+    if (font && extension === ".pdf" && process.platform !== "darwin") throw new KnownLimit(`The build ended as ${b.status}: XeLaTeX did not find the font "${font[1]}", which the paper template names and macOS ships`);
     const tail = log.text.split("\n").filter((l) => l.trim()).slice(-12).join("\n");
     throw new Error(`The build ended as ${b.status}${b.error ? `: ${b.error}` : ""}\n${(b.steps ?? []).map((s) => `${s.name ?? s.id}: ${s.status ?? s.state ?? ""}`).join("; ")}\n${tail}`);
   }

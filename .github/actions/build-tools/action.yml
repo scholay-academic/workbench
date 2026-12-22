@@ -85,7 +85,17 @@ runs:
         brew install pandoc poppler
         brew install --cask basictex
         echo /Library/TeX/texbin >> "$GITHUB_PATH"
-        sudo /Library/TeX/texbin/tlmgr update --self
-        sudo /Library/TeX/texbin/tlmgr install latexmk
-        # What the paper template loads beyond BasicTeX, for the self-test's PDF of a Markdown paper.
-        sudo /Library/TeX/texbin/tlmgr install xcolor geometry setspace footnotehyper bookmark xurl booktabs etoolbox unicode-math fontspec lm lm-math parskip upquote microtype xecjk caption float
+        # One CTAN mirror now and then gives a list whose signature does not verify; the addresses are tried in turn.
+        packages="latexmk xcolor geometry setspace footnotehyper bookmark xurl booktabs etoolbox unicode-math fontspec lm lm-math parskip upquote microtype xecjk caption float"
+        installed=
+        for mirror in https://mirror.ctan.org https://mirrors.mit.edu/CTAN https://ctan.math.illinois.edu https://mirrors.rit.edu/CTAN; do
+          repository="$mirror/systems/texlive/tlnet"
+          # What the paper template loads beyond BasicTeX, for the self-test's PDF of a Markdown paper.
+          if sudo /Library/TeX/texbin/tlmgr --repository "$repository" update --self && sudo /Library/TeX/texbin/tlmgr --repository "$repository" install $packages; then
+            echo "TeX packages installed from $repository"
+            installed=1
+            break
+          fi
+          echo "::warning::TeX packages from $repository failed"
+        done
+        [ -n "$installed" ]
