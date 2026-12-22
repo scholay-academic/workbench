@@ -61,6 +61,60 @@ jobs:
           node-version: 23
           cache: npm
       - uses: ./.github/actions/build-tools
+      - name: Diagnostic (temporary) - time each font lookup
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/fd" && cd "$RUNNER_TEMP/fd"
+          export MKTEXTFM=0 MKTEXMF=0 MKTEXPK=0
+          echo '(version 1)(allow default)(deny network*)' > nonet.sb
+          one() {
+            printf '%s\n' '\documentclass{article}\usepackage{fontspec}\begin{document}' "\\IfFontExistsTF{$2}{\\typeout{FOUND}}{\\typeout{MISSING}}" 'x\end{document}' > t.tex
+            start=$(date +%s)
+            out=$($1 perl -e 'alarm 60; exec @ARGV' xelatex -interaction=nonstopmode -halt-on-error t.tex 2>&1 < /dev/null) && code=0 || code=$?
+            echo "$3 | $2 | $(echo "$out" | grep -E 'FOUND|MISSING' | head -1) | exit $code | $(( $(date +%s) - start )) s"
+            if [ $code -ne 0 ]; then echo "$out" | tail -15; tail -15 t.log; fi
+          }
+          while IFS= read -r name; do
+            one "" "$name" plain
+            one "sandbox-exec -f nonet.sb" "$name" nonet
+          done <<'NAMES'
+          Times New Roman
+          Liberation Serif
+          Tinos
+          Nimbus Roman
+          TeX Gyre Termes
+          texgyretermes-regular.otf
+          Songti SC
+          SimSun
+          Noto Serif CJK SC
+          Source Han Serif SC
+          AR PL UMing CN
+          FandolSong-Regular.otf
+          Heiti SC
+          SimHei
+          Microsoft YaHei
+          WenQuanYi Zen Hei
+          FandolHei-Regular.otf
+          Kaiti SC
+          KaiTi
+          STKaiti
+          AR PL UKai CN
+          FandolKai-Regular.otf
+          Thonburi
+          Leelawadee UI
+          Noto Serif Thai
+          Norasi
+          Garuda
+          Tahoma
+          Lao MN
+          Phetsarath OT
+          DokChampa
+          Hiragino Mincho ProN
+          Yu Mincho
+          MS Mincho
+          IPAexMincho
+          NAMES
       - run: npm ci
       # The sandbox's guarantees and the probes of attacks on it (tests/outputs/probes.test.ts: on Windows, the
       # helper's own checks; on every system, a forged refusal, a link left in staging, a name looked up).
