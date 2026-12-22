@@ -1,0 +1,32 @@
+# Scholay's paper template, version 3: what Pandoc is told for every build.
+# Each font is the first of its list in scholay-fonts.latex that the computer has: macOS's first, then Windows's,
+# Linux's and TeX Live's own. A span that names a language gets that language's font.
+variables:
+  documentclass: article
+  papersize: a4
+  fontsize: 12pt
+  geometry:
+    - margin=2.5cm
+  linestretch: 1.5
+  indent: true
+  # The fonts, each the first of its list that the computer has (scholay-fonts.latex): macOS, Windows, Linux.
+  scholayfonts:
+    main: [Times New Roman, Liberation Serif, Tinos, Nimbus Roman, TeX Gyre Termes]
+    cjkmain: [Songti SC, SimSun, Noto Serif CJK SC, Source Han Serif SC, Source Han Serif CN, AR PL UMing CN]
+    cjksans: [Heiti SC, SimHei, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC, Source Han Sans CN, WenQuanYi Zen Hei]
+    cjkmono: [Kaiti SC, KaiTi, STKaiti, AR PL UKai CN]
+    thai: [Thonburi, Leelawadee UI, Noto Serif Thai, Noto Sans Thai, Norasi, Garuda, Tahoma]
+    lao: [Lao MN, Leelawadee UI, Noto Serif Lao, Noto Sans Lao, Phetsarath OT, DokChampa]
+    japanese: [Hiragino Mincho ProN, Yu Mincho, MS Mincho, Noto Serif CJK JP, Source Han Serif JP, IPAexMincho]
+  mainfont: \ScholayMainFont
+  CJKmainfont: \ScholayCJKMainFont
+  CJKsansfont: \ScholayCJKSansFont
+  CJKmonofont: \ScholayCJKMonoFont
+  babelfonts:
+    thai: \ScholayThaiFont
+    lao: \ScholayLaoFont
+    japanese: \ScholayJapaneseFont
+  colorlinks: false
+metadata:
+  reference-section-title: References
+  link-citations: false

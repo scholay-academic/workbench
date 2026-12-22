@@ -6,7 +6,7 @@ No dates are promised. This page says what exists, what each line is for, and wh
 
 ## What exists
 
-Working today as an engine, a command line and an Obsidian plugin, built from source. In daily use on macOS. On Linux and Windows the tests pass and a real PDF and Word are built in the sandbox on GitHub's runners, and the self-test (`npm run selftest`) was reported passing on one Windows machine, with the limits below. The plugin has not been used in Obsidian on Linux or Windows.
+Working today as an engine, a command line and an Obsidian plugin, built from source. In daily use on macOS. On Linux and Windows the tests pass and a real PDF and Word are built in the sandbox on GitHub's runners, and the self-test (`npm run selftest`) was reported passing on one Windows machine, with the limits below. On each of the three the run on GitHub also walks the first-project guide in a real Obsidian, with the plugin from the release's zip, to a PDF and a Word file; no person has used the plugin on Linux or Windows yet.
 
 - **Library.** One library of sources across every project: records, files, tags and collections; text read from PDFs, scans recognised with Tesseract, pages laid out into Markdown editions; marks and slices of a page.
 - **Projects.** Four kinds (thesis, paper, patent, general), each a folder the engine makes, with its scope, datasets and occasions.
@@ -22,7 +22,7 @@ Known limits:
 - **Nothing is published.** No release, no npm package, no signed installer, and no shell on a marketplace or community list. Everything is installed from source or from a CI run's artifact.
 - **The panel and the two shells that show it are built, not yet used.** The panel's pages, the desktop application and the VS Code extension pass their automated checks; no one has done real work in them, their layout has not been brought to the Obsidian version's as it now is, and their hand checklists (`docs/testing-on-windows.md`) have not been gone through.
 - **Windows.** Builds are checked with TeX Live in `C:\texlive`, Pandoc and Python only. A TeX installation in a person's own folder is refused by the sandbox, so no PDF has been built on a person's Windows machine yet; MiKTeX and LibreOffice are not in the sandbox. Not tried: an account without administrator rights, a OneDrive folder, antivirus software, a Windows shown in another language.
-- **Templates.** The thesis Word export follows one template family; the paper template's fonts are macOS's, so the PDF of a Markdown paper stops at a missing font on Linux and Windows.
+- **Templates.** The thesis Word export follows one template family. The paper and patent templates take the first font of a list that the computer has, macOS's first; on Linux and Windows a PDF is set in other fonts, and Thai, Lao and Japanese text needs a font for it installed.
 
 ## The lines
 

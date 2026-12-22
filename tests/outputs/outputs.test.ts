@@ -22,7 +22,7 @@ const latexInHome = ["latexmk", "xelatex", "biber"].some((name) => {
   return !!program && windowsToolClosed(program);
 });
 const latexClosed = "XeLaTeX is installed inside the user folder, which the sandbox keeps closed; TeX Live's default, C:\\texlive, is outside it";
-/** The paper template sets Times New Roman and Songti SC, which macOS ships; elsewhere its PDF waits for them. */
+/** This paper cites a work with a Thai title and marks Lao: its glyph check passes with the Thai and Lao fonts macOS ships. Elsewhere the template takes other fonts, which a machine may lack. */
 const paperFonts = process.platform === "darwin";
 
 test("a LaTeX file's references are read without running TeX; what cannot be followed is said", () => {
@@ -176,7 +176,7 @@ test("a Markdown paper builds to PDF and Word with page-bottom notes and its lan
       ["Manual check", "pending"],
     ]);
     assert.deepEqual(Object.keys(b.inputs).sort(), ["manuscript/chapters/01-introduction.md", "manuscript/manuscript.yaml"]);
-    assert.equal(b.template, "scholay-paper@1");
+    assert.equal(b.template, "scholay-paper@3");
     assert.ok(b.generated["references.json"] && b.generated["template/notes.csl"]);
     const checks = Object.fromEntries(b.review.structural.checks.map((c: any) => [c.id, c]));
     assert.ok(b.review.structural.ok);

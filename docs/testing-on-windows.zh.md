@@ -61,7 +61,7 @@ English: [testing-on-windows.md](testing-on-windows.md)
    8. 用命令行停止引擎。
    9. 沙箱的各项保证和针对沙箱的攻击探测。共约 30 个测试，在 Windows 上几乎全部都会运行。
 3. 结束后，它在你运行它的文件夹里写出 **`selftest-report.md`** 和 **`selftest-report.json`**。两个文件里没有用户名，也没有个人文件夹的路径：临时文件夹写作 `<temp>`，个人文件夹写作 `~`，账户名写作 `<user>`。寄出前请先看一遍。
-4. 第 6 步的 PDF 预计会得到"Result: passed with known limits"（通过，但有已知限制），有两种情况。论文模板指定的是 macOS 自带的字体（Songti SC），所以 XeLaTeX 在 Windows 上会停下来。装在你自己文件夹里的 TeX（MiKTeX 通常如此）会被沙箱保持关闭；TeX Live 的默认位置 `C:\texlive` 在这个文件夹之外。探测那一步在 TeX 能够运行时，会不用这些字体生成一篇 LaTeX 论文的 PDF，那一次必须通过。TeX 装在你自己的文件夹里时，这一探测会跳过，并说明原因。
+4. 第 6 步的 PDF 预计会得到"Result: passed with known limits"（通过，但有已知限制），只有一种情况：装在你自己文件夹里的 TeX（MiKTeX 通常如此）会被沙箱保持关闭；TeX Live 的默认位置 `C:\texlive` 在这个文件夹之外。TeX Live 装在那里时，PDF 可以生成：论文模板找不到 macOS 的字体时，会用 Windows 自带的字体（Times New Roman、宋体 SimSun）。探测那一步在 TeX 能够运行时，还会生成一篇 LaTeX 论文的 PDF，那一次必须通过。TeX 装在你自己的文件夹里时，这一探测会跳过，并说明原因。
 5. 在非管理员账户下，某次生成可能停下来，给出下面两种提示之一。两种都是预期的：
    - "Scholay's sandbox cannot read `<folder>`, and this account may not grant it (error …). An administrator can grant it once with: `…\scholay-sandbox.exe grant <folder>`"（沙盒无法读取某个文件夹，这个账户无权授予；管理员可以运行一次这条命令授予）
    - "Scholay's sandbox needs `<folder>` to be listable for the programs under it, and this account may not allow it (error …). An administrator can allow it once, for that folder alone, with: `…\scholay-sandbox.exe allow <folder>`"（沙盒需要能列出某个文件夹，这个账户无权允许；管理员可以运行一次这条命令，只为这一个文件夹允许。这个文件夹常常是 `C:\` 或 `C:\texlive`）
@@ -121,7 +121,7 @@ English: [testing-on-windows.md](testing-on-windows.md)
    （用压缩包的话：`"C:\ScholayTest\desktop\Scholay Workbench.exe"`，加上同样两个选项。）`--profile-dir` 让应用自己的设置和日志与数据文件夹分开；两者不能互相包含。
 3. 窗口左边是项目的文件，右边是学术工作台的页面。项目页列出 4.1 里建的论文。**截图 8。**
 4. 打开文献库，用"Import files…"（导入文件）。应当弹出系统的文件对话框；选一个 PDF。这个对话框还从没在测试里出现过，所以请说明它有没有出现、记录有没有建成。
-5. 打开 4.1 里建的论文，生成它的"Editable copy"（可编辑稿，Word）。打开文件，Word 或 LibreOffice 会打开这个 `.docx`。PDF（"Review copy"，审阅稿）预计会因为论文模板的 macOS 字体而停下，和自检第 6 步一样。
+5. 打开 4.1 里建的论文，生成它的"Editable copy"（可编辑稿，Word）。打开文件，Word 或 LibreOffice 会打开这个 `.docx`。再生成它的 PDF（"Review copy"，审阅稿）。
 6. 关闭应用。它的引擎在任务管理器里显示为第二个 `Scholay Workbench.exe`，而不是 `node.exe`。最后一个使用它的程序退出约一分钟后，引擎会自己停止。请说明两分钟后它是否还在运行。
 7. 如果有失败，抄下提示，并寄回 `C:\ScholayTest\desktop-profile\logs\engine.log`（应用启动的引擎的日志）的末尾。
 
