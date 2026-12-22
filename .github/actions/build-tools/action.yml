@@ -48,8 +48,8 @@ runs:
           # (scheme-basic has none of them); it then stops only at a font the template names that Windows lacks.
           'xcolor', 'geometry', 'setspace', 'footnotehyper', 'bookmark', 'xurl', 'booktabs', 'etoolbox', 'unicode-math',
           'fontspec', 'lm', 'lm-math', 'parskip', 'upquote', 'microtype', 'xecjk', 'caption', 'float',
-            # The fonts the paper template falls back on where the system has none of its list.
-            'tex-gyre', 'fandol'
+            # The Latin font the paper template falls back on where the system has none of its list.
+            'tex-gyre'
         )
         $installed = $false
         foreach ($mirror in $env:TEXLIVE_MIRRORS -split '\s+' | Where-Object { $_ }) {
@@ -88,7 +88,7 @@ runs:
         brew install --cask basictex
         echo /Library/TeX/texbin >> "$GITHUB_PATH"
         # One CTAN mirror now and then gives a list whose signature does not verify; the addresses are tried in turn.
-        packages="latexmk xcolor geometry setspace footnotehyper bookmark xurl booktabs etoolbox unicode-math fontspec lm lm-math parskip upquote microtype xecjk caption float tex-gyre fandol"
+        packages="latexmk xcolor geometry setspace footnotehyper bookmark xurl booktabs etoolbox unicode-math fontspec lm lm-math parskip upquote microtype xecjk caption float tex-gyre"
         installed=
         for mirror in https://mirror.ctan.org https://mirrors.mit.edu/CTAN https://ctan.math.illinois.edu https://mirrors.rit.edu/CTAN; do
           repository="$mirror/systems/texlive/tlnet"
